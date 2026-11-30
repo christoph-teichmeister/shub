@@ -18,8 +18,9 @@
   import PausedPanel from '../components/PausedPanel/PausedPanel.svelte';
   import TerminalView from '../components/TerminalView/TerminalView.svelte';
   import Conflicts from '../components/Conflicts/Conflicts.svelte';
+  import UsageMeters from '../components/UsageMeters/UsageMeters.svelte';
   import Wordmark from '../components/Wordmark/Wordmark.svelte';
-  import { idleWithAgents, statusLabel } from '../status.ts';
+  import { blocksYou, idleWithAgents, statusLabel } from '../status.ts';
   import { childLabel, childStart, sessionsIn } from '../children.ts';
   import { api } from '../stores/api.ts';
   import { href, router } from '../stores/router.svelte.ts';
@@ -55,14 +56,20 @@
     return root ? [root, ...childrenOf(root.id)] : [];
   });
   const projectOf = (s: Session) => app.projects.find((p) => p.id === s.projectId) ?? null;
-  const visible = $derived(app.sessions.filter((s) => s.kind !== 'shell'));
+  // The global Claude is a side channel: a quiet row under "More", in the sections only while it really blocks.
+  const globalClaude = $derived(app.sessions.find((s) => s.kind === 'global') ?? null);
+  const visible = $derived(app.sessions.filter((s) => s.kind !== 'shell' && (s.kind !== 'global' || blocksYou(s))));
+  // What wants a look sits open on top; the quiet rest folds into one "More".
   const SECTIONS: { status: SessionStatus; title: string }[] = [
     { status: 'needs-you', title: 'Needs you' },
     { status: 'working', title: 'Working' },
     { status: 'your-turn', title: 'Your turn' },
+  ];
+  const QUIET: { status: SessionStatus; title: string }[] = [
     { status: 'new', title: 'Not started' },
     { status: 'waiting', title: 'Waiting' },
   ];
+  const quiet = $derived(visible.filter((s) => QUIET.some((q) => q.status === s.status)));
 
   /** Worktrees sessions created with no Claude of shub's running there: a tap starts or resumes one. */
   const dormant = $derived(app.children.filter((w) => !sessionsIn(w, app.sessions).length));
@@ -419,6 +426,7 @@
     </header>
     {#if fleet.list.length}<MachineSwitcher />{/if}
     <ConnectionBanner />
+    <div class="usage-slot"><UsageMeters /></div>
 
     {#if pushOffer}
       <section class="offer" aria-label="Push notifications">
@@ -483,45 +491,75 @@
         </section>
       {/if}
     {/each}
-    {#if others.length}
-      <section class="section" aria-labelledby="h-others">
-        <h2 id="h-others">On other machines · {others.length}</h2>
-        {#each others as o (o.claudeSessionId)}
-          <button class="card row child" onclick={() => resumeOther(o)}>
+    {#if quiet.length || globalClaude || others.length || dormant.length}
+      <details class="more">
+        <summary>More · {quiet.length + others.length + dormant.length + (globalClaude ? 1 : 0)}</summary>
+        {#if globalClaude}
+          <a class="card row" href={sessionHref(globalClaude)}>
+            <Icon name="sparkle" size="sm" />
             <span class="grow stack"
-              ><span class="row-name">{o.firstPrompt.slice(0, 60)}</span><span class="sub"
-                >{app.projects.find((p) => p.id === o.projectId)?.name} · {shortAge(o.lastAt)}</span
-              ></span
+              ><span class="row-name">Global Claude</span><span class="sub">{statusLabel(globalClaude)}</span></span
             >
-            <span class="sub">{o.host}{o.running ? ' · running' : ''} · {o.running ? 'Fork' : 'Resume'}</span>
-          </button>
+          </a>
+        {/if}
+        {#each QUIET as q (q.status)}
+          {#each quiet.filter((s) => s.status === q.status) as s (s.id)}
+            <a class="card row" href={sessionHref(s)}>
+              <StatusDot status={s.status} idle={idleWithAgents(s)} />
+              <span class="grow stack"
+                ><span class="row-name">{s.name}</span><span class="sub">{projectName(s)}</span></span
+              >
+              <span class="sub age">{q.title}</span>
+            </a>
+          {/each}
         {/each}
-      </section>
-    {/if}
-    {#if dormant.length}
-      <section class="section" aria-labelledby="h-worktrees">
-        <h2 id="h-worktrees">Worktrees · {dormant.length}</h2>
-        {#each dormant as w (w.path)}
-          <button
-            type="button"
-            class="card row child"
-            class:merged={w.state === 'merged'}
-            disabled={!childStart(w)}
-            onclick={() => openChild(w)}
-          >
-            <Icon name="folder" size="sm" />
-            <span class="grow">{app.projects.find((p) => p.id === w.projectId)?.name ?? ''} · {w.name}</span>
-            {#if w.conversation && !w.busy}<Icon name="message" size="sm" label="Has a conversation to resume" />{/if}
-            <span class="sub">{childLabel(w)}</span>
-          </button>
-        {/each}
-      </section>
+        {#if others.length}
+          <section class="section" aria-labelledby="h-others">
+            <h2 id="h-others">On other machines · {others.length}</h2>
+            {#each others as o (o.claudeSessionId)}
+              <button class="card row child" onclick={() => resumeOther(o)}>
+                <span class="grow stack"
+                  ><span class="row-name">{o.firstPrompt.slice(0, 60)}</span><span class="sub"
+                    >{app.projects.find((p) => p.id === o.projectId)?.name} · {shortAge(o.lastAt)}</span
+                  ></span
+                >
+                <span class="sub">{o.host}{o.running ? ' · running' : ''} · {o.running ? 'Fork' : 'Resume'}</span>
+              </button>
+            {/each}
+          </section>
+        {/if}
+        {#if dormant.length}
+          <section class="section" aria-labelledby="h-worktrees">
+            <h2 id="h-worktrees">Worktrees · {dormant.length}</h2>
+            {#each dormant as w (w.path)}
+              <button
+                type="button"
+                class="card row child"
+                class:merged={w.state === 'merged'}
+                disabled={!childStart(w)}
+                onclick={() => openChild(w)}
+              >
+                <Icon name="folder" size="sm" />
+                <span class="grow">{app.projects.find((p) => p.id === w.projectId)?.name ?? ''} · {w.name}</span>
+                {#if w.conversation && !w.busy}<Icon
+                    name="message"
+                    size="sm"
+                    label="Has a conversation to resume"
+                  />{/if}
+                <span class="sub">{childLabel(w)}</span>
+              </button>
+            {/each}
+          </section>
+        {/if}
+      </details>
     {/if}
     {#if !SECTIONS.some((sec) => visible.some((s) => s.status === sec.status))}
-      <p class="empty">Nothing running. Start a session below.</p>
+      <p class="empty">Nothing needs you right now.</p>
     {/if}
 
-    <div class="footer"><Button variant="primary" block onclick={() => (picking = true)}>New session</Button></div>
+    <button type="button" class="fab" aria-label="New session" onclick={() => (picking = true)}
+      ><Icon name="plus" /></button
+    >
   </div>
 {/if}
 
@@ -590,7 +628,7 @@
 
   .overview {
     gap: var(--space-5);
-    padding: 0 max(var(--space-4), env(safe-area-inset-right)) 0 max(var(--space-4), env(safe-area-inset-left));
+    padding: 0 max(var(--space-4), env(safe-area-inset-right)) 5.5rem max(var(--space-4), env(safe-area-inset-left));
   }
 
   .bar {
@@ -756,12 +794,43 @@
   }
 
   /* Always in thumb reach, however long the list gets. */
-  .footer {
-    position: sticky;
-    bottom: 0;
-    margin: auto calc(-1 * var(--space-4)) 0;
-    padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
-    background: linear-gradient(transparent, var(--bg) var(--space-3));
+  .fab {
+    position: fixed;
+    right: max(var(--space-4), env(safe-area-inset-right));
+    bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+    width: 3.5rem;
+    height: 3.5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 50%;
+    background: var(--primary);
+    color: var(--primary-fg);
+    box-shadow: 0 4px 14px var(--shadow);
+    cursor: pointer;
+  }
+
+  .usage-slot {
+    display: flex;
+  }
+
+  .more {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .more > summary {
+    min-height: var(--size-touch);
+    display: flex;
+    align-items: center;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--muted);
+    cursor: pointer;
   }
 
   .pick {
