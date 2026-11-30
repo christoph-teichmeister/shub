@@ -15,17 +15,19 @@ import { allowList, refuse, type Allowed } from './guard.ts';
 import { HttpError, isUser, readBody, Router, sendJson, type Caller, type Request } from './router.ts';
 import { installUpgrades, keepAlive, onUpgrade } from './upgrade.ts';
 import { bundleOffer } from './bundle.ts';
+import { handlePreview, handlePreviewUpgrade, previewToken } from '../preview/index.ts';
 
-// frame-src: the game window (web/src/lib/views/Game.svelte, GAME_URL) is the only thing shub frames.
-const SECURITY_HEADERS: Record<string, string> = {
+// frame-src: the game window (web/src/lib/views/Game.svelte, GAME_URL) and the session browser's preview origins
+// (p<port>-<token>.localhost:<shub port>, server/preview) are all shub frames.
+const securityHeaders = (port: number): Record<string, string> => ({
   'content-security-policy':
     "default-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https: ws: wss:; " +
     "style-src 'self' 'unsafe-inline'; font-src 'self'; " +
-    "frame-src https://aidle-digital.web.app; frame-ancestors 'none'",
+    `frame-src https://aidle-digital.web.app http://*.localhost:${port}; frame-ancestors 'none'`,
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'same-origin',
   'x-frame-options': 'DENY',
-};
+});
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -145,10 +147,11 @@ async function handle(
   services: Services,
   distDir: string,
   allowed: Allowed,
+  headers: Record<string, string>,
   raw: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+  for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
   const method = raw.method ?? 'GET';
   const path = new URL(raw.url ?? '/', 'http://x').pathname;
   const anyOrigin = ANY_ORIGIN_PATHS.has(path);
@@ -212,13 +215,16 @@ export async function listen(ctx: Context, services: Services, modules: ShubModu
     if (key.startsWith('device:')) cached = undefined;
   });
   const distDir = join(ctx.paths.appDir, 'web', 'dist');
+  const headers = securityHeaders(ctx.port);
   const server = createServer((req, res) => {
-    handle(router, services, distDir, allowed(), req, res).catch((err) => sendError(res, err));
+    if (handlePreview(req, res, ctx.port, previewToken)) return;
+    handle(router, services, distDir, allowed(), headers, req, res).catch((err) => sendError(res, err));
   });
   installUpgrades(
     server,
     (r) => refuse(r, allowed(), true),
     (r) => services.auth.resolve(r),
+    (req, socket, head) => handlePreviewUpgrade(req, socket, head, ctx.port, previewToken),
   );
   attachEventsSocket(ctx, server);
   for (const m of modules) m.attach?.(server);

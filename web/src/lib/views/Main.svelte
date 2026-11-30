@@ -12,6 +12,7 @@
   import AppShell from '../components/AppShell/AppShell.svelte';
   import { noteFile } from '../stores/noteFile.svelte.ts';
   import NotesPanel from '../components/NotesPanel/NotesPanel.svelte';
+  import BrowserPanel from '../components/BrowserPanel/BrowserPanel.svelte';
   import BottomPanel from '../components/BottomPanel/BottomPanel.svelte';
   import Button from '../components/Button/Button.svelte';
   import UsageMeters from '../components/UsageMeters/UsageMeters.svelte';
@@ -109,6 +110,8 @@
   let confirm = $state<Confirm | null>(null);
   let ask = $state<{ button: ButtonDef; value: string; worktrees: Worktree[] | null } | null>(null);
   let services = $state<ServiceContainer[]>([]);
+  let panelTab = $state('services');
+  let panelMax = $state(false);
   let mainSidebar = $state<ReturnType<typeof MainSidebar>>();
   let worktreesDialog = $state<ReturnType<typeof WorktreesDialog>>();
 
@@ -534,18 +537,27 @@
 
     {#if panelOpen && root}
       <BottomPanel
-        tabs={[{ id: 'services', label: 'Services' }]}
-        active="services"
-        onselect={() => {}}
+        tabs={[
+          { id: 'services', label: 'Services' },
+          { id: 'browser', label: 'Browser' },
+        ]}
+        active={panelTab}
+        onselect={(id) => (panelTab = id)}
+        maximized={panelMax && panelTab === 'browser'}
+        onmaximize={panelTab === 'browser' ? () => (panelMax = !panelMax) : undefined}
         onhide={() => setViews({ panel: false })}
         context={services[0]?.project}
       >
-        <ServicesTree
-          containers={services}
-          onaction={(a, c) => serviceAction(a, c, root)}
-          loadLogs={serviceLogs}
-          loadInspect={serviceInspect}
-        />
+        {#if panelTab === 'browser'}
+          {#key root.id}<BrowserPanel sessionId={root.id} />{/key}
+        {:else}
+          <ServicesTree
+            containers={services}
+            onaction={(a, c) => serviceAction(a, c, root)}
+            loadLogs={serviceLogs}
+            loadInspect={serviceInspect}
+          />
+        {/if}
       </BottomPanel>
     {/if}
   {/if}

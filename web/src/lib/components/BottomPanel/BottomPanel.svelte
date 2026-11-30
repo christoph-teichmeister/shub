@@ -14,12 +14,15 @@
     onhide: () => void;
     /** Small mono context, e.g. the compose project. */
     context?: string;
+    /** Taller panel (the browser tab); shows a toggle when `onmaximize` is set. */
+    maximized?: boolean;
+    onmaximize?: () => void;
     children: Snippet;
   }
-  let { tabs, active, onselect, onnew, onclose, onhide, context, children }: Props = $props();
+  let { tabs, active, onselect, onnew, onclose, onhide, context, maximized, onmaximize, children }: Props = $props();
 </script>
 
-<section class="panel" aria-label="Bottom panel">
+<section class="panel" class:maximized aria-label="Bottom panel">
   <div class="bar">
     <div class="tabs" role="tablist" tabindex="-1" aria-label="Bottom panel" onkeydown={tabKeys}>
       {#each tabs as tab (tab.id)}
@@ -49,6 +52,13 @@
     </div>
     {#if context}<span class="context">{context}</span>{/if}
     <span class="spacer"></span>
+    {#if onmaximize}<IconButton
+        label={maximized ? 'Restore panel size' : 'Maximize panel'}
+        icon={maximized ? 'restore' : 'maximize'}
+        size="xs"
+        tone="muted"
+        onclick={onmaximize}
+      />{/if}
     <IconButton label="Hide panel (Alt D)" icon="chevron-down" size="xs" tone="muted" onclick={onhide} />
   </div>
   <div class="content" role="tabpanel">{@render children()}</div>
@@ -63,6 +73,10 @@
     border-top: var(--hairline) solid var(--line);
     background: var(--panel);
     font-size: var(--text-md);
+  }
+
+  .panel.maximized {
+    flex-basis: 75%;
   }
 
   .bar {

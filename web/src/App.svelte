@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack, type Component } from 'svelte';
+  import BrowserPanel from './lib/components/BrowserPanel/BrowserPanel.svelte';
   import Button from './lib/components/Button/Button.svelte';
   import EmptyState from './lib/components/EmptyState/EmptyState.svelte';
   import Toast from './lib/components/Toast/Toast.svelte';
@@ -132,6 +133,11 @@
 
 {#if route.name === 'styleguide'}
   {@render lazy(import('./lib/views/Styleguide.svelte'))}
+{:else if route.name === 'browser' && !signIn}
+  <!-- Pop-out window of a session's preview: no sidebar. -->
+  <div class="popout">
+    {#key route.sessionId}<BrowserPanel sessionId={route.sessionId} popup />{/key}
+  </div>
 {:else if signIn}
   <Login pairCode={route.name === 'pair' ? route.code : undefined} />
 {:else if route.name === 'settings' && (ui.phone || (app.ready && !app.unreachable && app.projects.length === 0))}
@@ -151,6 +157,14 @@
   <Main children={route.name === 'settings' ? settings : undefined} />
 {/if}
 {#if gameOpened}{#await import('./lib/views/Game.svelte') then { default: Game }}<Game active={showGame} />{/await}{/if}
-{#if !signIn && route.name !== 'styleguide'}<Overlays /><BreakLock />{/if}
+{#if !signIn && route.name !== 'styleguide' && route.name !== 'browser'}<Overlays /><BreakLock />{/if}
 <Toast />
 <UpdateCurtain version={app.reloadingTo} />
+
+<style>
+  .popout {
+    display: flex;
+    height: 100vh;
+    background: var(--bg);
+  }
+</style>

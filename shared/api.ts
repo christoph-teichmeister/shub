@@ -882,6 +882,7 @@ export const ROUTES = {
   serviceAction: 'POST /api/services/:containerId/:action', // start | stop | restart
   serviceLogs: 'GET /api/services/:containerId/logs',
   serviceInspect: 'GET /api/services/:containerId/inspect',
+  previewToken: 'GET /api/preview/token', // -> { token } for the session browser's p<port>-<token>.localhost hosts, user only
 
   hook: 'POST /api/hooks/:event', // Claude Code hooks, auth by per-session token
   guard: 'POST /api/guard', // PreToolUse hook: deny changes to a protected main checkout, per-session token
