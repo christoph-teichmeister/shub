@@ -1,6 +1,6 @@
 import type { Session, SessionStatus } from '../../../shared/api.ts';
 
-/** The sessions the overview shows: top-level project Claude sessions (not the global one) that are not over, optionally
+/** The sessions the overview shows: top-level project Claude sessions (not the global one) that are not over, waiting or paused, optionally
  *  of one project. The order is stable (oldest first, new ones append) so panes never jump while you type; attention is
  *  shown by the pane's border and badge, not by position. */
 export function overviewSessions(all: Session[], projectId: string | null = null): Session[] {
@@ -11,6 +11,8 @@ export function overviewSessions(all: Session[], projectId: string | null = null
         s.kind !== 'shell' &&
         s.kind !== 'global' &&
         s.status !== 'exited' &&
+        s.status !== 'waiting' &&
+        s.status !== 'paused' &&
         (!projectId || s.projectId === projectId),
     )
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
