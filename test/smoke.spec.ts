@@ -900,6 +900,26 @@ test('the pairing form says a code is needed away from the host', async ({ page 
   expect(errors.filter((e) => !e.includes('401'))).toEqual([]);
 });
 
+const showTerminal = async (page: Page) => {
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Show terminal' }).click();
+};
+
+test('phone answers a single-select question with one tap', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const summary = 'Open it how? (Worktree / Checkout)';
+  const asking = {
+    ...session,
+    status: 'needs-you',
+    pendingPermission: { tool: 'AskUserQuestion', summary, options: ['Worktree', 'Checkout'] },
+  };
+  const { errors, calls } = await mockApi(page, { '/api/sessions': [asking] });
+  await page.goto('/#/');
+  await page.getByRole('group', { name: 'Answer' }).getByRole('button', { name: 'Checkout' }).click();
+  await expect.poll(() => calls.find((c) => c.path === '/api/sessions/s1/keys')?.body).toEqual({ keys: ['2'] });
+  expect(errors).toEqual([]);
+});
+
 test('phone overview answers a permission', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const asking = { ...session, pendingPermission: { tool: 'Bash', summary: 'pytest core/tests' } };
@@ -909,7 +929,7 @@ test('phone overview answers a permission', async ({ page }) => {
   await page.getByRole('button', { name: 'Yes', exact: true }).click();
   await expect.poll(() => calls.find((c) => c.path === '/api/sessions/s1/keys')?.body).toEqual({ keys: ['1'] });
   await page.getByRole('link', { name: 'Open', exact: true }).click();
-  await page.getByRole('button', { name: 'Show terminal' }).click(); // Claude sessions open as a chat on the phone
+  await showTerminal(page); // Claude sessions open as a chat on the phone
   await expect(page.getByRole('group', { name: 'Quick keys' })).toBeVisible();
   await page.getByLabel('Message to Claude').fill('go on');
   await page.getByLabel('Message to Claude').press('Enter');
@@ -1659,7 +1679,7 @@ test('phone keeps the message when sending it failed', async ({ page }) => {
     'POST /api/sessions/s1/keys': { status: 503, json: { error: 'tmux is gone' } },
   });
   await page.goto('/#/p/ai-portal/s1');
-  await page.getByRole('button', { name: 'Show terminal' }).click(); // Claude sessions open as a chat on the phone
+  await showTerminal(page); // Claude sessions open as a chat on the phone
   const field = page.getByLabel('Message to Claude');
   await field.fill('run the tests');
   await field.press('Enter');
@@ -1705,13 +1725,13 @@ test('phone quick keys hide with the toggle and stay hidden', async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   const { errors } = await mockApi(page, { '/api/sessions': [session] });
   await page.goto('/#/p/ai-portal/s1');
-  await page.getByRole('button', { name: 'Show terminal' }).click(); // quick keys belong to the terminal, the chat has none
+  await showTerminal(page); // quick keys belong to the terminal, the chat has none
   const keys = page.getByRole('group', { name: 'Quick keys' });
   await expect(keys).toBeVisible();
   await page.getByRole('button', { name: 'Toggle quick keys' }).click();
   await expect(keys).toHaveCount(0);
   await page.reload();
-  await page.getByRole('button', { name: 'Show terminal' }).click();
+  await showTerminal(page);
   await expect(page.getByLabel('Message to Claude')).toBeVisible();
   await expect(keys).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -1764,7 +1784,7 @@ test('a swipe in the phone terminal becomes mouse-wheel reports for the app insi
     ws.onMessage((m) => sent.push(typeof m === 'string' ? m : m.toString()));
   });
   await page.goto('/#/p/ai-portal/s1');
-  await page.getByRole('button', { name: 'Show terminal' }).click(); // Claude sessions open as a chat on the phone
+  await showTerminal(page); // Claude sessions open as a chat on the phone
   const screen = page.locator('.xterm-screen');
   await expect(screen).toBeVisible();
   const box = (await screen.boundingBox())!;
@@ -1786,7 +1806,7 @@ test('the phone terminal opens no keyboard: typing goes through the message fiel
   await page.setViewportSize({ width: 390, height: 844 });
   const { errors } = await mockApi(page, { '/api/sessions': [session] });
   await page.goto('/#/p/ai-portal/s1');
-  await page.getByRole('button', { name: 'Show terminal' }).click(); // Claude sessions open as a chat on the phone
+  await showTerminal(page); // Claude sessions open as a chat on the phone
   await expect(page.locator('.xterm-helper-textarea')).toHaveAttribute('inputmode', 'none');
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/#/p/ai-portal/s1');
@@ -1798,7 +1818,7 @@ test('phone quick keys page up and down through the chat', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { errors, calls } = await mockApi(page, { '/api/sessions': [session] });
   await page.goto('/#/p/ai-portal/s1');
-  await page.getByRole('button', { name: 'Show terminal' }).click(); // the keys live in the terminal view
+  await showTerminal(page); // the keys live in the terminal view
   await page.getByRole('button', { name: 'Page up' }).click();
   await expect.poll(() => calls.find((c) => c.path === '/api/sessions/s1/keys')?.body).toEqual({ keys: ['PageUp'] });
   await page.getByRole('button', { name: 'Page down' }).click();

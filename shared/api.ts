@@ -300,7 +300,8 @@ export interface Session {
   /** When the session entered its current status; repeated writes of the same status keep it. */
   statusSince: string;
   /** Permission question waiting on the phone, if any. */
-  pendingPermission?: { tool: string; summary: string } | null;
+  /** `options`: the choices of a single, single-select AskUserQuestion: option i is answered by pressing key i + 1. */
+  pendingPermission?: { tool: string; summary: string; options?: string[] } | null;
   /** What the session waits for, e.g. "Kai's answer on the MR". While set, a finished turn lands on "waiting"
    *  instead of "your-turn"; cleared by the user or by the session (`shub session ready`). */
   waitingFor?: string | null;

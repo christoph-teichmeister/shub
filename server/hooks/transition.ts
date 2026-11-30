@@ -112,6 +112,17 @@ function summarizeQuestions(questions: unknown): string {
   return truncate(`${first.question}${labels.length ? ` (${labels.join(' / ')})` : ''}${more}`);
 }
 
+/** The option labels of an AskUserQuestion the phone can answer by one digit: a single question, single-select, 2-9
+ *  options. Several questions or multi-select need Claude's own form, so they get no buttons. */
+export function questionOptions(input: unknown): string[] | undefined {
+  const questions = (input as { questions?: unknown } | null)?.questions;
+  if (!Array.isArray(questions) || questions.length !== 1 || questions[0]?.multiSelect) return undefined;
+  const labels = (Array.isArray(questions[0].options) ? questions[0].options : [])
+    .map((o: { label?: unknown }) => o?.label)
+    .filter((l: unknown): l is string => typeof l === 'string');
+  return labels.length >= 2 && labels.length <= 9 ? labels.map((l: string) => truncate(l)) : undefined;
+}
+
 /** Shell commands that run until stopped (servers, watchers, log tails): Claude does not wait for them. */
 export const ENDLESS_COMMANDS = [
   /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(dev|start|serve|preview|watch)\b/,
@@ -246,9 +257,10 @@ export function transition(
     case 'PermissionRequest': {
       const tool = String(payload.tool_name ?? 'tool');
       const summary = summarizeTool(payload.tool_input);
+      const options = tool === 'AskUserQuestion' ? questionOptions(payload.tool_input) : undefined;
       return {
         status: 'needs-you',
-        pendingPermission: { tool, summary },
+        pendingPermission: options ? { tool, summary, options } : { tool, summary },
         notify: {
           kind: 'needsYou',
           text: tool === 'AskUserQuestion' && summary ? summary : summary ? `${tool}: ${summary}` : tool,

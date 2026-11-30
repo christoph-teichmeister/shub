@@ -11,6 +11,7 @@
   import Dialog from '../components/Dialog/Dialog.svelte';
   import TextField from '../components/TextField/TextField.svelte';
   import Icon from '../components/Icon/Icon.svelte';
+  import Menu, { type MenuItem } from '../components/Menu/Menu.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
   import ProjectIcon from '../components/ProjectIcon/ProjectIcon.svelte';
   import ServicesTree from '../components/ServicesTree/ServicesTree.svelte';
@@ -114,6 +115,22 @@
 
   let picking = $state(false);
   let showServices = $state(false);
+  // One menu instead of two header buttons: chat/terminal and services.
+  let menuAt = $state<{ x: number; y: number } | null>(null);
+  const menuItems = $derived<MenuItem[]>(
+    open
+      ? [
+          ...(open.status !== 'paused' ? [{ id: 'view', label: chat ? 'Show terminal' : 'Show chat' }] : []),
+          ...(open.kind === 'claude' ? [{ id: 'services', label: showServices ? 'Hide services' : 'Services' }] : []),
+        ]
+      : [],
+  );
+  function onMenu(id: string) {
+    menuAt = null;
+    if (!open) return;
+    if (id === 'view') terminalIds[open.id] = chat;
+    else showServices = !showServices;
+  }
   let services = $state<ServiceContainer[]>([]);
   let message = $state('');
 
@@ -240,21 +257,16 @@
           )}</span
         >
       </div>
-      {#if open.kind !== 'shell' && open.status !== 'paused'}
+      {#if open.kind !== 'shell'}
         <IconButton
-          label={chat ? 'Show terminal' : 'Show chat'}
-          icon={chat ? 'terminal' : 'message'}
+          label="More"
+          icon="more"
           size="lg"
-          onclick={() => (terminalIds[open.id] = chat)}
-        />
-      {/if}
-      {#if open.kind === 'claude'}
-        <IconButton
-          label="Services"
-          icon="services"
-          size="lg"
-          pressed={showServices}
-          onclick={() => (showServices = !showServices)}
+          pressed={!!menuAt}
+          onclick={(e) => {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            menuAt = { x: r.right, y: r.bottom };
+          }}
         />
       {/if}
     </header>
@@ -322,6 +334,14 @@
             {#if !isQuestion}<span class="ask-tool">Allow {open.pendingPermission.tool}?</span>{/if}
             <span class="ask-summary">{open.pendingPermission.summary}</span>
           </button>
+          {#if isQuestion && open.pendingPermission.options}
+            <div class="options" role="group" aria-label="Answer">
+              {#each open.pendingPermission.options as label, i (i)}
+                <button type="button" class="key opt" onclick={() => sendKeys(open.id, [String(i + 1)])}>{label}</button
+                >
+              {/each}
+            </div>
+          {/if}
           {#if !isQuestion}
             <div class="big">
               <button type="button" class="key yes" onclick={() => sendKeys(open.id, ['1'])}>Yes</button>
@@ -440,6 +460,13 @@
                       ? s.pendingPermission.summary
                       : `Allow: ${s.pendingPermission.tool} · ${s.pendingPermission.summary}?`}
                   </p>
+                  {#if isQuestion && s.pendingPermission.options}
+                    <div class="options" role="group" aria-label="Answer">
+                      {#each s.pendingPermission.options as label, i (i)}
+                        <Button onclick={() => sendKeys(s.id, [String(i + 1)])}>{label}</Button>
+                      {/each}
+                    </div>
+                  {/if}
                   <div class="card-actions">
                     {#if !isQuestion}
                       <Button variant="primary" onclick={() => sendKeys(s.id, ['1'])}>Yes</Button>
@@ -541,6 +568,17 @@
       ><Icon name="plus" /></button
     >
   </div>
+{/if}
+
+{#if menuAt && menuItems.length}
+  <Menu
+    label="Session"
+    items={menuItems}
+    x={menuAt.x - 200}
+    y={menuAt.y}
+    onselect={onMenu}
+    onclose={() => (menuAt = null)}
+  />
 {/if}
 
 <Dialog
@@ -885,6 +923,21 @@
     display: grid;
     grid-template-columns: 1.4fr 1fr 0.9fr;
     gap: var(--space-2);
+  }
+
+  .options {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .key.opt {
+    height: auto;
+    min-height: var(--size-phone-key);
+    padding: var(--space-2) var(--space-3);
+    text-align: left;
+    font-size: var(--text-md);
+    overflow-wrap: anywhere;
   }
 
   .key {

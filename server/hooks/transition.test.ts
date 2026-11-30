@@ -116,6 +116,17 @@ test('a question shows its text and choices, not JSON', () => {
   assert.deepEqual(t?.notify, { kind: 'needsYou', text: 'How should I open it? (Worktree / Checkout) +1 more' });
 });
 
+test('a single-select question carries its options for the phone buttons; several or multi-select do not', () => {
+  const ask = (questions: unknown[]) =>
+    transition('working', 'PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions } })
+      ?.pendingPermission?.options;
+  const q = { question: 'Open it how?', options: [{ label: 'Worktree' }, { label: 'Checkout' }] };
+  assert.deepEqual(ask([q]), ['Worktree', 'Checkout']);
+  assert.equal(ask([q, q]), undefined);
+  assert.equal(ask([{ ...q, multiSelect: true }]), undefined);
+  assert.equal(ask([{ ...q, options: [{ label: 'Only' }] }]), undefined);
+});
+
 test('notification: permission prompt needs you, but no second push after a permission request', () => {
   const p = { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' };
   assert.equal(transition('working', 'Notification', p)?.notify?.kind, 'needsYou');
