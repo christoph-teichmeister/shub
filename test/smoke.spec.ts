@@ -1172,6 +1172,7 @@ test('worktrees a session created sit under it; a click resumes the conversation
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/');
   // The resumed session now runs in review-3445, so only the other two are dormant.
+  await page.getByText(/^More · /).click(); // quiet rows fold into one section
   await expect(page.getByRole('heading', { name: 'Worktrees · 2' })).toBeVisible();
   await expect(page.getByRole('button', { name: /ai-portal · review-3511/ })).toContainText('merged');
   expect(errors).toEqual([]);
