@@ -21,6 +21,7 @@
   } from './lib/stores/state.svelte.ts';
   import Login from './lib/views/Login.svelte';
   import Main from './lib/views/Main.svelte';
+  import BreakLock from './lib/views/BreakLock.svelte';
   import Overlays from './lib/views/Overlays.svelte';
   import Phone from './lib/views/Phone.svelte';
 
@@ -81,10 +82,13 @@
     // The desktop UI tells the server it is in use (window focused, input in the last 5 min): the phone gets no push then.
     let lastInput = Date.now();
     const onInput = () => (lastInput = Date.now());
-    const events = ['keydown', 'pointerdown', 'pointermove', 'wheel'] as const;
+    const events = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'touchmove'] as const;
     for (const e of events) addEventListener(e, onInput, { passive: true });
+    // The phone reports too (visible app, touched in the last 5 min), but only for the break lock: ?phone=1.
     const beat = () =>
-      !ui.phone && document.hasFocus() && Date.now() - lastInput < 5 * 60_000 && void api('presence').catch(() => {});
+      (ui.phone ? document.visibilityState === 'visible' : document.hasFocus()) &&
+      Date.now() - lastInput < 5 * 60_000 &&
+      void api('presence', ui.phone ? { query: { phone: '1' } } : undefined).catch(() => {});
     const beatTimer = setInterval(beat, 30_000);
     beat();
     return () => (
@@ -147,6 +151,6 @@
   <Main children={route.name === 'settings' ? settings : undefined} />
 {/if}
 {#if gameOpened}{#await import('./lib/views/Game.svelte') then { default: Game }}<Game active={showGame} />{/await}{/if}
-{#if !signIn && route.name !== 'styleguide'}<Overlays />{/if}
+{#if !signIn && route.name !== 'styleguide'}<Overlays /><BreakLock />{/if}
 <Toast />
 <UpdateCurtain version={app.reloadingTo} />

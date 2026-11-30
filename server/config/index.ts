@@ -31,6 +31,7 @@ export function defaultConfig(): Config {
     themes: structuredClone(BUILT_IN_THEMES),
     activeTheme: 'monokai',
     notifications: { desktopNeedsYou: true, pushNeedsYou: true, pushYourTurn: false, noPushWhileDesktopFocused: true },
+    breaks: { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 },
     plugins: [],
     defaultPermissionMode: 'default',
   };
@@ -80,6 +81,7 @@ function normalize(raw: Partial<Config>): Config {
     ...raw,
     version: 1,
     notifications: { ...base.notifications, ...raw.notifications },
+    breaks: { ...base.breaks, ...raw.breaks },
     themes: [...base.themes, ...custom.map((t) => ({ ...t, builtIn: false }))],
     defaultPermissionMode: isLaunchPermissionMode(raw.defaultPermissionMode) ? raw.defaultPermissionMode : 'default',
   };

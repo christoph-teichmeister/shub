@@ -82,6 +82,29 @@ export interface ThemeDef {
   terminal?: Partial<TerminalSettings>;
 }
 
+/** Any one limit reached locks the screen; thresholds default to 5 sessions, 10 decisions/h, 45 min. */
+export interface BreaksSettings {
+  enabled: boolean;
+  /** Claude sessions working or waiting for you at the same time. */
+  sessions: number;
+  /** Permission prompts in the last hour. */
+  decisionsPerHour: number;
+  /** Minutes of desktop use without a 5 minute gap. */
+  streakMinutes: number;
+}
+
+/** GET /api/breaks. `lockedUntil` (epoch ms) is set while the lock shows, `snoozeUntil` after an override. */
+export interface BreaksState {
+  lockedUntil: number | null;
+  snoozeUntil: number | null;
+  /** Why the lock came, e.g. "6 sessions at once". */
+  reason: string[];
+  /** Any limit is at 80 % or more: a soft warning. */
+  near: boolean;
+  load: { sessions: number; decisions: number; minutes: number };
+  settings: BreaksSettings;
+}
+
 export interface Config {
   version: 1;
   groups: string[];
@@ -94,6 +117,8 @@ export interface Config {
     pushYourTurn: boolean;
     noPushWhileDesktopFocused: boolean;
   };
+  /** Break lock: shub locks the screen for 15 min when you carry too much at once. */
+  breaks: BreaksSettings;
   plugins: {
     name: string;
     enabled: boolean;
@@ -378,6 +403,8 @@ export interface StatsReport {
   topSessions: { sessionId: string; name: string; tokens: number; costUsd: number }[];
   /** Consecutive days with a commit, ending today or yesterday. */
   streak: number;
+  /** Break lock in the window: locks shown, breaks taken to the end, overrides, voluntary breaks. */
+  breaks: { locks: number; done: number; overrides: number; voluntary: number };
 }
 
 export interface ContextFill {
@@ -631,6 +658,8 @@ export const ROUTE_LEVELS: Partial<Record<keyof typeof ROUTES, DeviceLevel>> = {
   pushSubscribe: 'view',
   pushTest: 'view',
   presence: 'view',
+  breakOverride: 'view',
+  breakStart: 'view',
   approvalDecide: 'prompts',
   sessionCommand: 'prompts', // by index: runs a command Claude handed over; the text sent along is only compared
   sessionChoice: 'prompts', // by index into pendingChoices: types that answer into the prompt; no free text
@@ -866,7 +895,10 @@ export const ROUTES = {
   pushKey: 'GET /api/push/key',
   pushSubscribe: 'POST /api/push/subscribe',
   pushTest: 'POST /api/push/test',
-  presence: 'POST /api/presence', // the desktop UI is in use right now: no phone push for a while -> { ok }
+  breaks: 'GET /api/breaks', // -> BreaksState
+  breakOverride: 'POST /api/breaks/override', // ends the lock, snoozes 20 min -> BreaksState
+  breakStart: 'POST /api/breaks/start', // lock now, by choice -> BreaksState
+  presence: 'POST /api/presence', // the UI is in use right now: ?phone=1 only counts toward the break lock, else also no phone push for a while -> { ok }
 
   eventsStream: 'GET /api/events/stream', // Server-Sent Events twin of the /api/events WebSocket
 
@@ -899,6 +931,8 @@ export type ServerEvent =
   | { type: 'session.messages'; sessionId: string }
   | { type: 'projects.changed' }
   | { type: 'config.changed' }
+  /** Lock, snooze or warning changed: refetch GET /api/breaks. */
+  | { type: 'breaks.changed' }
   | { type: 'approval.created'; approval: Approval }
   | { type: 'approval.decided'; approval: Approval }
   | { type: 'activity'; entry: ActivityEntry }

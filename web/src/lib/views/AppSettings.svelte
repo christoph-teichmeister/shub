@@ -5,6 +5,7 @@
   import Dialog from '../components/Dialog/Dialog.svelte';
   import Icon from '../components/Icon/Icon.svelte';
   import Account from './AppSettings/Account.svelte';
+  import Breaks from './AppSettings/Breaks.svelte';
   import Appearance from './AppSettings/Appearance.svelte';
   import Devices from './AppSettings/Devices.svelte';
   import Plugins from './AppSettings/Plugins.svelte';
@@ -20,6 +21,11 @@
   const AREAS = [
     { id: 'appearance', title: 'Appearance', description: 'How shub and its terminals look.' },
     { id: 'sessions', title: 'Sessions', description: 'How new sessions start and when shub tells you about them.' },
+    {
+      id: 'breaks',
+      title: 'Breaks',
+      description: 'A full-screen lock when you carry too much at once, so you step away.',
+    },
     {
       id: 'devices',
       title: 'Devices',
@@ -245,6 +251,7 @@
           </div>
           {#if a.id === 'appearance'}<Appearance />
           {:else if a.id === 'sessions'}<Sessions onpush={() => void loadDevices()} />
+          {:else if a.id === 'breaks'}<Breaks />
           {:else if a.id === 'devices'}<Devices
               {devices}
               onapprove={(d) => (approving = d)}

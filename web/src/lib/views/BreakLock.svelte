@@ -1,0 +1,207 @@
+<script lang="ts">
+  // The break lock: a modal over the whole app while the server says a lock is up (server/breaks).
+  // The server owns the clock: a reload or a second device shows the same lock; Override is one click.
+  import type { BreaksState } from '../../../../shared/api.ts';
+  import Button from '../components/Button/Button.svelte';
+  import { api } from '../stores/api.ts';
+  import { app, loadBreaks } from '../stores/state.svelte.ts';
+  import { toast, toastError } from '../stores/toasts.svelte.ts';
+
+  const PAUSE_MS = 15 * 60_000;
+  let dialog = $state<HTMLDialogElement>();
+  let open = $state(false);
+  /** The lock ran to its end: show the "well done" screen until the user goes back. */
+  let finished = $state(false);
+  let now = $state(Date.now());
+  let reason = $state<string[]>([]);
+  let lastEnd = 0;
+
+  const b = $derived(app.breaks);
+  const waiting = $derived(app.sessions.filter((s) => s.kind === 'claude' && s.status === 'needs-you').length);
+  const left = $derived(Math.max(0, (b?.lockedUntil ?? lastEnd) - now));
+
+  $effect(() => {
+    const until = b?.lockedUntil;
+    if (until) {
+      lastEnd = until;
+      reason = b?.reason ?? [];
+      finished = false;
+      open = true;
+    } else if (open && !finished) {
+      // Ended by the clock (we were close to the end) or by an override from another device.
+      if (Date.now() >= lastEnd - 3000) finished = true;
+      else open = false;
+    }
+  });
+
+  $effect(() => {
+    if (open && dialog && !dialog.open) dialog.showModal();
+    if (!open && dialog?.open) dialog.close();
+  });
+
+  $effect(() => {
+    if (!open || finished) return;
+    const t = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(t);
+  });
+
+  // Soft warning once, when a limit gets close; again only after the load dropped below it.
+  let warned = false;
+  $effect(() => {
+    const near = !!b?.near && !b.lockedUntil;
+    if (near && !warned) toast('You are running hot. A short break now beats the lock in a few minutes.');
+    if (!near) warned = false;
+    else warned = true;
+  });
+
+  const mmss = (ms: number) => {
+    const s = Math.ceil(ms / 1000);
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  };
+
+  async function override() {
+    const next = await api<BreaksState>('breakOverride').catch(toastError);
+    if (next) app.breaks = next;
+    open = false;
+  }
+  const back = () => {
+    open = false;
+    void loadBreaks();
+  };
+</script>
+
+<dialog bind:this={dialog} class="lock" aria-labelledby="lock-title" oncancel={(e) => e.preventDefault()}>
+  {#if open}
+    <div class="inner">
+      <h2 id="lock-title">{finished ? 'Break done.' : 'Take 15.'}</h2>
+      <p class="muted">
+        {finished
+          ? 'Start with the most important session, not all of them.'
+          : 'You carried a lot at once. Stand up, drink something, look out of the window.'}
+      </p>
+      {#if !finished && reason.length}
+        <ul class="why">
+          {#each reason as r (r)}<li>{r}</li>{/each}
+        </ul>
+      {/if}
+      <div class="clock" role="timer" aria-live="off">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="track" cx="60" cy="60" r="54" />
+          <circle
+            class="arc"
+            cx="60"
+            cy="60"
+            r="54"
+            stroke-dasharray="339.3"
+            stroke-dashoffset={339.3 * (1 - (finished ? 0 : left) / PAUSE_MS)}
+          />
+        </svg>
+        <span>{finished ? 'Done' : mmss(left)}</span>
+      </div>
+      {#if !finished && waiting}
+        <p class="muted small">
+          {waiting} session{waiting === 1 ? '' : 's'} wait for you. They stay put, nothing gets lost.
+        </p>
+      {/if}
+      {#if finished}<Button variant="primary" onclick={back}>Back to work</Button>
+      {:else}<Button variant="ghost" onclick={() => void override()}>Continue anyway (snooze 20 min)</Button>{/if}
+    </div>
+  {/if}
+</dialog>
+
+<style>
+  .lock {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    max-width: none;
+    height: 100vh;
+    max-height: none;
+    margin: 0;
+    padding: var(--space-5);
+    border: 0;
+    background: var(--panel);
+    color: var(--fg);
+    overflow-y: auto;
+  }
+
+  .lock:not([open]) {
+    display: none;
+  }
+
+  .lock[open] {
+    display: grid;
+    place-items: center;
+  }
+
+  .inner {
+    display: grid;
+    gap: var(--space-4);
+    justify-items: center;
+    text-align: center;
+    width: min(32rem, 100%);
+  }
+
+  h2 {
+    font-size: 2rem;
+    margin: 0;
+  }
+
+  .why {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    justify-content: center;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .why li {
+    border: var(--hairline) solid var(--line-strong);
+    border-radius: 99px;
+    padding: var(--space-1) var(--space-3);
+  }
+
+  .clock {
+    position: relative;
+    width: 13rem;
+    height: 13rem;
+  }
+
+  .clock svg {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+  }
+
+  .clock circle {
+    fill: none;
+    stroke-width: 6;
+  }
+
+  .track {
+    stroke: var(--line);
+  }
+
+  .arc {
+    stroke: var(--primary);
+    stroke-linecap: round;
+    transition: stroke-dashoffset 1s linear;
+  }
+
+  .clock span {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 2.6rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .arc {
+      transition: none;
+    }
+  }
+</style>

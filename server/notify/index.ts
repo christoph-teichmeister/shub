@@ -159,6 +159,7 @@ export class NotifyService implements Notify {
   }
 
   needsYou(session: Session, text: string): void {
+    if (this.#services.breaks?.locked()) return;
     const settings = this.#services.config.get().notifications;
     const title = session.name;
     if (settings.desktopNeedsYou) desktop(title, text);
@@ -167,12 +168,18 @@ export class NotifyService implements Notify {
   }
 
   yourTurn(session: Session): void {
-    if (!this.#services.config.get().notifications.pushYourTurn || this.#phoneQuiet()) return;
+    if (
+      !this.#services.config.get().notifications.pushYourTurn ||
+      this.#phoneQuiet() ||
+      this.#services.breaks?.locked()
+    )
+      return;
     const title = session.name;
     void this.push({ title, body: 'Claude finished.', url: sessionUrl(session), tag: `session-${session.id}` });
   }
 
   approval(approval: Approval): void {
+    if (this.#services.breaks?.locked()) return;
     const title = 'shub: approval needed';
     desktop(title, approval.summary);
     if (!this.#phoneQuiet())
@@ -228,7 +235,9 @@ function routes(notify: NotifyService, services: Services, router: Router): void
   });
   router.add(ROUTES.presence, (req) => {
     requireUser(req.caller);
-    notify.desktopActive();
+    // A phone reports too (for the break lock) but must not silence its own pushes.
+    if (req.query.get('phone') !== '1') notify.desktopActive();
+    services.breaks?.presence();
     return { ok: true };
   });
   router.add(ROUTES.pushTest, async (req) => {

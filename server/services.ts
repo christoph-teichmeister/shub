@@ -167,6 +167,14 @@ export interface Stats {
   hook(session: Session, event: string, payload: Record<string, unknown>): void;
 }
 
+/** server/breaks: the break lock. */
+export interface Breaks {
+  /** The desktop UI is in use right now (counts toward the time without a pause). */
+  presence(): void;
+  /** The lock is up: notifications stay quiet. */
+  locked(): boolean;
+}
+
 export interface Services {
   state: StateDb;
   /** server/group: the device group's versioned items in shub.db; config settings live there. */
@@ -180,4 +188,5 @@ export interface Services {
   skills: Skills;
   plugins: Plugins;
   stats: Stats;
+  breaks: Breaks;
 }

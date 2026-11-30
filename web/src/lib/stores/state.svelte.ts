@@ -1,5 +1,6 @@
 // Reactive app state, loaded over HTTP and kept fresh by the /api/events WebSocket.
 import type {
+  BreaksState,
   Approval,
   ChildWorktree,
   Config,
@@ -53,6 +54,8 @@ export const app = $state({
   plugins: [] as PluginInfo[],
   /** GET /api/usage: the 5h/7d subscription limits for the sidebar footer. */
   usage: {} as Usage,
+  /** GET /api/breaks: the break lock (full-screen lock, soft warning, live load). */
+  breaks: null as BreaksState | null,
   /** GET /api/updates: the Settings notice and the dot on the user chip. */
   update: null as UpdateStatus | null,
   /** GET /api/auth/me: `{caller, device, local}`; `name` if the server ever sends one. */
@@ -285,6 +288,7 @@ export async function loadConfig(): Promise<void> {
   if (config?.problem && config.problem !== shownProblem) toast(config.problem, 'error', 15_000);
   shownProblem = config?.problem;
 }
+export const loadBreaks = async () => (app.breaks = (await guard(api<BreaksState>('breaks'))) ?? app.breaks);
 export const loadProjects = async () => (app.projects = (await guard(api<ProjectView[]>('projects'))) ?? app.projects);
 export const loadSessions = async () => (app.sessions = (await guard(api<Session[]>('sessions'))) ?? app.sessions);
 export async function loadChildren(fetch = false): Promise<void> {
@@ -348,6 +352,7 @@ export async function loadAll(): Promise<void> {
     loadPlugins(),
     loadConflicts(),
     loadUpdate(),
+    loadBreaks(),
     guard(api<Usage>('usage')).then((u) => (app.usage = u ?? {})),
     guard(api<{ name?: string }>('me')).then((me) => (app.me = me ?? null)),
     guard(api<{ apiVersion: number }>('health')).then((h) => {
@@ -409,6 +414,9 @@ export function handleEvent(e: ServerEvent): void {
       return;
     case 'session.messages':
       app.messagesVersion[e.sessionId] = (app.messagesVersion[e.sessionId] ?? 0) + 1;
+      return;
+    case 'breaks.changed':
+      void loadBreaks();
       return;
     case 'usage.updated':
       app.usage = e.usage;
