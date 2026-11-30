@@ -59,11 +59,11 @@
   // The global Claude is a side channel: a quiet row under "More", in the sections only while it really blocks.
   const globalClaude = $derived(app.sessions.find((s) => s.kind === 'global') ?? null);
   const visible = $derived(app.sessions.filter((s) => s.kind !== 'shell' && (s.kind !== 'global' || blocksYou(s))));
-  // What wants a look sits open on top; the quiet rest folds into one "More".
+  // Where you are needed first (needs you, your turn), then Claude at work; the quiet rest folds into one "More".
   const SECTIONS: { status: SessionStatus; title: string }[] = [
     { status: 'needs-you', title: 'Needs you' },
-    { status: 'working', title: 'Working' },
     { status: 'your-turn', title: 'Your turn' },
+    { status: 'working', title: 'Working' },
   ];
   const QUIET: { status: SessionStatus; title: string }[] = [
     { status: 'new', title: 'Not started' },
