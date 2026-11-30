@@ -5,16 +5,22 @@ import { test } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import { frameable, handlePreview, handlePreviewUpgrade, previewPort, rewriteLocation } from './index.ts';
 
-test('host parsing and port limits', () => {
-  assert.equal(previewPort('p5173.localhost:7000', 7000), 5173);
-  assert.equal(previewPort('P5173.localhost', 7000), 5173);
-  assert.equal(previewPort('p5173.localhost:9999', 7000), null);
-  assert.equal(previewPort('p80.localhost:7000', 7000), null);
-  assert.equal(previewPort('p1023.localhost:7000', 7000), null);
-  assert.equal(previewPort('p70000.localhost:7000', 7000), null);
-  assert.equal(previewPort('p7000.localhost:7000', 7000), null);
-  assert.equal(previewPort('localhost:7000', 7000), null);
-  assert.equal(previewPort('p5173.localhost.evil.com', 7000), null);
+const T = 'ab12cd34';
+
+test('host parsing, token and port limits', () => {
+  const pp = (h: string) => previewPort(h, 7000, T);
+  assert.equal(pp(`p5173-${T}.localhost:7000`), 5173);
+  assert.equal(pp(`P5173-${T}.localhost`), 5173);
+  assert.equal(pp('p5173.localhost:7000'), null);
+  assert.equal(pp('p5173-ffffffff.localhost:7000'), null);
+  assert.equal(pp(`p5173-${T}x.localhost:7000`), null);
+  assert.equal(pp(`p5173-${T}.localhost:9999`), null);
+  assert.equal(pp(`p80-${T}.localhost:7000`), null);
+  assert.equal(pp(`p1023-${T}.localhost:7000`), null);
+  assert.equal(pp(`p70000-${T}.localhost:7000`), null);
+  assert.equal(pp(`p7000-${T}.localhost:7000`), null);
+  assert.equal(pp('localhost:7000'), null);
+  assert.equal(pp(`p5173-${T}.localhost.evil.com`), null);
 });
 
 test('frameable strips x-frame-options and frame-ancestors', () => {
@@ -27,11 +33,11 @@ test('frameable strips x-frame-options and frame-ancestors', () => {
 });
 
 test('Location rewrite', () => {
-  assert.equal(rewriteLocation('http://localhost:5173/a?b=1', 7000), 'http://p5173.localhost:7000/a?b=1');
-  assert.equal(rewriteLocation('http://127.0.0.1:8010', 7000), 'http://p8010.localhost:7000');
-  assert.equal(rewriteLocation('/relative', 7000), '/relative');
-  assert.equal(rewriteLocation('https://example.com/', 7000), 'https://example.com/');
-  assert.equal(rewriteLocation('http://localhost:7000/x', 7000), 'http://localhost:7000/x');
+  assert.equal(rewriteLocation('http://localhost:5173/a?b=1', 7000, T), `http://p5173-${T}.localhost:7000/a?b=1`);
+  assert.equal(rewriteLocation('http://127.0.0.1:8010', 7000, T), `http://p8010-${T}.localhost:7000`);
+  assert.equal(rewriteLocation('/relative', 7000, T), '/relative');
+  assert.equal(rewriteLocation('https://example.com/', 7000, T), 'https://example.com/');
+  assert.equal(rewriteLocation('http://localhost:7000/x', 7000, T), 'http://localhost:7000/x');
 });
 
 async function fixture() {
@@ -47,8 +53,8 @@ async function fixture() {
   await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
   const port = (upstream.address() as AddressInfo).port;
   const shubPort = port === 7000 ? 7001 : 7000;
-  const proxy = createServer((req, res) => handlePreview(req, res, shubPort) || res.end('shub'));
-  proxy.on('upgrade', (req, socket, head) => handlePreviewUpgrade(req, socket, head, shubPort) || socket.destroy());
+  const proxy = createServer((req, res) => handlePreview(req, res, shubPort, T) || res.end('shub'));
+  proxy.on('upgrade', (req, socket, head) => handlePreviewUpgrade(req, socket, head, shubPort, T) || socket.destroy());
   await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r));
   const proxyPort = (proxy.address() as AddressInfo).port;
   const close = () => {
@@ -74,12 +80,23 @@ const get = (proxyPort: number, host: string, path: string) =>
 test('proxies, rewrites Host, Location and frame headers', async () => {
   const f = await fixture();
   try {
-    const ok = await get(f.proxyPort, `p${f.port}.localhost:${f.shubPort}`, '/x');
+    const ok = await get(f.proxyPort, `p${f.port}-${T}.localhost:${f.shubPort}`, '/x');
     assert.equal(ok.body, `host=localhost:${f.port} body=`);
-    const redir = await get(f.proxyPort, `p${f.port}.localhost:${f.shubPort}`, '/redir');
-    assert.equal(redir.headers.location, `http://p${f.port}.localhost:${f.shubPort}/next`);
+    const redir = await get(f.proxyPort, `p${f.port}-${T}.localhost:${f.shubPort}`, '/redir');
+    assert.equal(redir.headers.location, `http://p${f.port}-${T}.localhost:${f.shubPort}/next`);
     assert.equal(redir.headers['x-frame-options'], undefined);
     assert.equal((await get(f.proxyPort, 'localhost:7000', '/')).body, 'shub');
+  } finally {
+    f.close();
+  }
+});
+
+test('wrong or missing token gets 403, right token proxies', async () => {
+  const f = await fixture();
+  try {
+    for (const host of [`p${f.port}.localhost:${f.shubPort}`, `p${f.port}-00000000.localhost:${f.shubPort}`])
+      assert.equal((await get(f.proxyPort, host, '/x')).status, 403, host);
+    assert.equal((await get(f.proxyPort, `p${f.port}-${T}.localhost:${f.shubPort}`, '/x')).status, 200);
   } finally {
     f.close();
   }
@@ -88,8 +105,8 @@ test('proxies, rewrites Host, Location and frame headers', async () => {
 test('refuses own port, and answers 502 when nothing listens', async () => {
   const f = await fixture();
   try {
-    assert.equal((await get(f.proxyPort, `p${f.shubPort}.localhost:${f.shubPort}`, '/')).status, 403);
-    const down = await get(f.proxyPort, `p1234.localhost:${f.shubPort}`, '/');
+    assert.equal((await get(f.proxyPort, `p${f.shubPort}-${T}.localhost:${f.shubPort}`, '/')).status, 403);
+    const down = await get(f.proxyPort, `p1234-${T}.localhost:${f.shubPort}`, '/');
     assert.equal(down.status, 502);
     assert.match(down.body, /Nothing listens on port 1234/);
   } finally {
@@ -99,9 +116,9 @@ test('refuses own port, and answers 502 when nothing listens', async () => {
 
 test('refuses a non-loopback peer', () => {
   let status = 0;
-  const req = { headers: { host: 'p5173.localhost:7000' }, socket: { remoteAddress: '100.64.0.9' } };
+  const req = { headers: { host: `p5173-${T}.localhost:7000` }, socket: { remoteAddress: '100.64.0.9' } };
   const res = { writeHead: (s: number) => (status = s), end: () => {} };
-  assert.equal(handlePreview(req as never, res as never, 7000), true);
+  assert.equal(handlePreview(req as never, res as never, 7000, T), true);
   assert.equal(status, 403);
 });
 
@@ -109,12 +126,12 @@ test('refuses a loopback peer that came through tailscale serve', () => {
   for (const h of ['X-Forwarded-For', 'Tailscale-User-Login', 'Forwarded']) {
     let status = 0;
     const req = {
-      headers: { host: 'p5173.localhost:7000' },
-      rawHeaders: ['Host', 'p5173.localhost:7000', h, 'x'],
+      headers: { host: `p5173-${T}.localhost:7000` },
+      rawHeaders: ['Host', `p5173-${T}.localhost:7000`, h, 'x'],
       socket: { remoteAddress: '127.0.0.1' },
     };
     const res = { writeHead: (s: number) => (status = s), end: () => {} };
-    assert.equal(handlePreview(req as never, res as never, 7000), true);
+    assert.equal(handlePreview(req as never, res as never, 7000, T), true);
     assert.equal(status, 403, h);
   }
 });
@@ -123,7 +140,7 @@ test('WebSocket pipes through', async () => {
   const f = await fixture();
   try {
     const ws = new WebSocket(`ws://127.0.0.1:${f.proxyPort}/`, {
-      headers: { host: `p${f.port}.localhost:${f.shubPort}` },
+      headers: { host: `p${f.port}-${T}.localhost:${f.shubPort}` },
     });
     const reply = await new Promise<string>((resolve, reject) => {
       ws.on('open', () => ws.send('hi'));
@@ -132,6 +149,19 @@ test('WebSocket pipes through', async () => {
     });
     assert.equal(reply, 'echo hi');
     ws.close();
+  } finally {
+    f.close();
+  }
+});
+
+test('WebSocket with a wrong token gets 403', async () => {
+  const f = await fixture();
+  try {
+    const ws = new WebSocket(`ws://127.0.0.1:${f.proxyPort}/`, {
+      headers: { host: `p${f.port}-00000000.localhost:${f.shubPort}` },
+    });
+    const err = await new Promise<Error>((resolve) => ws.on('error', resolve));
+    assert.match(err.message, /403/);
   } finally {
     f.close();
   }

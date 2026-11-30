@@ -15,10 +15,10 @@ import { allowList, refuse, type Allowed } from './guard.ts';
 import { HttpError, isUser, readBody, Router, sendJson, type Caller, type Request } from './router.ts';
 import { installUpgrades, keepAlive, onUpgrade } from './upgrade.ts';
 import { bundleOffer } from './bundle.ts';
-import { handlePreview, handlePreviewUpgrade } from '../preview/index.ts';
+import { handlePreview, handlePreviewUpgrade, previewToken } from '../preview/index.ts';
 
 // frame-src: the game window (web/src/lib/views/Game.svelte, GAME_URL) and the session browser's preview origins
-// (p<port>.localhost:<shub port>, server/preview) are all shub frames.
+// (p<port>-<token>.localhost:<shub port>, server/preview) are all shub frames.
 const securityHeaders = (port: number): Record<string, string> => ({
   'content-security-policy':
     "default-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https: ws: wss:; " +
@@ -217,14 +217,14 @@ export async function listen(ctx: Context, services: Services, modules: ShubModu
   const distDir = join(ctx.paths.appDir, 'web', 'dist');
   const headers = securityHeaders(ctx.port);
   const server = createServer((req, res) => {
-    if (handlePreview(req, res, ctx.port)) return;
+    if (handlePreview(req, res, ctx.port, previewToken)) return;
     handle(router, services, distDir, allowed(), headers, req, res).catch((err) => sendError(res, err));
   });
   installUpgrades(
     server,
     (r) => refuse(r, allowed(), true),
     (r) => services.auth.resolve(r),
-    (req, socket, head) => handlePreviewUpgrade(req, socket, head, ctx.port),
+    (req, socket, head) => handlePreviewUpgrade(req, socket, head, ctx.port, previewToken),
   );
   attachEventsSocket(ctx, server);
   for (const m of modules) m.attach?.(server);

@@ -1,6 +1,6 @@
 # BrowserPanel
 
-Mini browser for the docker app of one session: a tab per running container that publishes a port (not postgres, redis, rabbitmq, celery), "+" for any `localhost:<port>` URL. Each tab has a path field, reload, open in Chrome and (in the panel) pop-out. All iframes stay mounted, inactive ones are hidden. The iframes load `previewOrigin(port)` (see `lib/preview.ts`), which shub's server proxies.
+Mini browser for the docker app of one session: a tab per running container that publishes a port (not postgres, redis, rabbitmq, celery), "+" for any `localhost:<port>` URL. Each tab has a path field, reload, open in Chrome and (in the panel) pop-out. All iframes stay mounted, inactive ones are hidden. The iframes load `previewOrigin(port, token)` (`p<port>-<token>.localhost`, see `lib/preview.ts`), which shub's server proxies. The token comes from `GET /api/preview/token`, fetched once on mount (no iframes until it arrived); after a shub restart the panel needs a reload. The iframes are sandboxed (`allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads`, deliberately no `allow-top-navigation`, so a dev app cannot navigate shub away) with `referrerpolicy="no-referrer"`.
 
 The tab list is kept per session in localStorage (`shub.browser.<sessionId>`) and synced between panel and pop-out window with a BroadcastChannel. While the pop-out is open the panel shows "In separate window" with a bring-back button.
 

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { parsePreviewTarget, previewOrigin } from '../web/src/lib/preview.ts';
 
 test('previewOrigin keeps shub port', () => {
-  assert.equal(previewOrigin(5173, '8080'), 'http://p5173.localhost:8080');
+  assert.equal(previewOrigin(5173, 'abc', '8080'), 'http://p5173-abc.localhost:8080');
 });
 
 test('parsePreviewTarget accepts local targets only', () => {

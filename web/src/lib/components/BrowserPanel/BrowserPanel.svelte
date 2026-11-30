@@ -3,6 +3,7 @@
   import type { ServiceContainer } from '../../../../../shared/api.ts';
   import { parsePreviewTarget, previewOrigin } from '../../preview.ts';
   import { storedJson, store } from '../../stored.ts';
+  import { api } from '../../stores/api.ts';
   import { watchServices } from '../../stores/services.ts';
   import { tabKeys } from '../../tabKeys.ts';
   import Button from '../Button/Button.svelte';
@@ -22,6 +23,8 @@
   };
   let saved = $state<Saved>(read());
   let services = $state<ServiceContainer[]>([]);
+  // Fetched once on mount; a shub restart mints a new one, so the panel needs a reload then.
+  let token = $state('');
   let adding = $state(false);
   let addText = $state('');
   let addError = $state('');
@@ -55,6 +58,10 @@
   }
 
   onMount(() => {
+    api<{ token: string }>('previewToken').then(
+      (r) => (token = r.token),
+      () => {},
+    );
     channel = new BroadcastChannel(`shub.browser.${sessionId}`);
     channel.onmessage = (e) => {
       try {
@@ -157,17 +164,21 @@
       </form>
     {/if}
     <div class="frames">
-      {#each tabs as t (t.port)}
+      {#each token ? tabs : [] as t (t.port)}
         {#key reloads[t.port] ?? 0}
           <iframe
             class:off={t.port !== active}
             title={t.label}
-            src={previewOrigin(t.port) + pathOf(t.port)}
+            src={previewOrigin(t.port, token) + pathOf(t.port)}
             allow="fullscreen"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+            referrerpolicy="no-referrer"
           ></iframe>
         {/key}
       {:else}
-        <p class="note">No running container with a published port. Add a URL with +.</p>
+        <p class="note">
+          {token ? 'No running container with a published port. Add a URL with +.' : 'Loading...'}
+        </p>
       {/each}
     </div>
   {/if}
