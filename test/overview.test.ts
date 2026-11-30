@@ -44,6 +44,8 @@ test('overviewSessions: stable creation order, shells, the global session and ex
     s('f', 'working', { kind: 'shell' }),
     s('h', 'working', { kind: 'global' }),
     s('g', 'needs-you', { parentId: 'd' }),
+    s('ii', 'waiting'),
+    s('jj', 'paused'),
   ];
   assert.deepEqual(
     overviewSessions(all).map((x) => x.id),
