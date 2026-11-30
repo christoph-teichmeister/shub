@@ -34,6 +34,11 @@ export const idleWithAgents = (s: Session): boolean => s.status === 'working' &&
 export const canCompact = (s: Session): boolean =>
   s.status === 'your-turn' || (s.status === 'needs-you' && !s.pendingPermission);
 
+/** A needs-you that really blocks: the global Claude is a side channel, so only an open permission question or handed-over
+ *  commands count for it, not Claude's idle reminder. */
+export const blocksYou = (s: Session): boolean =>
+  s.status === 'needs-you' && (s.kind !== 'global' || !!s.pendingPermission || !!s.pendingCommands?.length);
+
 const commandCount = (n: number) => `${n} ${n === 1 ? 'command' : 'commands'}`;
 
 /** Status text of one session: a needs-you that waits for commands Claude handed over says so,

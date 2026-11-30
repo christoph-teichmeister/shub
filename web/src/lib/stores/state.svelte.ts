@@ -18,7 +18,7 @@ import type {
 } from '../../../../shared/api.ts';
 import { API_VERSION, TERMINAL_SETTINGS_DEFAULTS, terminalSettingsError } from '../../../../shared/api.ts';
 import { childStart } from '../children.ts';
-import { placeSessions } from '../status.ts';
+import { blocksYou, placeSessions } from '../status.ts';
 import { store, stored, storedJson } from '../stored.ts';
 import { applyTheme, findTheme } from '../tokens/tokens.ts';
 import { api, ApiError, wsTarget } from './api.ts';
@@ -191,8 +191,7 @@ export const sendKeys = (id: string, keys: string[]): Promise<boolean> => (
 /** Sends /compact; the sidebar menu offers it from COMPACT_AT, on your turn. */
 export const compact = (s: Session) => void sendKeys(s.id, ['/compact', 'Enter']);
 
-export const needsYouCount = (sessions: Session[] = app.sessions): number =>
-  sessions.filter((s) => s.status === 'needs-you').length;
+export const needsYouCount = (sessions: Session[] = app.sessions): number => sessions.filter(blocksYou).length;
 
 export function sessionsOf(projectId: string | null): Session[] {
   // Only top-level sessions: panes (a second Claude, a terminal) live in their parent's control center.
