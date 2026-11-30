@@ -16,7 +16,7 @@
 //   SubagentStart:    { agent_id, agent_type }   SubagentStop: { agent_id, agent_type, agent_transcript_path, ... }
 //                     (2.1.306). Tool events from inside a subagent carry its agent_id; the main thread's do not.
 import { homedir } from 'node:os';
-import type { HandedCommand, Session, SessionStatus, SubagentRun } from '../../shared/api.ts';
+import type { AskedQuestion, HandedCommand, Session, SessionStatus, SubagentRun } from '../../shared/api.ts';
 import { RUN_MARKER } from '../sessions/launch.ts';
 import { UUID } from '../sessions/old.ts';
 
@@ -110,6 +110,22 @@ function summarizeQuestions(questions: unknown): string {
   const labels = (first.options ?? []).map((o) => o?.label).filter((l) => typeof l === 'string');
   const more = rest.length ? ` +${rest.length} more` : '';
   return truncate(`${first.question}${labels.length ? ` (${labels.join(' / ')})` : ''}${more}`);
+}
+
+/** An AskUserQuestion the phone can answer with digit keys: every question has 2-9 options (the form's own "Type
+ *  something" is not one of them), at most 4 questions. Otherwise undefined and the terminal does it. */
+export function askedQuestions(input: unknown): AskedQuestion[] | undefined {
+  const raw = (input as { questions?: unknown } | null)?.questions;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4) return undefined;
+  const out: AskedQuestion[] = [];
+  for (const q of raw) {
+    const options = (Array.isArray(q?.options) ? q.options : [])
+      .map((o: { label?: unknown }) => o?.label)
+      .filter((l: unknown): l is string => typeof l === 'string');
+    if (typeof q?.question !== 'string' || options.length < 2 || options.length > 9) return undefined;
+    out.push({ question: truncate(q.question), multiSelect: !!q.multiSelect, options: options.map(truncate) });
+  }
+  return out;
 }
 
 /** Shell commands that run until stopped (servers, watchers, log tails): Claude does not wait for them. */
@@ -246,9 +262,10 @@ export function transition(
     case 'PermissionRequest': {
       const tool = String(payload.tool_name ?? 'tool');
       const summary = summarizeTool(payload.tool_input);
+      const questions = tool === 'AskUserQuestion' ? askedQuestions(payload.tool_input) : undefined;
       return {
         status: 'needs-you',
-        pendingPermission: { tool, summary },
+        pendingPermission: questions ? { tool, summary, questions } : { tool, summary },
         notify: {
           kind: 'needsYou',
           text: tool === 'AskUserQuestion' && summary ? summary : summary ? `${tool}: ${summary}` : tool,

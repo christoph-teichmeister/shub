@@ -300,7 +300,9 @@ export interface Session {
   /** When the session entered its current status; repeated writes of the same status keep it. */
   statusSince: string;
   /** Permission question waiting on the phone, if any. */
-  pendingPermission?: { tool: string; summary: string } | null;
+  /** `questions`: an AskUserQuestion's form for the phone (up to 4 questions of 2-9 options): option i is key i + 1,
+   *  a multi-select takes the keys to toggle, then Right; the review step takes 1 to submit. */
+  pendingPermission?: { tool: string; summary: string; questions?: AskedQuestion[] } | null;
   /** What the session waits for, e.g. "Kai's answer on the MR". While set, a finished turn lands on "waiting"
    *  instead of "your-turn"; cleared by the user or by the session (`shub session ready`). */
   waitingFor?: string | null;
@@ -919,6 +921,12 @@ export type ServerEvent =
     };
 
 /** One line of the phone chat view. A tool message is updated in place (same id) when its result arrives. */
+export interface AskedQuestion {
+  question: string;
+  multiSelect: boolean;
+  options: string[];
+}
+
 export type ChatMessage =
   | { id: string; role: 'user'; text: string }
   | { id: string; role: 'assistant'; text: string }
