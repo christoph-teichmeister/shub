@@ -13,8 +13,11 @@
     session: Session;
     /** Shown between the messages and the input: permission question, command chips. */
     children?: Snippet;
+    /** Opens the picture picker; the button only shows when given. */
+    onattach?: () => void;
+    attaching?: boolean;
   }
-  let { session, children }: Props = $props();
+  let { session, children, onattach, attaching = false }: Props = $props();
 
   let messages = $state<ChatMessage[]>([]);
   let loaded = $state(false);
@@ -151,12 +154,26 @@
 
   {#if canType}
     <form class="input" onsubmit={send}>
+      {#if onattach}
+        <button type="button" class="round ghost" aria-label="Attach a picture" disabled={attaching} onclick={onattach}
+          ><Icon name="plus" /></button
+        >
+      {/if}
       <label class="visually-hidden" for="chat-msg">Message to Claude</label>
       <textarea id="chat-msg" bind:value={text} rows="1" placeholder="Message to Claude…" enterkeyhint="enter"
       ></textarea>
-      <button type="submit" class="send" aria-label="Send" disabled={sending || !text.trim()}
-        ><Icon name="send" /></button
-      >
+      {#if session.status === 'working' && !text.trim()}
+        <button
+          type="button"
+          class="round stop"
+          aria-label="Stop Claude"
+          onclick={() => sendKeys(session.id, ['Escape'])}><Icon name="stop" /></button
+        >
+      {:else}
+        <button type="submit" class="round" aria-label="Send" disabled={sending || !text.trim()}
+          ><Icon name="send" /></button
+        >
+      {/if}
     </form>
   {/if}
 </div>
@@ -288,7 +305,7 @@
     field-sizing: content;
   }
 
-  .send {
+  .round {
     flex: none;
     width: var(--size-touch);
     height: var(--size-touch);
@@ -302,7 +319,17 @@
     cursor: pointer;
   }
 
-  .send:disabled {
+  .round:disabled {
     opacity: 0.5;
+  }
+
+  .round.ghost {
+    border: var(--hairline) solid var(--line-strong);
+    background: var(--raised);
+    color: var(--fg-2);
+  }
+
+  .round.stop {
+    background: var(--danger);
   }
 </style>

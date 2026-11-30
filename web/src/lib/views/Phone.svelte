@@ -332,28 +332,8 @@
         </div>
       {/if}
 
-      {#if chat}
-        <div class="chat-tools">
-          <button
-            type="button"
-            class="keys-toggle"
-            aria-label="Toggle quick keys"
-            aria-pressed={keysShown}
-            title="Toggle quick keys"
-            onclick={toggleKeys}><Icon name={keysShown ? 'chevron-down' : 'terminal'} /></button
-          >
-          <button
-            type="button"
-            class="keys-toggle"
-            aria-label="Attach a picture"
-            title="Attach a picture"
-            disabled={attaching}
-            onclick={() => fileInput?.click()}><Icon name="upload" /></button
-          >
-        </div>
-      {/if}
-
-      {#if keysShown}
+      <!-- Esc, arrows and Ctrl C belong to the terminal; the chat has attach and stop in its composer. -->
+      {#if keysShown && !chat}
         <div class="quick" role="group" aria-label="Quick keys">
           {#each QUICK as q (q.key)}
             <button
@@ -370,7 +350,7 @@
 
     {#if chat}
       {#key open.id}
-        <ChatView session={open}>{@render prompts()}</ChatView>
+        <ChatView session={open} onattach={() => fileInput?.click()} {attaching}>{@render prompts()}</ChatView>
       {/key}
     {:else}
       {@render prompts()}
@@ -402,7 +382,7 @@
           aria-label="Attach a picture"
           title="Attach a picture"
           disabled={attaching}
-          onclick={() => fileInput?.click()}><Icon name="upload" /></button
+          onclick={() => fileInput?.click()}><Icon name="plus" /></button
         >
         <label class="visually-hidden" for="phone-msg">Message to Claude</label>
         <input
@@ -997,14 +977,6 @@
     border: var(--hairline) solid var(--line-strong);
     background: var(--raised);
     color: var(--fg-2);
-  }
-
-  .chat-tools {
-    flex: none;
-    display: flex;
-    gap: var(--space-2);
-    padding: var(--space-1) var(--space-3);
-    background: var(--panel);
   }
 
   .keys-toggle:disabled {
