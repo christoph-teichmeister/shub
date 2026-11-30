@@ -95,25 +95,51 @@
   }
 
   const STATUS = { running: 'running', ok: 'done', error: 'failed' } as const;
+
+  // A run of tool calls is noise between two messages: one folded line, the calls inside.
+  type Tool = Extract<ChatMessage, { role: 'tool' }>;
+  type Item = Exclude<ChatMessage, { role: 'tool' }> | { id: string; role: 'tools'; calls: Tool[] };
+  const items = $derived.by(() => {
+    const out: Item[] = [];
+    for (const m of messages) {
+      const last = out.at(-1);
+      if (m.role !== 'tool') out.push(m);
+      else if (last?.role === 'tools') last.calls.push(m);
+      else out.push({ id: m.id, role: 'tools', calls: [m] });
+    }
+    return out;
+  });
+  const names = (calls: Tool[]) => [...new Set(calls.map((c) => c.name).filter(Boolean))].join(', ');
 </script>
 
 <svelte:document onvisibilitychange={onvisible} />
 
 <div class="chat">
   <div class="list" bind:this={list} {onscroll} role="log" aria-label="Conversation">
-    {#each messages as m (m.id)}
+    {#each items as m (m.id)}
       {#if m.role === 'user'}
         <p class="user">{m.text}</p>
       {:else if m.role === 'assistant'}
         <div class="assistant"><Preview md={m.text} bare /></div>
       {:else}
-        <details class="tool" class:failed={m.status === 'error'}>
+        {@const bad = m.calls.filter((c) => c.status === 'error').length}
+        {@const busy = m.calls.some((c) => c.status === 'running')}
+        <details class="group" class:failed={bad > 0}>
           <summary>
-            <span class="name">{m.name}</span>
-            <span class="summary">{m.summary}</span>
-            <span class="state">{STATUS[m.status]}</span>
+            <span class="name">{m.calls.length} {m.calls.length === 1 ? 'tool call' : 'tool calls'}</span>
+            <span class="summary">{names(m.calls)}</span>
+            <span class="state">{bad ? `${bad} failed` : busy ? 'running' : 'done'}</span>
           </summary>
-          {#if m.result}<pre class="result">{m.result}</pre>{/if}
+          {#each m.calls as c (c.id)}
+            <details class="tool" class:failed={c.status === 'error'}>
+              <summary>
+                <span class="name">{c.name}</span>
+                <span class="summary">{c.summary}</span>
+                <span class="state">{STATUS[c.status]}</span>
+              </summary>
+              {#if c.result}<pre class="result">{c.result}</pre>{/if}
+            </details>
+          {/each}
         </details>
       {/if}
     {:else}
@@ -169,6 +195,21 @@
 
   .assistant {
     line-height: 1.5;
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1-5);
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+
+  .group > summary {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    cursor: pointer;
   }
 
   .tool {
