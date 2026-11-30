@@ -11,6 +11,7 @@
   import Dialog from '../components/Dialog/Dialog.svelte';
   import TextField from '../components/TextField/TextField.svelte';
   import Icon from '../components/Icon/Icon.svelte';
+  import QuestionForm from '../components/QuestionForm/QuestionForm.svelte';
   import Menu, { type MenuItem } from '../components/Menu/Menu.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
   import ProjectIcon from '../components/ProjectIcon/ProjectIcon.svelte';
@@ -334,13 +335,8 @@
             {#if !isQuestion}<span class="ask-tool">Allow {open.pendingPermission.tool}?</span>{/if}
             <span class="ask-summary">{open.pendingPermission.summary}</span>
           </button>
-          {#if isQuestion && open.pendingPermission.options}
-            <div class="options" role="group" aria-label="Answer">
-              {#each open.pendingPermission.options as label, i (i)}
-                <button type="button" class="key opt" onclick={() => sendKeys(open.id, [String(i + 1)])}>{label}</button
-                >
-              {/each}
-            </div>
+          {#if isQuestion && open.pendingPermission.questions}
+            <QuestionForm session={open} questions={open.pendingPermission.questions} />
           {/if}
           {#if !isQuestion}
             <div class="big">
@@ -460,12 +456,8 @@
                       ? s.pendingPermission.summary
                       : `Allow: ${s.pendingPermission.tool} · ${s.pendingPermission.summary}?`}
                   </p>
-                  {#if isQuestion && s.pendingPermission.options}
-                    <div class="options" role="group" aria-label="Answer">
-                      {#each s.pendingPermission.options as label, i (i)}
-                        <Button onclick={() => sendKeys(s.id, [String(i + 1)])}>{label}</Button>
-                      {/each}
-                    </div>
+                  {#if isQuestion && s.pendingPermission.questions}
+                    <QuestionForm session={s} questions={s.pendingPermission.questions} />
                   {/if}
                   <div class="card-actions">
                     {#if !isQuestion}
@@ -923,21 +915,6 @@
     display: grid;
     grid-template-columns: 1.4fr 1fr 0.9fr;
     gap: var(--space-2);
-  }
-
-  .options {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  .key.opt {
-    height: auto;
-    min-height: var(--size-phone-key);
-    padding: var(--space-2) var(--space-3);
-    text-align: left;
-    font-size: var(--text-md);
-    overflow-wrap: anywhere;
   }
 
   .key {

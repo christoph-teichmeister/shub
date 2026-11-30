@@ -911,12 +911,45 @@ test('phone answers a single-select question with one tap', async ({ page }) => 
   const asking = {
     ...session,
     status: 'needs-you',
-    pendingPermission: { tool: 'AskUserQuestion', summary, options: ['Worktree', 'Checkout'] },
+    pendingPermission: {
+      tool: 'AskUserQuestion',
+      summary,
+      questions: [{ question: 'Open it how?', multiSelect: false, options: ['Worktree', 'Checkout'] }],
+    },
   };
   const { errors, calls } = await mockApi(page, { '/api/sessions': [asking] });
   await page.goto('/#/');
   await page.getByRole('group', { name: 'Answer' }).getByRole('button', { name: 'Checkout' }).click();
   await expect.poll(() => calls.find((c) => c.path === '/api/sessions/s1/keys')?.body).toEqual({ keys: ['2'] });
+  expect(errors).toEqual([]);
+});
+
+test('phone answers a two-question form: digit, toggled digits, Right, then Submit', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const asking = {
+    ...session,
+    status: 'needs-you',
+    pendingPermission: {
+      tool: 'AskUserQuestion',
+      summary: 'Q1? (A / B) +1 more',
+      questions: [
+        { question: 'Q1?', multiSelect: false, options: ['A', 'B'] },
+        { question: 'Q2?', multiSelect: true, options: ['X', 'Y', 'Z'] },
+      ],
+    },
+  };
+  const { errors, calls } = await mockApi(page, { '/api/sessions': [asking] });
+  await page.goto('/#/');
+  const form = page.getByRole('group', { name: 'Answer' });
+  await form.getByRole('button', { name: 'B', exact: true }).click();
+  await form.getByRole('button', { name: /X/ }).click();
+  await form.getByRole('button', { name: /Z/ }).click();
+  await form.getByRole('button', { name: 'Send answers' }).click();
+  await expect
+    .poll(() =>
+      calls.filter((c) => c.path === '/api/sessions/s1/keys').map((c) => (c.body as { keys: string[] }).keys[0]),
+    )
+    .toEqual(['2', '1', '3', 'Right', '1']);
   expect(errors).toEqual([]);
 });
 

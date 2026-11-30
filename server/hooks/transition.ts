@@ -16,7 +16,7 @@
 //   SubagentStart:    { agent_id, agent_type }   SubagentStop: { agent_id, agent_type, agent_transcript_path, ... }
 //                     (2.1.306). Tool events from inside a subagent carry its agent_id; the main thread's do not.
 import { homedir } from 'node:os';
-import type { HandedCommand, Session, SessionStatus, SubagentRun } from '../../shared/api.ts';
+import type { AskedQuestion, HandedCommand, Session, SessionStatus, SubagentRun } from '../../shared/api.ts';
 import { RUN_MARKER } from '../sessions/launch.ts';
 import { UUID } from '../sessions/old.ts';
 
@@ -112,15 +112,20 @@ function summarizeQuestions(questions: unknown): string {
   return truncate(`${first.question}${labels.length ? ` (${labels.join(' / ')})` : ''}${more}`);
 }
 
-/** The option labels of an AskUserQuestion the phone can answer by one digit: a single question, single-select, 2-9
- *  options. Several questions or multi-select need Claude's own form, so they get no buttons. */
-export function questionOptions(input: unknown): string[] | undefined {
-  const questions = (input as { questions?: unknown } | null)?.questions;
-  if (!Array.isArray(questions) || questions.length !== 1 || questions[0]?.multiSelect) return undefined;
-  const labels = (Array.isArray(questions[0].options) ? questions[0].options : [])
-    .map((o: { label?: unknown }) => o?.label)
-    .filter((l: unknown): l is string => typeof l === 'string');
-  return labels.length >= 2 && labels.length <= 9 ? labels.map((l: string) => truncate(l)) : undefined;
+/** An AskUserQuestion the phone can answer with digit keys: every question has 2-9 options (the form's own "Type
+ *  something" is not one of them), at most 4 questions. Otherwise undefined and the terminal does it. */
+export function askedQuestions(input: unknown): AskedQuestion[] | undefined {
+  const raw = (input as { questions?: unknown } | null)?.questions;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4) return undefined;
+  const out: AskedQuestion[] = [];
+  for (const q of raw) {
+    const options = (Array.isArray(q?.options) ? q.options : [])
+      .map((o: { label?: unknown }) => o?.label)
+      .filter((l: unknown): l is string => typeof l === 'string');
+    if (typeof q?.question !== 'string' || options.length < 2 || options.length > 9) return undefined;
+    out.push({ question: truncate(q.question), multiSelect: !!q.multiSelect, options: options.map(truncate) });
+  }
+  return out;
 }
 
 /** Shell commands that run until stopped (servers, watchers, log tails): Claude does not wait for them. */
@@ -257,10 +262,10 @@ export function transition(
     case 'PermissionRequest': {
       const tool = String(payload.tool_name ?? 'tool');
       const summary = summarizeTool(payload.tool_input);
-      const options = tool === 'AskUserQuestion' ? questionOptions(payload.tool_input) : undefined;
+      const questions = tool === 'AskUserQuestion' ? askedQuestions(payload.tool_input) : undefined;
       return {
         status: 'needs-you',
-        pendingPermission: options ? { tool, summary, options } : { tool, summary },
+        pendingPermission: questions ? { tool, summary, questions } : { tool, summary },
         notify: {
           kind: 'needsYou',
           text: tool === 'AskUserQuestion' && summary ? summary : summary ? `${tool}: ${summary}` : tool,

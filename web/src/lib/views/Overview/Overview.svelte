@@ -87,8 +87,6 @@
   const wantsLive = (s: Session) =>
     (LIVE.has(s.status) || (s.status === 'new' && isOpen(s.id))) && (s.status === 'needs-you' || isOpen(s.id));
   const capped = $derived(capLive(shown.filter(wantsLive), MAX_LIVE, promoted));
-  const live = $derived(capped.live);
-  const quiet = $derived(shown.filter((s) => !live.includes(s)));
   // A dragged layout is remembered per project filter ('' = all). Until the first drag the grid stays automatic: it is
   // shown as a tree too (so it has bars), but only a drag stores it. Live-set changes are folded in by reconcile.
   const LAYOUT_KEY = 'shub.overview.layout';
@@ -101,6 +99,13 @@
     if (t) loaded[k] = t;
   }
   let custom = $state(loaded);
+  // The automatic grid puts the sessions that need you first (creation order otherwise); a dragged layout is the user's own.
+  const live = $derived(
+    custom[projectId]
+      ? capped.live
+      : [...capped.live].sort((a, b) => +(b.status === 'needs-you') - +(a.status === 'needs-you')),
+  );
+  const quiet = $derived(shown.filter((s) => !live.includes(s)));
   const setLayout = (t: Layout | null) => {
     const next = { ...custom };
     if (t) next[projectId] = t;
