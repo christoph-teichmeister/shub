@@ -20,6 +20,8 @@ import * as auth from '../auth/index.ts';
 import * as permissions from '../permissions/index.ts';
 import * as projects from '../projects/index.ts';
 import * as sessions from '../sessions/index.ts';
+import * as stats from '../stats/index.ts';
+import * as breaks from '../breaks/index.ts';
 import * as skills from '../skills/index.ts';
 import { listen } from './index.ts';
 
@@ -88,6 +90,8 @@ before(async () => {
     ['config', config],
     ['auth', auth],
     ['skills', skills],
+    ['stats', stats],
+    ['breaks', breaks],
     [null, projects],
   ] as const) {
     const created = mod.create(ctx, services) as { module: never; service?: never };
@@ -866,4 +870,20 @@ test('settings: sync or notifications set to null is a 400, not a 500', async ()
   assert.equal((await asUser('PATCH', '/api/settings', { sync: null })).status, 400);
   assert.equal((await asUser('PATCH', '/api/settings', { notifications: null })).status, 400);
   assert.equal((await asUser('PATCH', '/api/settings', { sync: [] })).status, 400);
+});
+
+test('breaks: limits validate, state is served, a voluntary break locks and an override snoozes', async () => {
+  assert.equal((await asUser('PATCH', '/api/settings', { breaks: { sessions: 0 } })).status, 400);
+  assert.equal((await asUser('PATCH', '/api/settings', { breaks: { nope: 3 } })).status, 400);
+  assert.equal((await asUser('PATCH', '/api/settings', { breaks: { enabled: 'yes' } })).status, 400);
+  const saved = await (await asUser('PATCH', '/api/settings', { breaks: { sessions: 7 } })).json();
+  assert.deepEqual(saved.breaks, { enabled: true, sessions: 7, decisionsPerHour: 10, streakMinutes: 45 });
+  const idle = await (await asUser('GET', '/api/breaks')).json();
+  assert.equal(idle.lockedUntil, null);
+  assert.equal(idle.settings.sessions, 7);
+  const locked = await (await asUser('POST', '/api/breaks/start')).json();
+  assert.ok(locked.lockedUntil > Date.now());
+  const over = await (await asUser('POST', '/api/breaks/override')).json();
+  assert.equal(over.lockedUntil, null);
+  assert.ok(over.snoozeUntil > Date.now());
 });

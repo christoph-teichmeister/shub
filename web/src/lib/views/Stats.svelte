@@ -84,6 +84,11 @@
         >
       </div>
       <div>
+        <b>{report.breaks.locks}</b><span
+          >break locks: {report.breaks.done} taken, {report.breaks.overrides} overridden, {report.breaks.voluntary} by choice</span
+        >
+      </div>
+      <div>
         <b>{usd(costTotal)}</b><span title="Tokens at pay-per-token API rates: a yardstick on a subscription"
           >at API rates</span
         >

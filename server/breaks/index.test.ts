@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { isNear, reasons } from './index.ts';
+
+const s = { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 };
+
+test('one reached limit is enough, each says why', () => {
+  assert.deepEqual(reasons({ sessions: 4, decisions: 9, minutes: 44 }, s), []);
+  assert.deepEqual(reasons({ sessions: 5, decisions: 0, minutes: 0 }, s), ['5 sessions at once']);
+  assert.equal(reasons({ sessions: 6, decisions: 12, minutes: 50 }, s).length, 3);
+});
+
+test('warning starts at 80 % of any limit', () => {
+  assert.equal(isNear({ sessions: 3, decisions: 7, minutes: 35 }, s), false);
+  assert.equal(isNear({ sessions: 4, decisions: 0, minutes: 0 }, s), true);
+  assert.equal(isNear({ sessions: 0, decisions: 8, minutes: 0 }, s), true);
+  assert.equal(isNear({ sessions: 0, decisions: 0, minutes: 36 }, s), true);
+});

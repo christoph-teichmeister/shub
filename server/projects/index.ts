@@ -405,6 +405,7 @@ function settingsRoutes(services: Services, router: Router): void {
             Config,
             | 'activeTheme'
             | 'notifications'
+            | 'breaks'
             | 'groups'
             | 'defaultPermissionMode'
             | 'activeGroup'
@@ -457,7 +458,17 @@ function settingsRoutes(services: Services, router: Router): void {
         if (!known.includes(k) || typeof v !== 'boolean') bad(`notifications.${k} is invalid`);
       }
     }
+    if (body.breaks !== undefined) {
+      if (!isObject(body.breaks)) bad('breaks must be an object');
+      for (const [k, v] of Object.entries(body.breaks)) {
+        if (
+          k === 'enabled' ? typeof v !== 'boolean' : !(k in current.breaks) || !Number.isInteger(v) || (v as number) < 1
+        )
+          bad(`breaks.${k} is invalid`);
+      }
+    }
     return config.update((c) => {
+      if (body.breaks !== undefined) Object.assign(c.breaks, body.breaks);
       if (body.activeTheme !== undefined) c.activeTheme = body.activeTheme;
       if (body.groups !== undefined) c.groups = body.groups;
       if (body.notifications !== undefined) Object.assign(c.notifications, body.notifications);

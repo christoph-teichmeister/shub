@@ -2,7 +2,7 @@
 import type { StatsReport, TokenSums } from '../../shared/api.ts';
 import { costUsd } from './prices.ts';
 
-/** One row of stats_events. `kind`: status | closed | tool | asked | denied | compact | commit | pr | tokens | limit. */
+/** One row of stats_events. `kind`: status | closed | tool | asked | denied | compact | commit | pr | tokens | limit | break (a: lock | done | override | voluntary). */
 export interface StatRow {
   ts: number;
   session: string;
@@ -82,6 +82,7 @@ export function buildReport(rows: StatRow[], days: number, now: number, nameOf: 
   const commitDays = new Set<string>();
   let limitHits = 0;
   let compacts = 0;
+  const breaks = { locks: 0, done: 0, overrides: 0, voluntary: 0 };
 
   const bySession = new Map<string, StatRow[]>();
   for (const r of [...rows].sort((a, b) => a.ts - b.ts)) {
@@ -103,7 +104,12 @@ export function buildReport(rows: StatRow[], days: number, now: number, nameOf: 
       if (r.b) asked.set(`${r.a}: ${r.b}`, (asked.get(`${r.a}: ${r.b}`) ?? 0) + 1);
     } else if (r.kind === 'denied') tool(r.a).denied++;
     else if (r.kind === 'compact') (day.compacts++, compacts++);
-    else if (r.kind === 'commit') day.commits++;
+    else if (r.kind === 'break') {
+      if (r.a === 'lock') breaks.locks++;
+      else if (r.a === 'done') breaks.done++;
+      else if (r.a === 'override') breaks.overrides++;
+      else if (r.a === 'voluntary') breaks.voluntary++;
+    } else if (r.kind === 'commit') day.commits++;
     else if (r.kind === 'pr') day.prs++;
     else if (r.kind === 'tokens') {
       const t = JSON.parse(r.b) as TokenSums;
@@ -186,6 +192,7 @@ export function buildReport(rows: StatRow[], days: number, now: number, nameOf: 
       .sort((a, b) => b.costUsd - a.costUsd || b.tokens - a.tokens)
       .slice(0, 5),
     streak,
+    breaks,
   };
 }
 
