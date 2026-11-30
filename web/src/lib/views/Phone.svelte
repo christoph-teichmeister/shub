@@ -234,8 +234,10 @@
       <IconButton label="Back to overview" icon="chevron-left" size="lg" href={href()} />
       <div class="grow">
         <h1 class="name">{open.name}</h1>
-        <span class="sub" class:needs={open.status === 'needs-you'}
-          >{p?.name ?? 'Global Claude'} · {statusLabel(open)}</span
+        <span class="sub status" class:needs={open.status === 'needs-you'}
+          ><StatusDot status={open.status} idle={idleWithAgents(open)} />{p?.name ?? 'Global Claude'} · {statusLabel(
+            open,
+          )}</span
         >
       </div>
       {#if open.kind !== 'shell' && open.status !== 'paused'}
@@ -243,7 +245,6 @@
           label={chat ? 'Show terminal' : 'Show chat'}
           icon={chat ? 'terminal' : 'message'}
           size="lg"
-          variant="outline"
           onclick={() => (terminalIds[open.id] = chat)}
         />
       {/if}
@@ -252,7 +253,6 @@
           label="Services"
           icon="services"
           size="lg"
-          variant="outline"
           pressed={showServices}
           onclick={() => (showServices = !showServices)}
         />
@@ -640,6 +640,14 @@
   .sub {
     font-size: var(--text-sm);
     color: var(--fg-2);
+  }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    overflow: hidden;
+    white-space: nowrap;
   }
 
   .age {

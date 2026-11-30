@@ -815,6 +815,14 @@ export class SessionsService implements Sessions {
     this.#tmux.paste(tmuxName(id), text);
   }
 
+  /** A message from the phone chat: pasted, submitted, and submitted again once if a hook handed the text back.
+   *  One call, so a failed second request cannot leave the text sitting in the prompt. */
+  submitText(id: string, text: string): void {
+    this.pasteText(id, text);
+    this.sendKeys(id, ['Enter']);
+    this.#resendIfDropped(id);
+  }
+
   /** Streams any file to <stateDir>/pastes and returns its path, without typing it anywhere. */
   savePaste(contentType: string, body: Readable, name = ''): Promise<string> {
     return savePaste(this.#ctx.paths.stateDir, contentType, body, name);
