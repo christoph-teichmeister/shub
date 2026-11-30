@@ -1,0 +1,125 @@
+// Session browser backend: a request for p<port>.localhost:<shubPort> is proxied to 127.0.0.1:<port>, so the web app can
+// frame a session's dev server (and pop it out) on its own origin. Handled before the Host/Origin guard and auth:
+// shub's credentials never reach these origins and are never needed, so only loopback callers may use it.
+import { request, type IncomingMessage, type ServerResponse } from 'node:http';
+import { connect } from 'node:net';
+import type { Duplex } from 'node:stream';
+
+const HOST = /^p(\d{4,5})\.localhost(?::(\d+))?$/;
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/** `tailscale serve` (or any reverse proxy) reaches shub from 127.0.0.1 too: a header it adds means the caller is not local. */
+export function proxied(req: IncomingMessage): boolean {
+  return req.rawHeaders.some((h, i) => i % 2 === 0 && /^(x-forwarded-|x-real-ip$|forwarded$|tailscale-)/i.test(h));
+}
+
+const local = (req: IncomingMessage) => LOOPBACK.has(req.socket.remoteAddress ?? '') && !proxied(req);
+
+export function validPort(port: number, shubPort: number): boolean {
+  return Number.isInteger(port) && port >= 1024 && port <= 65535 && port !== shubPort;
+}
+
+/** The upstream port when `host` is a preview host for this shub, else null (also for a refused port). */
+export function previewPort(host: string | undefined, shubPort: number): number | null {
+  const m = HOST.exec((host ?? '').toLowerCase());
+  if (!m || (m[2] !== undefined && Number(m[2]) !== shubPort)) return null;
+  const port = Number(m[1]);
+  return validPort(port, shubPort) ? port : null;
+}
+
+/** Drops x-frame-options and frame-ancestors so shub can frame the app; a CSP left empty goes away. */
+export function frameable(headers: IncomingMessage['headers']): IncomingMessage['headers'] {
+  const out = { ...headers };
+  delete out['x-frame-options'];
+  const csp = out['content-security-policy'];
+  if (typeof csp === 'string') {
+    const kept = csp.split(';').filter((d) => d.trim() && !/^frame-ancestors(\s|$)/i.test(d.trim()));
+    if (kept.length) out['content-security-policy'] = kept.join(';').trim();
+    else delete out['content-security-policy'];
+  }
+  return out;
+}
+
+/** A redirect to localhost:<port> stays inside the preview origin of that port. */
+export function rewriteLocation(location: string, shubPort: number): string {
+  const m = /^https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)(?=[/?#]|$)/i.exec(location);
+  if (!m || !validPort(Number(m[1]), shubPort)) return location;
+  return `http://p${m[1]}.localhost:${shubPort}` + location.slice(m[0].length);
+}
+
+function refuseResponse(res: ServerResponse, status: number, html: string): void {
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(html);
+}
+
+const downPage = (port: number) =>
+  `<!doctype html><meta charset="utf-8"><title>Nothing here</title><body style="font:16px system-ui;margin:2rem">` +
+  `<p>Nothing listens on port ${port}.</p><p>Start the app in the session, then reload.</p>`;
+
+/** Returns true when the request was a preview request (answered or proxied here). */
+export function handlePreview(req: IncomingMessage, res: ServerResponse, shubPort: number): boolean {
+  const host = req.headers.host;
+  if (!HOST.test((host ?? '').toLowerCase())) return false;
+  const port = previewPort(host, shubPort);
+  if (!port || !local(req)) {
+    refuseResponse(res, 403, '<p>Forbidden</p>');
+    return true;
+  }
+  let up;
+  try {
+    up = request(
+      {
+        host: '127.0.0.1',
+        port,
+        method: req.method,
+        path: req.url,
+        headers: { ...req.headers, host: `localhost:${port}` },
+      },
+      (upstream) => {
+        const headers = frameable(upstream.headers);
+        if (typeof headers.location === 'string') headers.location = rewriteLocation(headers.location, shubPort);
+        res.writeHead(upstream.statusCode ?? 502, upstream.statusMessage, headers);
+        upstream.pipe(res);
+      },
+    );
+  } catch {
+    refuseResponse(res, 400, '<p>Bad request</p>'); // an unescaped character in the path makes http.request throw
+    return true;
+  }
+  up.on('error', () => (res.headersSent ? res.destroy() : refuseResponse(res, 502, downPage(port))));
+  res.on('close', () => up.destroy());
+  req.pipe(up);
+  return true;
+}
+
+/** WebSocket (Vite HMR): replay the upgrade request on a raw socket and pipe both ways. */
+export function handlePreviewUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, shubPort: number): boolean {
+  const host = req.headers.host;
+  if (!HOST.test((host ?? '').toLowerCase())) return false;
+  const port = previewPort(host, shubPort);
+  if (!port || !local(req)) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    return true;
+  }
+  const up = connect(port, '127.0.0.1');
+  const drop = () => {
+    up.destroy();
+    socket.destroy();
+  };
+  up.on('error', drop);
+  socket.on('error', drop);
+  up.on('close', drop);
+  socket.on('close', drop);
+  up.on('connect', () => {
+    let raw = `${req.method} ${req.url} HTTP/${req.httpVersion}\r\n`;
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      const name = req.rawHeaders[i]!;
+      raw += `${name}: ${name.toLowerCase() === 'host' ? `localhost:${port}` : req.rawHeaders[i + 1]}\r\n`;
+    }
+    up.write(raw + '\r\n');
+    if (head.length) up.write(head);
+    up.pipe(socket);
+    socket.pipe(up);
+  });
+  return true;
+}

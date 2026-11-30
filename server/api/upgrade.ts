@@ -63,11 +63,14 @@ export function installUpgrades(
   server: Server,
   check: (req: IncomingMessage) => string | null,
   resolve: (req: IncomingMessage) => Caller | null,
+  /** Runs first, before the Host check; true = it took the socket (preview hosts). */
+  early?: (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean,
 ): void {
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on('error', () => socket.destroy());
     // A throw out of an 'upgrade' listener ends the process: a malformed URL is the caller's fault, the rest ours.
     try {
+      if (early?.(req, socket, head)) return;
       if (check(req)) return reject(socket, 403, 'Forbidden');
       const path = new URL(req.url ?? '/', 'http://x').pathname;
       for (const entry of entries(server)) {
