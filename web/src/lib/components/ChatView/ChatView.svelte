@@ -13,13 +13,17 @@
     session: Session;
     /** Shown between the messages and the input: permission question, command chips. */
     children?: Snippet;
+    /** Opens the picture picker; the button only shows when given. */
+    onattach?: () => void;
+    attaching?: boolean;
   }
-  let { session, children }: Props = $props();
+  let { session, children, onattach, attaching = false }: Props = $props();
 
   let messages = $state<ChatMessage[]>([]);
   let loaded = $state(false);
   let list = $state<HTMLElement>();
   let stuck = true;
+  let behind = $state(false); // scrolled up while new messages arrive: offer the way back down
 
   let shown = $state(0);
   const onvisible = () => document.visibilityState === 'visible' && shown++;
@@ -57,7 +61,8 @@
         offset = d.reset && Array.isArray(next) ? '' : String(d.offset);
         messages = merge(d);
         loaded = true;
-        if (stuck) void tick().then(() => list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }));
+        if (stuck) void tick().then(toEnd);
+        else if (d.messages.length) behind = true;
       },
       () => (loaded = true),
     );
@@ -65,7 +70,11 @@
   });
 
   // Stay at the bottom while it is where the reader is; scrolling up to read stops the follow.
-  const onscroll = () => (stuck = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 80);
+  const onscroll = () => {
+    stuck = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    if (stuck) behind = false;
+  };
+  const toEnd = () => list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
 
   // The caller keys this component by session id, so the id never changes under it.
   // svelte-ignore state_referenced_locally
@@ -82,9 +91,8 @@
     if (!body || sending) return;
     sending = true;
     try {
-      // Pasted (bracketed), so newlines stay in the message; then Enter submits it.
-      await api('sessionPaste', { params: { id: session.id }, body: { text: body } });
-      await sendKeys(session.id, ['Enter']);
+      // Pasted (bracketed), so newlines stay in the message, and submitted by the server in one call.
+      await api('sessionPaste', { params: { id: session.id }, body: { text: body, submit: true } });
       text = '';
       stuck = true;
     } catch (err) {
@@ -147,16 +155,34 @@
     {/each}
   </div>
 
+  {#if behind}
+    <button type="button" class="latest" onclick={toEnd}><Icon name="chevron-down" size="sm" /> Latest</button>
+  {/if}
+
   {@render children?.()}
 
   {#if canType}
     <form class="input" onsubmit={send}>
+      {#if onattach}
+        <button type="button" class="round ghost" aria-label="Attach a picture" disabled={attaching} onclick={onattach}
+          ><Icon name="plus" /></button
+        >
+      {/if}
       <label class="visually-hidden" for="chat-msg">Message to Claude</label>
       <textarea id="chat-msg" bind:value={text} rows="1" placeholder="Message to Claude…" enterkeyhint="enter"
       ></textarea>
-      <button type="submit" class="send" aria-label="Send" disabled={sending || !text.trim()}
-        ><Icon name="send" /></button
-      >
+      {#if session.status === 'working' && !text.trim()}
+        <button
+          type="button"
+          class="round stop"
+          aria-label="Stop Claude"
+          onclick={() => sendKeys(session.id, ['Escape'])}><Icon name="stop" /></button
+        >
+      {:else}
+        <button type="submit" class="round" aria-label="Send" disabled={sending || !text.trim()}
+          ><Icon name="send" /></button
+        >
+      {/if}
     </form>
   {/if}
 </div>
@@ -180,6 +206,25 @@
     padding: var(--space-3);
     color: var(--fg);
     overflow-wrap: anywhere;
+  }
+
+  .latest {
+    position: relative;
+    align-self: center;
+    flex: none;
+    height: 0;
+    margin-top: calc(-1 * var(--space-10, 2.5rem));
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1-5) var(--space-3);
+    border: var(--hairline) solid var(--line-strong);
+    border-radius: var(--radius-xl);
+    background: var(--raised);
+    color: var(--fg);
+    font-size: var(--text-sm);
+    cursor: pointer;
   }
 
   .user {
@@ -288,7 +333,7 @@
     field-sizing: content;
   }
 
-  .send {
+  .round {
     flex: none;
     width: var(--size-touch);
     height: var(--size-touch);
@@ -302,7 +347,17 @@
     cursor: pointer;
   }
 
-  .send:disabled {
+  .round:disabled {
     opacity: 0.5;
+  }
+
+  .round.ghost {
+    border: var(--hairline) solid var(--line-strong);
+    background: var(--raised);
+    color: var(--fg-2);
+  }
+
+  .round.stop {
+    background: var(--danger);
   }
 </style>

@@ -698,6 +698,18 @@ test('a Prompts phone sends named keys and single digits only; a session token d
   }
 });
 
+test('a chat message with submit is pasted and submitted in one call', async () => {
+  const calls: string[] = [];
+  const { submitText } = sessionsService;
+  sessionsService.submitText = (id, text) => void calls.push(`${id}:${text}`);
+  try {
+    assert.equal((await asUser('POST', '/api/sessions/s1/paste', { text: 'hi', submit: true })).status, 200);
+    assert.deepEqual(calls, ['s1:hi']);
+  } finally {
+    sessionsService.submitText = submitText;
+  }
+});
+
 test('a session token may not take a conversation over or link a non-web URL', async () => {
   const session = services.auth.issueClientToken({ kind: 'session', id: 'session:s1', rights: [] });
   const start = { kind: 'claude', projectId: null, resumeClaudeSessionId: 'c1', takeOver: true };

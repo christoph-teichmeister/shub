@@ -59,11 +59,11 @@
   // The global Claude is a side channel: a quiet row under "More", in the sections only while it really blocks.
   const globalClaude = $derived(app.sessions.find((s) => s.kind === 'global') ?? null);
   const visible = $derived(app.sessions.filter((s) => s.kind !== 'shell' && (s.kind !== 'global' || blocksYou(s))));
-  // What wants a look sits open on top; the quiet rest folds into one "More".
+  // Where you are needed first (needs you, your turn), then Claude at work; the quiet rest folds into one "More".
   const SECTIONS: { status: SessionStatus; title: string }[] = [
     { status: 'needs-you', title: 'Needs you' },
-    { status: 'working', title: 'Working' },
     { status: 'your-turn', title: 'Your turn' },
+    { status: 'working', title: 'Working' },
   ];
   const QUIET: { status: SessionStatus; title: string }[] = [
     { status: 'new', title: 'Not started' },
@@ -234,8 +234,10 @@
       <IconButton label="Back to overview" icon="chevron-left" size="lg" href={href()} />
       <div class="grow">
         <h1 class="name">{open.name}</h1>
-        <span class="sub" class:needs={open.status === 'needs-you'}
-          >{p?.name ?? 'Global Claude'} · {statusLabel(open)}</span
+        <span class="sub status" class:needs={open.status === 'needs-you'}
+          ><StatusDot status={open.status} idle={idleWithAgents(open)} />{p?.name ?? 'Global Claude'} · {statusLabel(
+            open,
+          )}</span
         >
       </div>
       {#if open.kind !== 'shell' && open.status !== 'paused'}
@@ -243,7 +245,6 @@
           label={chat ? 'Show terminal' : 'Show chat'}
           icon={chat ? 'terminal' : 'message'}
           size="lg"
-          variant="outline"
           onclick={() => (terminalIds[open.id] = chat)}
         />
       {/if}
@@ -252,7 +253,6 @@
           label="Services"
           icon="services"
           size="lg"
-          variant="outline"
           pressed={showServices}
           onclick={() => (showServices = !showServices)}
         />
@@ -332,28 +332,8 @@
         </div>
       {/if}
 
-      {#if chat}
-        <div class="chat-tools">
-          <button
-            type="button"
-            class="keys-toggle"
-            aria-label="Toggle quick keys"
-            aria-pressed={keysShown}
-            title="Toggle quick keys"
-            onclick={toggleKeys}><Icon name={keysShown ? 'chevron-down' : 'terminal'} /></button
-          >
-          <button
-            type="button"
-            class="keys-toggle"
-            aria-label="Attach a picture"
-            title="Attach a picture"
-            disabled={attaching}
-            onclick={() => fileInput?.click()}><Icon name="upload" /></button
-          >
-        </div>
-      {/if}
-
-      {#if keysShown}
+      <!-- Esc, arrows and Ctrl C belong to the terminal; the chat has attach and stop in its composer. -->
+      {#if keysShown && !chat}
         <div class="quick" role="group" aria-label="Quick keys">
           {#each QUICK as q (q.key)}
             <button
@@ -370,7 +350,7 @@
 
     {#if chat}
       {#key open.id}
-        <ChatView session={open}>{@render prompts()}</ChatView>
+        <ChatView session={open} onattach={() => fileInput?.click()} {attaching}>{@render prompts()}</ChatView>
       {/key}
     {:else}
       {@render prompts()}
@@ -402,7 +382,7 @@
           aria-label="Attach a picture"
           title="Attach a picture"
           disabled={attaching}
-          onclick={() => fileInput?.click()}><Icon name="upload" /></button
+          onclick={() => fileInput?.click()}><Icon name="plus" /></button
         >
         <label class="visually-hidden" for="phone-msg">Message to Claude</label>
         <input
@@ -660,6 +640,14 @@
   .sub {
     font-size: var(--text-sm);
     color: var(--fg-2);
+  }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    overflow: hidden;
+    white-space: nowrap;
   }
 
   .age {
@@ -997,14 +985,6 @@
     border: var(--hairline) solid var(--line-strong);
     background: var(--raised);
     color: var(--fg-2);
-  }
-
-  .chat-tools {
-    flex: none;
-    display: flex;
-    gap: var(--space-2);
-    padding: var(--space-1) var(--space-3);
-    background: var(--panel);
   }
 
   .keys-toggle:disabled {

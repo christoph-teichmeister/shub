@@ -236,9 +236,10 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     requireUser(req.caller);
     const type = req.raw.headers['content-type'] ?? '';
     if (type.startsWith('application/json')) {
-      const { text } = await req.json<{ text?: unknown }>();
+      const { text, submit } = await req.json<{ text?: unknown; submit?: unknown }>();
       if (typeof text !== 'string') throw new HttpError(400, 'text: string');
-      sessions.pasteText(req.params.id, text);
+      if (submit === true) sessions.submitText(req.params.id, text);
+      else sessions.pasteText(req.params.id, text);
       return { ok: true };
     }
     if (type.startsWith('text/plain')) {

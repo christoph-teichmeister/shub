@@ -1705,11 +1705,13 @@ test('phone quick keys hide with the toggle and stay hidden', async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   const { errors } = await mockApi(page, { '/api/sessions': [session] });
   await page.goto('/#/p/ai-portal/s1');
+  await page.getByRole('button', { name: 'Show terminal' }).click(); // quick keys belong to the terminal, the chat has none
   const keys = page.getByRole('group', { name: 'Quick keys' });
   await expect(keys).toBeVisible();
   await page.getByRole('button', { name: 'Toggle quick keys' }).click();
   await expect(keys).toHaveCount(0);
   await page.reload();
+  await page.getByRole('button', { name: 'Show terminal' }).click();
   await expect(page.getByLabel('Message to Claude')).toBeVisible();
   await expect(keys).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -1796,6 +1798,7 @@ test('phone quick keys page up and down through the chat', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { errors, calls } = await mockApi(page, { '/api/sessions': [session] });
   await page.goto('/#/p/ai-portal/s1');
+  await page.getByRole('button', { name: 'Show terminal' }).click(); // the keys live in the terminal view
   await page.getByRole('button', { name: 'Page up' }).click();
   await expect.poll(() => calls.find((c) => c.path === '/api/sessions/s1/keys')?.body).toEqual({ keys: ['PageUp'] });
   await page.getByRole('button', { name: 'Page down' }).click();
