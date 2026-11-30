@@ -55,6 +55,14 @@ const config = {
 
 const API: Record<string, unknown> = {
   '/api/health': { ok: true, version: '2026.10.0', apiVersion: 1, machine: 'laptop' },
+  '/api/breaks': {
+    lockedUntil: null,
+    snoozeUntil: null,
+    reason: [],
+    near: false,
+    load: { sessions: 1, decisions: 2, minutes: 10 },
+    settings: { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 },
+  },
   '/api/usage': { fiveHour: { used: 42, resetsAt: 1_900_000_000 }, sevenDay: { used: 95 } },
   '/api/config': config,
   '/api/projects': [project, dormant],
@@ -2068,4 +2076,29 @@ test('a narrow window says why the overview shows the phone view', async ({ page
   await page.setViewportSize({ width: 400, height: 800 });
   await page.goto('/#/overview');
   await expect(page.getByText('The overview needs a wider window, so this is the phone view.')).toBeVisible();
+});
+
+test('the break lock covers the app with the reason, and Override ends it', async ({ page }) => {
+  const locked = {
+    lockedUntil: Date.now() + 15 * 60_000,
+    snoozeUntil: null,
+    reason: ['6 sessions at once'],
+    near: false,
+    load: { sessions: 6, decisions: 2, minutes: 10 },
+    settings: { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 },
+  };
+  const { errors, calls } = await mockApi(page, {
+    '/api/breaks': locked,
+    'POST /api/breaks/override': { ...locked, lockedUntil: null, snoozeUntil: Date.now() + 20 * 60_000 },
+  });
+  await page.goto('/#/');
+  const lock = page.getByRole('dialog', { name: 'Take 15.' });
+  await expect(lock).toBeVisible();
+  await expect(lock.getByText('6 sessions at once')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(lock).toBeVisible(); // Escape does not leave the lock
+  await lock.getByRole('button', { name: /Continue anyway/ }).click();
+  await expect(lock).toBeHidden();
+  expect(calls.some((c) => c.method === 'POST' && c.path === '/api/breaks/override')).toBe(true);
+  expect(errors).toEqual([]);
 });
