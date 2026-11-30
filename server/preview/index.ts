@@ -74,6 +74,15 @@ export function rewriteLocation(location: string, shubPort: number, token: strin
   return `http://p${m[1]}-${token}.localhost:${shubPort}` + location.slice(m[0].length);
 }
 
+/** The frame is cross-site to shub's top page, so cookies need SameSite=None; Secure. Domain is dropped (host-only). */
+export function rewriteSetCookie(cookies: string[]): string[] {
+  return cookies.map((c) => {
+    const [pair, ...attrs] = c.split(';').map((a) => a.trim());
+    const kept = attrs.filter((a) => a && !/^(samesite|domain|secure)(=|$)/i.test(a));
+    return [pair, ...kept, 'Secure', 'SameSite=None'].join('; ');
+  });
+}
+
 function refuseResponse(res: ServerResponse, status: number, html: string): void {
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(html);
@@ -105,6 +114,7 @@ export function handlePreview(req: IncomingMessage, res: ServerResponse, shubPor
       (upstream) => {
         const headers = frameable(upstream.headers);
         if (typeof headers.location === 'string') headers.location = rewriteLocation(headers.location, shubPort, token);
+        if (headers['set-cookie']) headers['set-cookie'] = rewriteSetCookie(headers['set-cookie']);
         res.writeHead(upstream.statusCode ?? 502, upstream.statusMessage, headers);
         upstream.pipe(res);
       },

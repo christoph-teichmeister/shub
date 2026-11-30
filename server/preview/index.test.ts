@@ -3,7 +3,14 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
-import { frameable, handlePreview, handlePreviewUpgrade, previewPort, rewriteLocation } from './index.ts';
+import {
+  frameable,
+  handlePreview,
+  handlePreviewUpgrade,
+  previewPort,
+  rewriteLocation,
+  rewriteSetCookie,
+} from './index.ts';
 
 const T = 'ab12cd34';
 
@@ -165,4 +172,19 @@ test('WebSocket with a wrong token gets 403', async () => {
   } finally {
     f.close();
   }
+});
+
+test('rewriteSetCookie makes cookies work in the cross-site frame', () => {
+  assert.deepEqual(rewriteSetCookie(['sid=1; SameSite=Lax; Path=/; HttpOnly']), [
+    'sid=1; Path=/; HttpOnly; Secure; SameSite=None',
+  ]);
+  assert.deepEqual(rewriteSetCookie(['a=b; samesite=strict']), ['a=b; Secure; SameSite=None']);
+  assert.deepEqual(rewriteSetCookie(['a=b']), ['a=b; Secure; SameSite=None']);
+  assert.deepEqual(rewriteSetCookie(['a=b; secure; SameSite=None']), ['a=b; Secure; SameSite=None']);
+  assert.deepEqual(rewriteSetCookie(['a=b; Domain=example.com; Path=/x']), ['a=b; Path=/x; Secure; SameSite=None']);
+  assert.deepEqual(rewriteSetCookie(['a=b; Partitioned']), ['a=b; Partitioned; Secure; SameSite=None']);
+  assert.deepEqual(rewriteSetCookie(['a=1; SameSite=Lax', 'b=2']), [
+    'a=1; Secure; SameSite=None',
+    'b=2; Secure; SameSite=None',
+  ]);
 });
