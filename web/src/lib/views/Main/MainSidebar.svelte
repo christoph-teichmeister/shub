@@ -639,6 +639,7 @@
     color: var(--muted);
     font: inherit;
     font-size: var(--text-sm);
+    white-space: nowrap;
     cursor: pointer;
   }
 
@@ -728,6 +729,9 @@
   .grow {
     flex: 1 1 auto;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .orphans {
@@ -757,6 +761,7 @@
 
   .orphan-count {
     flex: none;
+    white-space: nowrap;
     font-size: var(--text-xs);
   }
 
