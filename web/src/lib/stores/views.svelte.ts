@@ -1,5 +1,6 @@
 // Split, Notes and Services toggles per session. Module state, so opening Overview or Stats (which unmounts Main)
 // and coming back finds them as they were.
+import { stored, store } from '../stored.ts';
 import type { noteFile } from './noteFile.svelte.ts';
 
 export type Views = {
@@ -11,4 +12,17 @@ export type Views = {
   note: typeof noteFile.target;
 };
 
-export const viewsOf = $state<Record<string, Views>>({});
+const KEY = 'shub.views';
+const load = (): Record<string, Views> => {
+  try {
+    return JSON.parse(stored(KEY) ?? '{}');
+  } catch {
+    return {};
+  }
+};
+
+// Also kept in localStorage: a reload or an app update would otherwise close every panel.
+export const viewsOf = $state<Record<string, Views>>(load());
+$effect.root(() => {
+  $effect(() => store(KEY, JSON.stringify(viewsOf)));
+});
