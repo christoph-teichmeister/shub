@@ -12,6 +12,7 @@
   import AppShell from '../components/AppShell/AppShell.svelte';
   import { noteFile } from '../stores/noteFile.svelte.ts';
   import NotesPanel from '../components/NotesPanel/NotesPanel.svelte';
+  import ChromePane from '../components/ChromePane/ChromePane.svelte';
   import BrowserPanel from '../components/BrowserPanel/BrowserPanel.svelte';
   import BottomPanel from '../components/BottomPanel/BottomPanel.svelte';
   import Button from '../components/Button/Button.svelte';
@@ -91,11 +92,12 @@
     splitIds: string[];
     panel: boolean;
     notes: boolean;
+    chrome: boolean;
     note: typeof noteFile.target;
   };
   let viewsOf = $state<Record<string, Views>>({});
   const views = (id: string | undefined): Views =>
-    (id && viewsOf[id]) || { split: false, splitIds: [], panel: false, notes: false, note: null };
+    (id && viewsOf[id]) || { split: false, splitIds: [], panel: false, notes: false, chrome: false, note: null };
   const setViews = (patch: Partial<Views>) => {
     if (root) viewsOf[root.id] = { ...views(root.id), ...patch };
   };
@@ -110,6 +112,9 @@
   }
   const panelOpen = $derived(views(root?.id).panel);
   const notesOpen = $derived(views(root?.id).notes);
+  const chromeOpen = $derived(views(root?.id).chrome);
+  // The streamed Chrome carries real logins: the server serves it to this machine only, so only offer it here.
+  const chromeHere = ['localhost', '127.0.0.1'].includes(location.hostname);
   // A note the terminal linked opens this session's panel on that file.
   $effect(() => {
     if (noteFile.target) {
@@ -370,6 +375,9 @@
         case 'KeyM':
           setViews({ notes: !notesOpen });
           break;
+        case 'KeyE':
+          if (chromeHere) setViews({ chrome: !chromeOpen });
+          break;
         case 'KeyT':
           void (e.shiftKey || !root ? newTerminal() : newShell());
           break;
@@ -487,6 +495,14 @@
             title="Notes: a Markdown draft you and Claude write together (Alt M)"
             onclick={() => setViews({ notes: !notesOpen })}><span class="label">Notes</span></Button
           >
+          {#if chromeHere}<Button
+              size="sm"
+              variant="ghost"
+              icon="open"
+              pressed={chromeOpen}
+              title="Chrome next to this session, with your logins (Alt E)"
+              onclick={() => setViews({ chrome: !chromeOpen })}><span class="label">Chrome</span></Button
+            >{/if}
           <Button
             size="sm"
             variant="ghost"
@@ -540,6 +556,9 @@
           </EmptyState>
         {/if}
       </div>
+      {#if chromeOpen && chromeHere && root}
+        {#key root.id}<ChromePane sessionId={root.id} onhide={() => setViews({ chrome: false })} />{/key}
+      {/if}
       {#if notesOpen && root}
         {#key root.id + (views(root.id).note?.file ?? '')}
           <NotesPanel
