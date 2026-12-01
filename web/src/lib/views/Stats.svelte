@@ -45,6 +45,10 @@
   const waits = $derived((report?.daily.map((d) => d.medianNeedsYouMs).filter(Boolean) ?? []).sort((a, b) => a - b));
   const timeMax = $derived(Math.max(1, ...(report?.daily.map((d) => d.workingMs + d.needsYouMs + d.yourTurnMs) ?? [])));
   const tokenMax = $derived(Math.max(1, ...(report?.daily.map((d) => sumTokens(d.tokens)) ?? [])));
+  const sessionMax = $derived(Math.max(1, ...(report?.daily.map((d) => d.sessions) ?? [])));
+  const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const weekdayMax = $derived(Math.max(1, ...(report?.sessions.byWeekday ?? [])));
+  const hourMax = $derived(Math.max(1, ...(report?.sessions.byHour ?? [])));
   const limitPoints = (pick: 'fiveHour' | 'sevenDay') => {
     const l = report?.limits ?? [];
     if (l.length < 2) return '';
@@ -112,6 +116,34 @@
         {/each}
       </div>
       <div class="axis"><span>{report.daily[0].day}</span><span>{report.daily.at(-1)?.day}</span></div>
+    </section>
+
+    <section>
+      <h2>Sessions per day <small>typed into; by hour and weekday below</small></h2>
+      <div class="bars">
+        {#each report.daily as d (d.day)}
+          <div class="bar" title="{d.day}: {d.sessions} sessions">
+            <span class="working" style:height="{(d.sessions / sessionMax) * 100}%"></span>
+          </div>
+        {/each}
+      </div>
+      <div class="axis"><span>{report.daily[0].day}</span><span>{report.daily.at(-1)?.day}</span></div>
+      <div class="bars">
+        {#each report.sessions.byHour as n, h (h)}
+          <div class="bar" title="{h}:00: {n} sessions">
+            <span class="needs" style:height="{(n / hourMax) * 100}%"></span>
+          </div>
+        {/each}
+      </div>
+      <div class="axis"><span>0 h</span><span>23 h</span></div>
+      <div class="bars">
+        {#each report.sessions.byWeekday as n, i (i)}
+          <div class="bar" title="{WEEKDAYS[i]}: {n} sessions">
+            <span class="turn" style:height="{(n / weekdayMax) * 100}%"></span>
+          </div>
+        {/each}
+      </div>
+      <div class="axis"><span>Mon</span><span>Sun</span></div>
     </section>
 
     <section>

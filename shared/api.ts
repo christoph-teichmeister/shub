@@ -401,7 +401,15 @@ export interface StatsReport {
   limits: { ts: number; fiveHour?: number; sevenDay?: number }[];
   /** Samples at 100% used. */
   limitHits: number;
-  sessions: { started: number; medianMs: number; peakParallel: number; compactsPerSession: number };
+  /** `started`: sessions typed into (opened and closed untouched do not count); `byHour`: those by local hour 0..23, `byWeekday` by weekday, Monday first. */
+  sessions: {
+    started: number;
+    medianMs: number;
+    peakParallel: number;
+    compactsPerSession: number;
+    byHour: number[];
+    byWeekday: number[];
+  };
   topSessions: { sessionId: string; name: string; tokens: number; costUsd: number }[];
   /** Consecutive days with a commit, ending today or yesterday. */
   streak: number;

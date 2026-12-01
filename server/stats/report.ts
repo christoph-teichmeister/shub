@@ -60,7 +60,9 @@ export function buildReport(rows: StatRow[], days: number, now: number, nameOf: 
     ]),
   );
   const needsYou = new Map<string, number[]>();
-  const sessionsPerDay = new Map<string, Set<string>>();
+  // A session counts once it was typed into: its first 'working' status (only a prompt starts one) is its moment.
+  // ponytail: a session older than the window counts at its first row inside it; add a lookback query if that matters.
+  const typedAt = new Map<string, number>();
   const projects = new Map<
     string | null,
     { projectId: string | null; workingMs: number; needsYouMs: number; tokens: number; costUsd: number }
@@ -92,8 +94,7 @@ export function buildReport(rows: StatRow[], days: number, now: number, nameOf: 
     if (r.session) {
       const s = span.get(r.session);
       span.set(r.session, { first: s?.first ?? r.ts, last: r.ts });
-      if (!sessionsPerDay.has(day.day)) sessionsPerDay.set(day.day, new Set());
-      sessionsPerDay.get(day.day)!.add(r.session);
+      if (r.kind === 'status' && r.a === 'working' && !typedAt.has(r.session)) typedAt.set(r.session, r.ts);
     }
     if (r.kind === 'status' || r.kind === 'closed') {
       if (!bySession.has(r.session)) bySession.set(r.session, []);
@@ -147,8 +148,14 @@ export function buildReport(rows: StatRow[], days: number, now: number, nameOf: 
       }
     });
   }
+  const byHour = Array<number>(24).fill(0);
+  const byWeekday = Array<number>(7).fill(0); // Monday first
+  for (const ts of typedAt.values()) {
+    daily.get(dayOf(ts))!.sessions++;
+    byHour[new Date(ts).getHours()]++;
+    byWeekday[(new Date(ts).getDay() + 6) % 7]++;
+  }
   for (const d of daily.values()) {
-    d.sessions = sessionsPerDay.get(d.day)?.size ?? 0;
     d.medianNeedsYouMs = median(needsYou.get(d.day) ?? []);
   }
 
@@ -182,10 +189,12 @@ export function buildReport(rows: StatRow[], days: number, now: number, nameOf: 
     limits,
     limitHits,
     sessions: {
-      started: span.size,
+      started: typedAt.size,
       medianMs: median([...span.values()].map((s) => s.last - s.first)),
       peakParallel: peak,
       compactsPerSession: span.size ? Math.round((compacts / span.size) * 10) / 10 : 0,
+      byHour,
+      byWeekday,
     },
     topSessions: [...sessionTokens]
       .map(([sessionId, st]) => ({ sessionId, name: nameOf(sessionId), ...st }))
