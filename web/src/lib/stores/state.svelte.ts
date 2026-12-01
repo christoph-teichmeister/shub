@@ -23,6 +23,7 @@ import { blocksYou, placeSessions } from '../status.ts';
 import { store, stored, storedJson } from '../stored.ts';
 import { applyTheme, findTheme } from '../tokens/tokens.ts';
 import { api, ApiError, wsTarget } from './api.ts';
+import { requestChrome } from './chromePane.svelte.ts';
 import { href } from './router.svelte.ts';
 import { toast, toastError } from './toasts.svelte.ts';
 import { canReloadNow, checkAppUpdate, idleState, markTerminalUse } from './loader.ts';
@@ -387,6 +388,8 @@ export function handleEvent(e: ServerEvent): void {
         toast(`${e.session.name}: Claude did not report back`, 'needs-you');
       }
       return upsert(app.sessions, e.session);
+    case 'browser.open':
+      return requestChrome(e.sessionId);
     case 'session.status':
       return setStatus(e.sessionId, e.status, e.statusSince);
     case 'session.closed':

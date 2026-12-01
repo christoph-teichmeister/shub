@@ -11,6 +11,7 @@ import { guard, type GuardInput } from '../projects/main-checkout.ts';
 import { childCandidates, recordChildren } from '../projects/children.ts';
 import { listWorktrees } from '../projects/worktrees.ts';
 import { contextFill } from '../sessions/context.ts';
+import { findMr } from '../sessions/mr.ts';
 import { isPermissionMode, shellQuote } from '../sessions/launch.ts';
 import { claudeDir } from '../sessions/old.ts';
 import {
@@ -220,8 +221,13 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
           if (req.params.event === 'UserPromptSubmit' && fromUser && prompt && /^Session \d+$/.test(session.name)) {
             services.sessions.nameFromPrompt(session.id, prompt);
           }
-          if (req.params.event === 'UserPromptSubmit' && fromUser && prompt)
+          if (req.params.event === 'UserPromptSubmit' && fromUser && prompt) {
+            // A new MR/PR link in the prompt also opens in the Chrome pane (desktop; the first time per link).
+            const mr = findMr(prompt);
+            if (mr && !session.links.some((l) => l.url === mr.url))
+              ctx.bus.emit({ type: 'browser.open', sessionId: session.id, url: mr.url });
             services.sessions.nameFromMr(session.id, prompt);
+          }
           const change = transition(session.status, req.params.event, payload, !!session.waitingFor);
           if (!change) return { ok: true };
           services.sessions.setStatus(

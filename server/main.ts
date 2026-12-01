@@ -50,7 +50,7 @@ use('breaks', breaks.create(ctx, services));
 use(null, hooks.create(ctx, services));
 use('docker', docker.create(ctx, services));
 use(null, preview.create());
-use(null, chrome.create(ctx));
+use(null, chrome.create(ctx, services));
 use('skills', skills.create(ctx, services));
 use(null, projects.create(ctx, services));
 use(null, notes.create(ctx, services));
