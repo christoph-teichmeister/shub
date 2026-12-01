@@ -525,6 +525,9 @@
       <div class="term">
         {#if split && panes.length}
           <SplitView sessions={splitPanes} selectedId={active?.id} onselect={(id) => go('p', project.id, id)}>
+            {#snippet actions(s)}
+              <IconButton label="Close {s.name}" icon="close" size="xs" tone="muted" onclick={() => close(s)} />
+            {/snippet}
             {#snippet pane(s)}
               {#if s.status === 'paused'}
                 <PausedPanel session={s} />
