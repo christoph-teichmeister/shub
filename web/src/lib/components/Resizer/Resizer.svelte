@@ -1,0 +1,122 @@
+<script module lang="ts">
+  import { stored, store } from '../../stored.ts';
+
+  /** The size the user dragged this pane to (px), or null for its default. Per browser, same for every session. */
+  export function savedSize(key: string): number | null {
+    const n = Number(stored(`shub.size.${key}`));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+</script>
+
+<script lang="ts">
+  let {
+    size = $bindable(null),
+    key,
+    axis = 'x',
+    min = 240,
+    rest = 240,
+  }: {
+    size: number | null;
+    /** Storage key: the size is kept as `shub.size.<key>`. */
+    key: string;
+    /** `x`: a pane on the right, dragged by its left edge (width). `y`: a pane at the bottom, dragged by its top edge (height). */
+    axis?: 'x' | 'y';
+    min?: number;
+    /** Room that stays for the rest of the layout. */
+    rest?: number;
+  } = $props();
+
+  let bar = $state<HTMLDivElement>();
+  let dragging = $state(false);
+  const extent = (r: DOMRect) => (axis === 'x' ? r.width : r.height);
+
+  // The pane (this bar's parent) may grow until `rest` is left of its container.
+  function limits(): { now: number; max: number } {
+    const pane = bar!.parentElement!;
+    const room = extent(pane.parentElement!.getBoundingClientRect());
+    return { now: extent(pane.getBoundingClientRect()), max: Math.max(min, room - rest) };
+  }
+
+  const clamp = (v: number, max: number) => Math.round(Math.min(max, Math.max(min, v)));
+
+  function down(e: PointerEvent) {
+    if (e.button !== 0 || !bar) return;
+    e.preventDefault();
+    const from = axis === 'x' ? e.clientX : e.clientY;
+    const { now, max } = limits();
+    dragging = true;
+    bar.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => (size = clamp(now + from - (axis === 'x' ? m.clientX : m.clientY), max));
+    const end = () => {
+      dragging = false;
+      bar?.removeEventListener('pointermove', move);
+      for (const t of ['pointerup', 'pointercancel']) bar?.removeEventListener(t, end);
+      store(`shub.size.${key}`, size === null ? null : String(size));
+    };
+    bar.addEventListener('pointermove', move);
+    for (const t of ['pointerup', 'pointercancel']) bar.addEventListener(t, end);
+  }
+
+  function reset() {
+    size = null;
+    store(`shub.size.${key}`, null);
+  }
+
+  // Arrow keys move the edge too (the bar is a focusable separator).
+  function keydown(e: KeyboardEvent) {
+    const grow = axis === 'x' ? 'ArrowLeft' : 'ArrowUp';
+    const shrink = axis === 'x' ? 'ArrowRight' : 'ArrowDown';
+    if (e.key !== grow && e.key !== shrink) return;
+    e.preventDefault();
+    const { now, max } = limits();
+    size = clamp(now + (e.key === grow ? 24 : -24), max);
+    store(`shub.size.${key}`, String(size));
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<div
+  bind:this={bar}
+  class="resizer {axis}"
+  class:dragging
+  role="separator"
+  aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
+  aria-label="Resize pane (double-click resets)"
+  aria-valuenow={size ?? undefined}
+  tabindex="0"
+  onpointerdown={down}
+  ondblclick={reset}
+  onkeydown={keydown}
+></div>
+
+<style>
+  .resizer {
+    position: absolute;
+    z-index: 5;
+    touch-action: none;
+  }
+
+  .resizer.x {
+    top: 0;
+    bottom: 0;
+    left: -3px;
+    width: 7px;
+    cursor: col-resize;
+  }
+
+  .resizer.y {
+    left: 0;
+    right: 0;
+    top: -3px;
+    height: 7px;
+    cursor: row-resize;
+  }
+
+  .resizer:hover,
+  .resizer.dragging,
+  .resizer:focus-visible {
+    background: var(--primary);
+    opacity: 0.5;
+    outline: none;
+  }
+</style>

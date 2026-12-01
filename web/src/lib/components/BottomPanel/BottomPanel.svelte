@@ -2,6 +2,7 @@
   import { tabKeys } from '../../tabKeys.ts';
   import type { Snippet } from 'svelte';
   import IconButton from '../IconButton/IconButton.svelte';
+  import Resizer, { savedSize } from '../Resizer/Resizer.svelte';
 
   interface Props {
     /** `closable` tabs get an "x" that calls `onclose`. */
@@ -20,9 +21,16 @@
     children: Snippet;
   }
   let { tabs, active, onselect, onnew, onclose, onhide, context, maximized, onmaximize, children }: Props = $props();
+  let size = $state(savedSize('bottom'));
 </script>
 
-<section class="panel" class:maximized aria-label="Bottom panel">
+<section
+  class="panel"
+  class:maximized
+  aria-label="Bottom panel"
+  style:flex-basis={size && !maximized ? `${size}px` : undefined}
+>
+  <Resizer bind:size key="bottom" axis="y" min={120} rest={160} />
   <div class="bar">
     <div class="tabs" role="tablist" tabindex="-1" aria-label="Bottom panel" onkeydown={tabKeys}>
       {#each tabs as tab (tab.id)}
@@ -66,6 +74,7 @@
 
 <style>
   .panel {
+    position: relative;
     flex: 0 0 var(--size-panel);
     display: flex;
     flex-direction: column;
