@@ -142,14 +142,14 @@
   .box[aria-checked='true']::after {
     content: '';
     position: absolute;
-    left: 33%;
-    top: 12%;
-    width: 28%;
-    height: 54%;
+    left: 50%;
+    top: 46%;
+    width: 30%;
+    height: 56%;
     box-sizing: border-box;
     border: solid var(--primary-fg);
     border-width: 0 calc(var(--ring) * 0.75) calc(var(--ring) * 0.75) 0;
-    transform: rotate(45deg);
+    transform: translate(-50%, -50%) rotate(45deg);
   }
 
   button.box {
