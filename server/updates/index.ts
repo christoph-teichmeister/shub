@@ -237,9 +237,20 @@ export function create(ctx: Context, services: Services, env: NodeJS.ProcessEnv 
     const releases = list.filter((r) => !r.draft && (channel() === 'beta' || !r.prerelease));
     // Newer releases than the running one belong to "is available"; a version GitHub does not know shows them all.
     const at = releases.findIndex((r) => r.tag_name === `v${current}`);
-    return releases
+    const notes = releases
       .slice(Math.max(at, 0))
       .map((r) => ({ version: r.tag_name.replace(/^v/, ''), publishedAt: r.published_at, notes: r.body ?? '' }));
+    // The list is cached by GitHub for a while: right after an update it can lack the version just installed.
+    if (at < 0 && list.length) {
+      const one = await fetch(`${RELEASES.replace(/\?.*/, '')}/tags/v${current}`, {
+        headers: { accept: 'application/vnd.github+json' },
+      }).catch(() => null);
+      if (one?.ok) {
+        const r = (await one.json()) as { published_at: string; body: string | null };
+        notes.unshift({ version: current, publishedAt: r.published_at, notes: r.body ?? '' });
+      }
+    }
+    return notes;
   }
 
   let timer: ReturnType<typeof setInterval> | undefined;
