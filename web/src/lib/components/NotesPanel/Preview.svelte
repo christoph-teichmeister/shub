@@ -34,14 +34,23 @@
       <svelte:element this={b.ordered ? 'ol' : 'ul'}>
         {#each b.items as item, j (j)}
           <li style:margin-left="{item.depth * 1.25}em" class:task={item.checked !== undefined}>
-            {#if item.checked !== undefined && ontoggle && item.line !== undefined}<button
-                type="button"
-                role="checkbox"
-                aria-checked={item.checked}
-                aria-label="Toggle task"
-                onclick={() => ontoggle(item.line!)}>{item.checked ? '☑' : '☐'}</button
-              >{:else if item.checked !== undefined}<span aria-hidden="true">{item.checked ? '☑' : '☐'}</span
-              >{/if}{@render text(item.text)}
+            {#if item.checked !== undefined}
+              {#if ontoggle && item.line !== undefined}<button
+                  type="button"
+                  role="checkbox"
+                  class="box"
+                  aria-checked={item.checked}
+                  aria-label="Toggle task"
+                  onclick={() => ontoggle(item.line!)}
+                ></button>{:else}<span
+                  class="box"
+                  role="checkbox"
+                  aria-readonly="true"
+                  aria-label={item.checked ? 'Done' : 'Open'}
+                  aria-checked={item.checked}
+                ></span>{/if}
+              <span class="body" class:done={item.checked}>{@render text(item.text)}</span>
+            {:else}{@render text(item.text)}{/if}
           </li>
         {/each}
       </svelte:element>
@@ -104,21 +113,63 @@
   }
 
   .preview li.task {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
     list-style: none;
     margin-left: calc(var(--space-5) * -1);
   }
 
-  .preview li.task > :is(span[aria-hidden], button) {
-    margin-right: var(--space-1-5);
+  .box {
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    width: 1.1em;
+    height: 1.1em;
+    padding: 0;
+    align-self: flex-start;
+    margin-top: 0.25em;
+    border: var(--ring) solid var(--muted);
+    border-radius: var(--radius-xs);
+    background: transparent;
   }
 
-  .preview li.task > button {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
+  .box[aria-checked='true'] {
+    border-color: var(--primary);
+    background: var(--primary);
+  }
+
+  .box[aria-checked='true']::after {
+    content: '';
+    position: absolute;
+    left: 31%;
+    top: 10%;
+    width: 25%;
+    height: 50%;
+    border: solid var(--primary-fg);
+    border-width: 0 var(--ring) var(--ring) 0;
+    transform: rotate(45deg);
+  }
+
+  button.box {
     cursor: pointer;
+  }
+
+  button.box:hover {
+    border-color: var(--primary);
+  }
+
+  button.box:focus-visible {
+    outline: var(--ring) solid var(--primary);
+    outline-offset: var(--ring);
+  }
+
+  .body {
+    min-width: 0;
+  }
+
+  .body.done {
+    color: var(--muted);
   }
 
   .preview blockquote {
