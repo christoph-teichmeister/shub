@@ -99,19 +99,11 @@
     open = false;
   }
   const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
-  async function resume() {
-    const next = await api<BreaksState>('breakStart').catch(toastError);
-    if (next) app.breaks = next;
-  }
   const back = () => {
     open = false;
     void loadBreaks();
   };
 </script>
-
-{#if b?.snoozeUntil && !b.lockedUntil}
-  <div class="resume"><Button variant="ghost" onclick={() => void resume()}>Resume pause</Button></div>
-{/if}
 
 <dialog bind:this={dialog} class="lock" aria-labelledby="lock-title" oncancel={(e) => e.preventDefault()}>
   {#if open}
@@ -187,13 +179,6 @@
   h2 {
     font-size: 2rem;
     margin: 0;
-  }
-
-  .resume {
-    position: fixed;
-    left: var(--space-3);
-    bottom: var(--space-3);
-    z-index: 5;
   }
 
   /* "Curtain up": two panels cover the screen and slide apart when the pause ends. */

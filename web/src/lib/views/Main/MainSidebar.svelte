@@ -1,7 +1,7 @@
 <script lang="ts">
   // The desktop sidebar: projects by group (or the Active group) with their sessions, child worktrees and subagents,
   // plugin sections, the collapsed rail and the footer with usage and settings.
-  import type { ChildWorktree, Config, ProjectView, Session } from '../../../../../shared/api.ts';
+  import type { BreaksState, ChildWorktree, Config, ProjectView, Session } from '../../../../../shared/api.ts';
   import Button from '../../components/Button/Button.svelte';
   import Conflicts from '../../components/Conflicts/Conflicts.svelte';
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
@@ -240,6 +240,12 @@
   export function toggleSidebar() {
     ui.sidebarCollapsed = !ui.sidebarCollapsed;
     store('shub.sidebar.collapsed', ui.sidebarCollapsed ? '1' : null);
+  }
+
+  /** After skipping a break (snooze running): start it again. */
+  async function resumePause() {
+    const next = await api<BreaksState>('breakStart').catch(toastError);
+    if (next) app.breaks = next;
   }
 </script>
 
@@ -563,6 +569,11 @@
   {/snippet}
 
   {#snippet footer()}
+    {#if app.breaks?.snoozeUntil && !app.breaks.lockedUntil}
+      <div class="resume">
+        <Button variant="ghost" onclick={() => void resumePause()}>Resume pause</Button>
+      </div>
+    {/if}
     {#if app.usage.fiveHour || app.usage.sevenDay}
       <div class="usage-wrap"><UsageMeters /></div>
     {/if}
@@ -591,6 +602,11 @@
 </Sidebar>
 
 <style>
+  .resume {
+    display: grid;
+    padding: var(--space-2) var(--space-1-5) 0;
+  }
+
   .brand {
     display: flex;
     align-items: center;
