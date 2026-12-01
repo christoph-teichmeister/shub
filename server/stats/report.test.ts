@@ -97,4 +97,5 @@ test('only sessions that were typed into count, per day and per hour', () => {
   assert.equal(r.daily.at(-1)!.sessions, 2);
   assert.equal(r.sessions.started, 2);
   assert.deepEqual([r.sessions.byHour[9], r.sessions.byHour[10], r.sessions.byHour[11]], [1, 0, 1]);
+  assert.equal(r.sessions.byWeekday[(new Date(now).getDay() + 6) % 7], 2);
 });

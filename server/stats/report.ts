@@ -149,9 +149,11 @@ export function buildReport(rows: StatRow[], days: number, now: number, nameOf: 
     });
   }
   const byHour = Array<number>(24).fill(0);
+  const byWeekday = Array<number>(7).fill(0); // Monday first
   for (const ts of typedAt.values()) {
     daily.get(dayOf(ts))!.sessions++;
     byHour[new Date(ts).getHours()]++;
+    byWeekday[(new Date(ts).getDay() + 6) % 7]++;
   }
   for (const d of daily.values()) {
     d.medianNeedsYouMs = median(needsYou.get(d.day) ?? []);
@@ -192,6 +194,7 @@ export function buildReport(rows: StatRow[], days: number, now: number, nameOf: 
       peakParallel: peak,
       compactsPerSession: span.size ? Math.round((compacts / span.size) * 10) / 10 : 0,
       byHour,
+      byWeekday,
     },
     topSessions: [...sessionTokens]
       .map(([sessionId, st]) => ({ sessionId, name: nameOf(sessionId), ...st }))
