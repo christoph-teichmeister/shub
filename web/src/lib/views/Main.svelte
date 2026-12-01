@@ -93,9 +93,12 @@
   const setViews = (patch: Partial<Views>) => {
     if (root) viewsOf[root.id] = { ...views(root.id), ...patch };
   };
-  const split = $derived(views(root?.id).split);
+  // One tab has nothing to split with.
+  const split = $derived(views(root?.id).split && panes.length > 1);
   const splitIds = $derived(views(root?.id).splitIds);
   const splitPanes = $derived(splitIds.length ? panes.filter((p) => splitIds.includes(p.id)) : panes);
+  // Tabs shown as panes are not listed in the bar again.
+  const inSplit = (s: Session) => split && (!splitIds.length || splitIds.includes(s.id));
   // Right-click "Split view": the first one splits the open tab with this one, then it adds or removes tabs.
   function toggleSplit(s: Session) {
     const ids = split && splitIds.length ? splitIds : split ? panes.map((p) => p.id) : active ? [active.id] : [];
@@ -361,7 +364,7 @@
           mainSidebar?.stepSidebar(1);
           break;
         case 'KeyS':
-          setViews({ split: !split, splitIds: [] });
+          if (panes.length > 1) setViews({ split: !split, splitIds: [] });
           break;
         case 'KeyD':
           setViews({ panel: !panelOpen });
@@ -433,24 +436,22 @@
           <h1 class="label">{project.name}</h1>
         </span>
       {/snippet}
-      {#if !split || splitIds.length}
-        {#each panes as s (s.id)}
-          <SessionTab
-            session={s}
-            selected={s.id === active?.id}
-            closing={app.closing[s.id]}
-            bind:renaming={() => renamingId === s.id, (v) => (renamingId = v ? s.id : null)}
-            onselect={() => {
-              if (split && splitIds.length && !splitIds.includes(s.id)) setViews({ split: false, splitIds: [] });
-              location.hash = sessionHref(s);
-            }}
-            onrename={(name) => rename(s, name)}
-            onclose={() => close(s)}
-            oncompact={() => compact(s)}
-            onmenu={(at) => (menu = { session: s, ...at })}
-          />
-        {/each}
-      {/if}
+      {#each panes.filter((s) => !inSplit(s)) as s (s.id)}
+        <SessionTab
+          session={s}
+          selected={s.id === active?.id}
+          closing={app.closing[s.id]}
+          bind:renaming={() => renamingId === s.id, (v) => (renamingId = v ? s.id : null)}
+          onselect={() => {
+            if (split && splitIds.length && !splitIds.includes(s.id)) setViews({ split: false, splitIds: [] });
+            location.hash = sessionHref(s);
+          }}
+          onrename={(name) => rename(s, name)}
+          onclose={() => close(s)}
+          oncompact={() => compact(s)}
+          onmenu={(at) => (menu = { session: s, ...at })}
+        />
+      {/each}
       {#snippet trailing()}
         {#if ui.sidebarCollapsed && (app.usage.fiveHour || app.usage.sevenDay)}
           <div class="usage-slot"><UsageMeters /></div>
@@ -478,7 +479,8 @@
             variant="ghost"
             icon="split"
             pressed={split}
-            title="Split view (Alt S)"
+            disabled={panes.length < 2}
+            title="Split view (Alt S), needs two tabs"
             onclick={() => setViews({ split: !split, splitIds: [] })}>Split</Button
           >
           <Button
@@ -615,8 +617,8 @@
     renamingId = s.id;
   }}
   onclose={close}
-  inSplit={(s) => split && (!splitIds.length || splitIds.includes(s.id))}
-  onsplit={toggleSplit}
+  {inSplit}
+  onsplit={panes.length > 1 ? toggleSplit : undefined}
   onclaudehere={(s) => void claudeHere(s)}
   onrunbutton={(b) => void runButton(b)}
 />
