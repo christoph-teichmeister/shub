@@ -2,9 +2,10 @@
   import { stored, store } from '../../stored.ts';
 
   /** The size the user dragged this pane to (px), or null for its default. Per browser, same for every session. */
-  export function savedSize(key: string): number | null {
+  export function savedSize(key: string, ratio = false): number | null {
     const n = Number(stored(`shub.size.${key}`));
-    return Number.isFinite(n) && n > 0 ? n : null;
+    // A ratio pane keeps a 0..1 fraction; an old px value (> 1) is dropped so it opens at its default.
+    return Number.isFinite(n) && n > 0 && (!ratio || n <= 1) ? n : null;
   }
 </script>
 
@@ -16,6 +17,7 @@
     edge = 'start',
     min = 240,
     rest = 240,
+    ratio = false,
   }: {
     size: number | null;
     /** Storage key: the size is kept as `shub.size.<key>`. */
@@ -27,6 +29,8 @@
     min?: number;
     /** Room that stays for the rest of the layout. */
     rest?: number;
+    /** `size` is a 0..1 fraction of the container instead of px, so the pane keeps its share when the window changes. */
+    ratio?: boolean;
   } = $props();
 
   let bar = $state<HTMLDivElement>();
@@ -41,7 +45,11 @@
     return { now: extent(pane.getBoundingClientRect()), max: Math.max(min, room - rest) };
   }
 
-  const clamp = (v: number, max: number) => Math.round(Math.min(max, Math.max(min, v)));
+  const clamp = (v: number, max: number) => {
+    const px = Math.round(Math.min(max, Math.max(min, v)));
+    return ratio ? Math.round((px / room()) * 1e4) / 1e4 : px;
+  };
+  const room = () => extent(bar!.parentElement!.parentElement!.getBoundingClientRect());
 
   function down(e: PointerEvent) {
     if (e.button !== 0 || !bar) return;
