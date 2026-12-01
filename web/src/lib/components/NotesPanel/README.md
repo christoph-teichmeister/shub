@@ -10,6 +10,8 @@ A Markdown draft beside the terminal that you and Claude write together. One fil
 | `note`      | `{ file, url } \| null` |
 | `onback`    | `() => void`            |
 
+Write or Preview is remembered in localStorage `shub.notes.preview` (one choice for all sessions, kept across reloads).
+
 States: write, preview, saved, saving, changed outside (conflict bar).
 
 A Markdown path of the knowledge base that a terminal prints is a link; a click sets `stores/noteFile` and the panel (keyed by that file) shows and edits that note instead of the draft, with the same save and conflict handling (`GET/PUT /api/note-file`). "KB app" opens it in the KB app, the back arrow returns to the draft. Only existing notes inside `KB_DIR` open.

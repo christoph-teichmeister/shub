@@ -6,6 +6,7 @@
   import IconButton from '../IconButton/IconButton.svelte';
   import Resizer, { savedSize } from '../Resizer/Resizer.svelte';
   import { toggleTask } from '../../draft.ts';
+  import { store, stored } from '../../stored.ts';
   import Preview from './Preview.svelte';
 
   interface Props {
@@ -32,7 +33,12 @@
   let dirty = $state(false);
   /** The file changed under unsaved typing: what it holds now. */
   let theirs = $state<{ text: string; rev: string } | null>(null);
-  let preview = $state(false);
+  /** Write or Preview: remembered across panel opens and reloads (one choice for all sessions). */
+  let preview = $state(stored('shub.notes.preview') === '1');
+  function mode(on: boolean) {
+    preview = on;
+    store('shub.notes.preview', on ? '1' : null);
+  }
   let saving = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -141,8 +147,8 @@
     {:else}<h2 title="Your scratch file for this session; Claude can read and edit it">Notes</h2>{/if}
     <span class="state">{theirs ? 'changed outside' : dirty ? 'saving…' : 'saved'}</span>
     <span class="modes">
-      <Button size="sm" variant="ghost" pressed={!preview} onclick={() => (preview = false)}>Write</Button>
-      <Button size="sm" variant="ghost" pressed={preview} onclick={() => (preview = true)}>Preview</Button>
+      <Button size="sm" variant="ghost" pressed={!preview} onclick={() => mode(false)}>Write</Button>
+      <Button size="sm" variant="ghost" pressed={preview} onclick={() => mode(true)}>Preview</Button>
     </span>
     <span class="spacer"></span>
     {#if note?.url}<Button size="sm" variant="ghost" onclick={() => open(note.url!, '_blank')}>KB app</Button>{/if}
