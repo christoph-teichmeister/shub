@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isNear, reasons } from './index.ts';
+import { carriesLoad, isNear, reasons } from './index.ts';
 
 const s = { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 };
 
@@ -15,4 +15,10 @@ test('warning starts at 80 % of any limit', () => {
   assert.equal(isNear({ sessions: 4, decisions: 0, minutes: 0 }, s), true);
   assert.equal(isNear({ sessions: 0, decisions: 8, minutes: 0 }, s), true);
   assert.equal(isNear({ sessions: 0, decisions: 0, minutes: 36 }, s), true);
+});
+
+test('sessions shub started itself do not count as load', () => {
+  assert.equal(carriesLoad({ kind: 'claude', status: 'working', startedBy: 'chris' }), true);
+  assert.equal(carriesLoad({ kind: 'claude', status: 'working', startedBy: 'system' }), false);
+  assert.equal(carriesLoad({ kind: 'shell', status: 'working', startedBy: 'chris' }), false);
 });
