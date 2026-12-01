@@ -40,7 +40,7 @@ export function proxied(req: IncomingMessage): boolean {
   return req.rawHeaders.some((h, i) => i % 2 === 0 && /^(x-forwarded-|x-real-ip$|forwarded$|tailscale-)/i.test(h));
 }
 
-const local = (req: IncomingMessage) => LOOPBACK.has(req.socket.remoteAddress ?? '') && !proxied(req);
+export const local = (req: IncomingMessage) => LOOPBACK.has(req.socket.remoteAddress ?? '') && !proxied(req);
 
 export function validPort(port: number, shubPort: number): boolean {
   return Number.isInteger(port) && port >= 1024 && port <= 65535 && port !== shubPort;

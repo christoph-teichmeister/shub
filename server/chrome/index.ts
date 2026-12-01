@@ -1,0 +1,302 @@
+// Chrome pane backend: one headless Chrome (a copy of the user's profile, so logins and extensions work) streamed to the web app.
+// /api/chrome is a WebSocket: JPEG frames (binary) go out, JSON control and input messages come in. Chrome is driven over a
+// DevTools pipe (no debugging port). Desktop only: the profile carries real logins, so the socket must come from
+// 127.0.0.1 without proxy headers (same test as the session browser); phone and tailnet callers get 403.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import type { Server } from 'node:http';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { ROUTES } from '../../shared/api.ts';
+import { isUser, requireUser } from '../api/router.ts';
+import { keepAlive, onUpgrade } from '../api/upgrade.ts';
+import type { Context } from '../context.ts';
+import type { ShubModule } from '../module.ts';
+import { local } from '../preview/index.ts';
+import { Cdp, type CdpEvent } from './cdp.ts';
+
+// What a logged-in Chrome needs from the real profile; the rest (caches, history, 5 GB) stays behind.
+const COPY = [
+  'Preferences',
+  'Secure Preferences',
+  'Cookies',
+  'Login Data',
+  'Web Data',
+  'Extensions',
+  'Local Extension Settings',
+  'Extension State',
+  'Extension Rules',
+  'Extension Scripts',
+  'Managed Extension Settings',
+  'Extension Cookies',
+  'Local Storage',
+  'Sync Extension Settings',
+];
+
+export function seedProfile(from: string, to: string): void {
+  mkdirSync(join(to, 'Default'), { recursive: true });
+  if (existsSync(join(from, 'Local State'))) cpSync(join(from, 'Local State'), join(to, 'Local State'));
+  for (const name of COPY) {
+    const src = join(from, 'Default', name);
+    if (existsSync(src)) cpSync(src, join(to, 'Default', name), { recursive: true });
+  }
+}
+
+/** Only http(s) is navigable: no file:, chrome:, javascript: through the pane. */
+export function navigable(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const num = (v: unknown, max = 100_000) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(-max, Math.min(max, v)) : 0;
+const MOUSE = new Set(['mousePressed', 'mouseReleased', 'mouseMoved', 'mouseWheel']);
+const KEY = new Set(['keyDown', 'rawKeyDown', 'keyUp']);
+const BUTTON = new Set(['none', 'left', 'middle', 'right']);
+
+/** Whitelist of what a client may make Chrome do; anything else is dropped. */
+export function toCdp(msg: any): { method: string; params: object } | null {
+  switch (msg?.t) {
+    case 'mouse':
+      if (!MOUSE.has(msg.type)) return null;
+      return {
+        method: 'Input.dispatchMouseEvent',
+        params: {
+          type: msg.type,
+          x: num(msg.x),
+          y: num(msg.y),
+          button: BUTTON.has(msg.button) ? msg.button : 'none',
+          buttons: num(msg.buttons, 31),
+          clickCount: num(msg.clickCount, 3),
+          modifiers: num(msg.modifiers, 15),
+          deltaX: num(msg.deltaX),
+          deltaY: num(msg.deltaY),
+        },
+      };
+    case 'key':
+      if (!KEY.has(msg.type)) return null;
+      return {
+        method: 'Input.dispatchKeyEvent',
+        params: {
+          type: msg.type,
+          key: String(msg.key ?? '').slice(0, 32),
+          code: String(msg.code ?? '').slice(0, 32),
+          text: typeof msg.text === 'string' ? msg.text.slice(0, 8) : undefined,
+          windowsVirtualKeyCode: num(msg.vk, 255),
+          modifiers: num(msg.modifiers, 15),
+          commands: msg.selectAll ? ['selectAll'] : undefined,
+        },
+      };
+    case 'text':
+      return typeof msg.text === 'string'
+        ? { method: 'Input.insertText', params: { text: msg.text.slice(0, 100_000) } }
+        : null;
+    default:
+      return null;
+  }
+}
+
+interface Tab {
+  id: string;
+  title: string;
+  url: string;
+}
+
+class ChromeHost {
+  private proc?: ChromeProc;
+  private profile: string;
+  constructor(profile: string) {
+    this.profile = profile;
+  }
+
+  async cdp(): Promise<Cdp> {
+    if (this.proc?.alive) return this.proc.cdp;
+    if (!existsSync(this.profile)) seedProfile(join(homedir(), '.config', 'google-chrome'), this.profile);
+    const child = spawn(
+      'google-chrome',
+      [
+        '--headless=new',
+        `--user-data-dir=${this.profile}`,
+        '--remote-debugging-pipe',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--window-size=1280,800',
+        'about:blank',
+      ],
+      { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
+    );
+    const p = new ChromeProc(child);
+    this.proc = p;
+    await p.cdp.send('Target.setDiscoverTargets', { discover: true });
+    return p.cdp;
+  }
+
+  stop(): void {
+    this.proc?.child.kill();
+    this.proc = undefined;
+  }
+
+  /** Forget the copy so the next start copies the real profile again (fresh logins). */
+  resync(): void {
+    this.stop();
+    rmSync(this.profile, { recursive: true, force: true });
+  }
+}
+
+class ChromeProc {
+  alive = true;
+  cdp: Cdp;
+  child: ChildProcess;
+  constructor(child: ChildProcess) {
+    this.child = child;
+    this.cdp = new Cdp(child.stdio[3] as any, child.stdio[4] as any);
+    child.on('exit', () => (this.alive = false));
+    child.on('error', () => (this.alive = false));
+  }
+}
+
+function serve(ws: WebSocket, host: ChromeHost): void {
+  const tabs = new Map<string, Tab>();
+  let active: string | null = null;
+  let session: string | null = null;
+  let view = { w: 1000, h: 700 };
+  let cdp: Cdp;
+
+  const json = (o: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(o));
+  const sendTabs = () => json({ t: 'tabs', active, tabs: [...tabs.values()] });
+  const call = (method: string, params: object = {}) => cdp.send(method, params, session ?? undefined).catch(() => {});
+
+  async function attach(id: string) {
+    if (session) await cdp.send('Target.detachFromTarget', { sessionId: session }).catch(() => {});
+    active = id;
+    const r = await cdp.send('Target.attachToTarget', { targetId: id, flatten: true });
+    session = r.sessionId;
+    await cdp.send('Target.activateTarget', { targetId: id }).catch(() => {});
+    await call('Page.enable');
+    await resize();
+    sendTabs();
+  }
+
+  async function resize() {
+    await call('Emulation.setDeviceMetricsOverride', {
+      width: view.w,
+      height: view.h,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await call('Page.stopScreencast');
+    await call('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: view.w, maxHeight: view.h });
+  }
+
+  const onEvent = (e: CdpEvent) => {
+    if (e.method === 'Target.targetCreated' || e.method === 'Target.targetInfoChanged') {
+      const t = e.params.targetInfo;
+      if (t.type !== 'page') return;
+      const known = tabs.has(t.targetId);
+      tabs.set(t.targetId, { id: t.targetId, title: t.title, url: t.url });
+      if (!known && e.method === 'Target.targetCreated' && active) void attach(t.targetId);
+      else sendTabs();
+    } else if (e.method === 'Target.targetDestroyed') {
+      tabs.delete(e.params.targetId);
+      if (active === e.params.targetId) {
+        active = session = null;
+        const next = [...tabs.keys()][0];
+        if (next) void attach(next);
+      }
+      sendTabs();
+    } else if (e.method === 'Page.screencastFrame' && e.sessionId === session) {
+      const ack = () => call('Page.screencastFrameAck', { sessionId: e.params.sessionId });
+      // Ack once the socket took the frame: a slow client slows Chrome down instead of piling frames up.
+      ws.send(Buffer.from(e.params.data, 'base64'), ack);
+    }
+  };
+
+  host.cdp().then(
+    async (c) => {
+      cdp = c;
+      cdp.on('event', onEvent);
+      ws.on('close', () => cdp.off('event', onEvent));
+      cdp.on('close', () => ws.close());
+      const { targetInfos } = await cdp.send('Target.getTargets');
+      for (const t of targetInfos)
+        if (t.type === 'page') tabs.set(t.targetId, { id: t.targetId, title: t.title, url: t.url });
+      const first = [...tabs.keys()][0] ?? (await cdp.send('Target.createTarget', { url: 'about:blank' })).targetId;
+      await attach(first);
+    },
+    () => ws.close(1011, 'chrome failed to start'),
+  );
+
+  ws.on('message', (data, binary) => {
+    if (binary || !cdp) return;
+    let msg: any;
+    try {
+      msg = JSON.parse(data.toString());
+    } catch {
+      return;
+    }
+    switch (msg.t) {
+      case 'size':
+        view = { w: Math.min(4000, Math.max(200, num(msg.w))), h: Math.min(4000, Math.max(200, num(msg.h))) };
+        void resize();
+        return;
+      case 'nav': {
+        const url = navigable(msg.url);
+        if (url) void call('Page.navigate', { url });
+        return;
+      }
+      case 'history':
+        if (msg.dir === 'reload') void call('Page.reload');
+        else void call('Runtime.evaluate', { expression: msg.dir === 'back' ? 'history.back()' : 'history.forward()' });
+        return;
+      case 'select':
+        if (typeof msg.id === 'string' && tabs.has(msg.id)) void attach(msg.id);
+        return;
+      case 'new':
+        void cdp.send('Target.createTarget', { url: navigable(msg.url) ?? 'about:blank' }).catch(() => {});
+        return;
+      case 'close':
+        if (typeof msg.id === 'string' && tabs.size > 1)
+          void cdp.send('Target.closeTarget', { targetId: msg.id }).catch(() => {});
+        return;
+    }
+    const input = toCdp(msg);
+    if (input) void call(input.method, input.params);
+  });
+}
+
+export function create(ctx: Context): { module: ShubModule } {
+  const host = new ChromeHost(join(ctx.paths.stateDir, 'chrome-profile'));
+  return {
+    module: {
+      name: 'chrome',
+      routes(router) {
+        router.add(ROUTES.chromeResync, (req) => {
+          requireUser(req.caller);
+          host.resync();
+          return { ok: true };
+        });
+      },
+      attach(server: Server) {
+        const wss = new WebSocketServer({ noServer: true });
+        server.on('close', () => wss.close());
+        onUpgrade(server, /^\/api\/chrome$/, (req, socket, head, caller) => {
+          if (!isUser(caller) || !local(req)) {
+            socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+            return;
+          }
+          wss.handleUpgrade(req, socket, head, (ws) => {
+            keepAlive(ws);
+            serve(ws, host);
+          });
+        });
+      },
+      stop: () => host.stop(),
+    },
+  };
+}
