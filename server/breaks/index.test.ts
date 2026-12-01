@@ -6,7 +6,7 @@ const s = { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 
 
 test('one reached limit is enough, each says why', () => {
   assert.deepEqual(reasons({ sessions: 4, decisions: 9, minutes: 44 }, s), []);
-  assert.deepEqual(reasons({ sessions: 5, decisions: 0, minutes: 0 }, s), ['5 sessions at once']);
+  assert.deepEqual(reasons({ sessions: 5, decisions: 0, minutes: 0 }, s), ['5 sessions running at once']);
   assert.equal(reasons({ sessions: 6, decisions: 12, minutes: 50 }, s).length, 3);
 });
 

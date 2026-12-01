@@ -64,11 +64,20 @@
     if (next) app.breaks = next;
     open = false;
   }
+  const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  async function resume() {
+    const next = await api<BreaksState>('breakStart').catch(toastError);
+    if (next) app.breaks = next;
+  }
   const back = () => {
     open = false;
     void loadBreaks();
   };
 </script>
+
+{#if b?.snoozeUntil && !b.lockedUntil}
+  <div class="resume"><Button variant="ghost" onclick={() => void resume()}>Resume pause</Button></div>
+{/if}
 
 <dialog bind:this={dialog} class="lock" aria-labelledby="lock-title" oncancel={(e) => e.preventDefault()}>
   {#if open}
@@ -80,9 +89,7 @@
           : 'You carried a lot at once. Stand up, drink something, look out of the window.'}
       </p>
       {#if !finished && reason.length}
-        <ul class="why">
-          {#each reason as r (r)}<li>{r}</li>{/each}
-        </ul>
+        <p class="why">Reason: You had {list(reason)}.</p>
       {/if}
       <div class="clock" role="timer" aria-live="off">
         <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -147,20 +154,17 @@
     margin: 0;
   }
 
-  .why {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    justify-content: center;
-    margin: 0;
-    padding: 0;
-    list-style: none;
+  .resume {
+    position: fixed;
+    left: var(--space-3);
+    bottom: var(--space-3);
+    z-index: 5;
   }
 
-  .why li {
-    border: var(--hairline) solid var(--line-strong);
-    border-radius: 99px;
-    padding: var(--space-1) var(--space-3);
+  .why {
+    margin: 0;
+    text-align: center;
+    max-width: 32rem;
   }
 
   .clock {

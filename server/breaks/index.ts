@@ -18,9 +18,9 @@ type Load = BreaksState['load'];
 /** Which limits the load reached, as short sentences for the lock screen. */
 export function reasons(load: Load, s: BreaksSettings): string[] {
   const out: string[] = [];
-  if (load.sessions >= s.sessions) out.push(`${load.sessions} sessions at once`);
-  if (load.decisions >= s.decisionsPerHour) out.push(`${load.decisions} decisions in the last hour`);
-  if (load.minutes >= s.streakMinutes) out.push(`${load.minutes} min without a pause`);
+  if (load.sessions >= s.sessions) out.push(`${load.sessions} sessions running at once`);
+  if (load.decisions >= s.decisionsPerHour) out.push(`${load.decisions} decisions to make in the last hour`);
+  if (load.minutes >= s.streakMinutes) out.push(`${load.minutes} minutes of work without a pause`);
   return out;
 }
 

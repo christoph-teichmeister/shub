@@ -2135,7 +2135,7 @@ test('the break lock covers the app with the reason, and Override ends it', asyn
   const locked = {
     lockedUntil: Date.now() + 15 * 60_000,
     snoozeUntil: null,
-    reason: ['6 sessions at once'],
+    reason: ['6 sessions running at once'],
     near: false,
     load: { sessions: 6, decisions: 2, minutes: 10 },
     settings: { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 },
@@ -2147,11 +2147,30 @@ test('the break lock covers the app with the reason, and Override ends it', asyn
   await page.goto('/#/');
   const lock = page.getByRole('dialog', { name: 'Take 15.' });
   await expect(lock).toBeVisible();
-  await expect(lock.getByText('6 sessions at once')).toBeVisible();
+  await expect(lock.getByText('6 sessions running at once')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(lock).toBeVisible(); // Escape does not leave the lock
   await lock.getByRole('button', { name: /Continue anyway/ }).click();
   await expect(lock).toBeHidden();
   expect(calls.some((c) => c.method === 'POST' && c.path === '/api/breaks/override')).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test('after a snooze, Resume pause starts the break again', async ({ page }) => {
+  const snoozed = {
+    lockedUntil: null,
+    snoozeUntil: Date.now() + 20 * 60_000,
+    reason: [],
+    near: false,
+    load: { sessions: 6, decisions: 2, minutes: 10 },
+    settings: { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 },
+  };
+  const { calls } = await mockApi(page, {
+    '/api/breaks': snoozed,
+    'POST /api/breaks/start': { ...snoozed, lockedUntil: Date.now() + 15 * 60_000, snoozeUntil: null },
+  });
+  await page.goto('/#/');
+  await page.getByRole('button', { name: 'Resume pause' }).click();
+  await expect(page.getByRole('dialog', { name: 'Take 15.' })).toBeVisible();
+  expect(calls.some((c) => c.method === 'POST' && c.path === '/api/breaks/start')).toBe(true);
 });
