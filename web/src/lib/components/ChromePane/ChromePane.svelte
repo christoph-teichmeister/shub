@@ -150,6 +150,11 @@
     if (e.altKey || ((e.ctrlKey || e.metaKey) && e.code === 'KeyV')) return;
     e.preventDefault();
     e.stopPropagation();
+    // Ctrl/Cmd+R and F5 reload the page, like a real browser.
+    if (((e.ctrlKey || e.metaKey) && e.code === 'KeyR') || e.code === 'F5') {
+      if (type === 'keyDown') send({ t: 'history', dir: 'reload' });
+      return;
+    }
     const text = e.key === 'Enter' ? '\r' : e.key.length === 1 && !e.ctrlKey && !e.metaKey ? e.key : undefined;
     send({
       t: 'key',
