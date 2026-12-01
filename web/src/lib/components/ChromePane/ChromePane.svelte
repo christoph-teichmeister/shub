@@ -51,7 +51,7 @@
     const connect = async () => {
       let target: Awaited<ReturnType<typeof wsTarget>>;
       try {
-        target = await wsTarget('/api/chrome');
+        target = await wsTarget(`/api/chrome?session=${encodeURIComponent(sessionId)}`);
       } catch {
         if (!closed) retry = setTimeout(connect, 2000);
         return;
