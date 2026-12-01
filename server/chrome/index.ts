@@ -125,6 +125,21 @@ export function cursorName(value: unknown): string {
   return CURSORS.has(name) ? name : 'default';
 }
 
+/** Headless Chrome has no clipboard: pages that copy (GitLab "Copy link") call this binding, the pane puts the text on the user's. */
+export const COPY_HOOK = `(() => {
+  if (window.__shubCopy) return; window.__shubCopy = true;
+  const send = (t) => { try { if (t) shubCopy(String(t).slice(0, 100000)); } catch {} };
+  if (navigator.clipboard) navigator.clipboard.writeText = (t) => (send(t), Promise.resolve());
+  const exec = document.execCommand.bind(document);
+  document.execCommand = (cmd, ...a) => {
+    if (String(cmd).toLowerCase() === 'copy') {
+      const e = document.activeElement;
+      send(e && typeof e.selectionStart === 'number' ? e.value.slice(e.selectionStart, e.selectionEnd) : getSelection().toString());
+    }
+    return exec(cmd, ...a);
+  };
+})()`;
+
 interface Tab {
   id: string;
   title: string;
@@ -241,6 +256,10 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
     session = r.sessionId;
     await cdp.send('Target.activateTarget', { targetId: id }).catch(() => {});
     await call('Page.enable');
+    await call('Runtime.enable');
+    await call('Runtime.addBinding', { name: 'shubCopy' });
+    await call('Page.addScriptToEvaluateOnNewDocument', { source: COPY_HOOK });
+    await call('Runtime.evaluate', { expression: COPY_HOOK });
     // Headless announces itself as "HeadlessChrome", which some sites answer with a bot check; this is the user's own browser.
     const { userAgent } = await cdp.send('Browser.getVersion');
     await call('Emulation.setUserAgentOverride', { userAgent: userAgent.replace('HeadlessChrome', 'Chrome') });
@@ -300,6 +319,8 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
         if (next) void attach(next);
       }
       sendTabs();
+    } else if (e.method === 'Runtime.bindingCalled' && e.sessionId === session && e.params.name === 'shubCopy') {
+      json({ t: 'copy', text: String(e.params.payload).slice(0, 100_000) });
     } else if (e.method === 'Page.screencastFrame' && e.sessionId === session) {
       const ack = () => call('Page.screencastFrameAck', { sessionId: e.params.sessionId });
       // Ack once the socket took the frame: a slow client slows Chrome down instead of piling frames up.

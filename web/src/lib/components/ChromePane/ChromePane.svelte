@@ -68,6 +68,7 @@
         if (typeof m.data === 'string') {
           const msg = JSON.parse(m.data);
           if (msg.t === 'cursor' && canvas) canvas.style.cursor = msg.cursor;
+          if (msg.t === 'copy') void navigator.clipboard?.writeText(msg.text).catch(() => {});
           if (msg.t !== 'tabs') return;
           tabs = msg.tabs;
           activeId = msg.active;
