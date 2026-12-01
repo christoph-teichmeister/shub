@@ -21,7 +21,7 @@
     onback?: () => void;
   }
   let { sessionId, claudeId, onhide, note = null, onback }: Props = $props();
-  let size = $state(savedSize('notes'));
+  let size = $state(savedSize('notes', true));
 
   const POLL_MS = 2000;
   const SAVE_MS = 700;
@@ -138,8 +138,8 @@
   });
 </script>
 
-<section class="notes" aria-label="Notes" style:flex-basis={size ? `${size}px` : undefined}>
-  <Resizer bind:size key="notes" />
+<section class="notes" aria-label="Notes" style:flex-basis={size ? `${size * 100}%` : undefined}>
+  <Resizer bind:size key="notes" ratio />
   <div class="bar">
     {#if note}
       <IconButton label="Back to the draft" icon="chevron-left" size="xs" tone="muted" onclick={onback} />

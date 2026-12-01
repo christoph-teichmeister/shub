@@ -8,7 +8,7 @@
   let { sessionId, onhide }: { sessionId: string; onhide: () => void } = $props();
 
   type Tab = { id: string; title: string; url: string };
-  let size = $state(savedSize('chrome'));
+  let size = $state(savedSize('chrome', true));
   let tabs = $state<Tab[]>([]);
   let activeId = $state<string | null>(null);
   let address = $state('');
@@ -180,8 +180,8 @@
   const title = (t: Tab) => t.title || t.url.replace(/^https?:\/\//, '') || 'New tab';
 </script>
 
-<section class="chrome" aria-label="Chrome" style:flex-basis={size ? `${size}px` : undefined}>
-  <Resizer bind:size key="chrome" />
+<section class="chrome" aria-label="Chrome" style:flex-basis={size ? `${size * 100}%` : undefined}>
+  <Resizer bind:size key="chrome" ratio />
   <div class="bar">
     <IconButton
       label="Back"
