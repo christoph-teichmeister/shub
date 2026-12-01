@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Resizer from '../Resizer/Resizer.svelte';
   import IconButton from '../IconButton/IconButton.svelte';
 
   interface Props {
@@ -12,11 +13,13 @@
     collapsed?: boolean;
     /** Shows the toggle button in the top right corner; the first header row leaves room for it. */
     ontoggle?: () => void;
+    /** Width in px the user dragged to (bindable); null = default. Omit to keep the width fixed. */
+    size?: number | null;
   }
-  let { header, children, footer, rail, collapsed = false, ontoggle }: Props = $props();
+  let { header, children, footer, rail, collapsed = false, ontoggle, size = $bindable(null) }: Props = $props();
 </script>
 
-<nav class="sidebar" class:collapsed aria-label="Projects">
+<nav class="sidebar" class:collapsed style:--sidebar-w={size === null ? null : `${size}px`} aria-label="Projects">
   {#if ontoggle}
     <span class="toggle">
       <IconButton
@@ -34,14 +37,16 @@
     <div class="scroll">{@render children()}</div>
     {#if footer}<div class="footer">{@render footer()}</div>{/if}
   </div>
+  {#if !collapsed && ontoggle}<Resizer bind:size key="sidebar" edge="end" min={260} rest={400} />{/if}
 </nav>
 
 <style>
   .sidebar {
     --rail: calc(var(--size-control) + 2 * var(--space-3));
+    --sidebar-w: var(--size-sidebar);
 
     position: relative;
-    flex: 0 0 var(--size-sidebar);
+    flex: 0 0 var(--sidebar-w);
     min-width: var(--size-sidebar-min);
     display: flex;
     padding: var(--space-4) var(--space-3);
@@ -51,6 +56,11 @@
     transition:
       flex-basis var(--duration-base) var(--ease-standard),
       min-width var(--duration-base) var(--ease-standard);
+  }
+
+  /* No easing while the edge is dragged. */
+  .sidebar:has(:global(.resizer.dragging)) {
+    transition: none;
   }
 
   .collapsed {
@@ -79,7 +89,7 @@
   /* Fixed width, so the content is clipped while the sidebar folds instead of reflowing. */
   .content {
     flex: none;
-    width: calc(var(--size-sidebar) - 2 * var(--space-3));
+    width: calc(var(--sidebar-w) - 2 * var(--space-3));
     display: flex;
     flex-direction: column;
     gap: var(--space-4);

@@ -13,6 +13,7 @@
     size = $bindable(null),
     key,
     axis = 'x',
+    edge = 'start',
     min = 240,
     rest = 240,
   }: {
@@ -21,6 +22,8 @@
     key: string;
     /** `x`: a pane on the right, dragged by its left edge (width). `y`: a pane at the bottom, dragged by its top edge (height). */
     axis?: 'x' | 'y';
+    /** `end` (axis `x`): a pane on the left, dragged by its right edge. */
+    edge?: 'start' | 'end';
     min?: number;
     /** Room that stays for the rest of the layout. */
     rest?: number;
@@ -28,6 +31,7 @@
 
   let bar = $state<HTMLDivElement>();
   let dragging = $state(false);
+  const sign = $derived(axis === 'x' && edge === 'end' ? -1 : 1);
   const extent = (r: DOMRect) => (axis === 'x' ? r.width : r.height);
 
   // The pane (this bar's parent) may grow until `rest` is left of its container.
@@ -46,7 +50,7 @@
     const { now, max } = limits();
     dragging = true;
     bar.setPointerCapture(e.pointerId);
-    const move = (m: PointerEvent) => (size = clamp(now + from - (axis === 'x' ? m.clientX : m.clientY), max));
+    const move = (m: PointerEvent) => (size = clamp(now + sign * (from - (axis === 'x' ? m.clientX : m.clientY)), max));
     const end = () => {
       dragging = false;
       bar?.removeEventListener('pointermove', move);
@@ -64,8 +68,12 @@
 
   // Arrow keys move the edge too (the bar is a focusable separator).
   function keydown(e: KeyboardEvent) {
-    const grow = axis === 'x' ? 'ArrowLeft' : 'ArrowUp';
-    const shrink = axis === 'x' ? 'ArrowRight' : 'ArrowDown';
+    const [grow, shrink] =
+      axis === 'y'
+        ? ['ArrowUp', 'ArrowDown']
+        : edge === 'end'
+          ? ['ArrowRight', 'ArrowLeft']
+          : ['ArrowLeft', 'ArrowRight'];
     if (e.key !== grow && e.key !== shrink) return;
     e.preventDefault();
     const { now, max } = limits();
@@ -78,6 +86,7 @@
 <div
   bind:this={bar}
   class="resizer {axis}"
+  class:end={edge === 'end'}
   class:dragging
   role="separator"
   aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
@@ -102,6 +111,12 @@
     left: -3px;
     width: 7px;
     cursor: col-resize;
+  }
+
+  /* Inside the pane's edge: a sidebar clips what sticks out. */
+  .resizer.x.end {
+    left: auto;
+    right: 0;
   }
 
   .resizer.y {

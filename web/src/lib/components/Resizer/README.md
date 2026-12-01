@@ -23,3 +23,5 @@ Drag, or focus it and use the arrow keys; double-click resets to the pane's defa
 | `axis` | `'x' \| 'y'`            | `'x'`   | `x`: right pane, width. `y`: bottom pane, height |
 | `min`  | `number`                | 240     | smallest size                                    |
 | `rest` | `number`                | 240     | room that stays for the rest of the layout       |
+
+`edge="end"` is for a pane on the left (the bar sits on its right edge), e.g. the sidebar.
