@@ -2174,3 +2174,29 @@ test('after a snooze, Resume pause starts the break again', async ({ page }) => 
   await expect(page.getByRole('dialog', { name: 'Take 15.' })).toBeVisible();
   expect(calls.some((c) => c.method === 'POST' && c.path === '/api/breaks/start')).toBe(true);
 });
+
+test('the notes panel stays open after a reload and after opening another session', async ({ page }) => {
+  const other: Session = { ...session, id: 's2', name: 'Other one', status: 'working' };
+  const draft = { path: '/state/notes/s1.md', text: '# Draft\n', rev: 'r1' };
+  await mockApi(page, {
+    '/api/sessions': [session, other],
+    '/api/sessions/s1/notes': draft,
+    '/api/sessions/s2/services': [],
+  });
+  await page.goto('/#/p/ai-portal/s1');
+  await page.getByRole('button', { name: 'Notes' }).click();
+  const editor = page.getByRole('textbox', { name: 'Markdown draft' });
+  await expect(editor).toBeVisible();
+  await page
+    .getByRole('link', { name: /Other one/ })
+    .first()
+    .click();
+  await expect(editor).toHaveCount(0);
+  await page
+    .getByRole('link', { name: /MR 2136/ })
+    .first()
+    .click();
+  await expect(editor).toBeVisible();
+  await page.reload();
+  await expect(editor).toBeVisible();
+});
