@@ -98,6 +98,27 @@
     if (next) app.breaks = next;
     open = false;
   }
+  // Hold-to-override: the button must stay pressed HOLD_MS (pointer or Space/Enter); letting go cancels.
+  const HOLD_MS = 5000;
+  let holding = $state(false);
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  const holdStart = () => {
+    if (holding) return;
+    holding = true;
+    holdTimer = setTimeout(() => {
+      holdStop();
+      void override();
+    }, HOLD_MS);
+  };
+  const holdStop = () => {
+    holding = false;
+    clearTimeout(holdTimer);
+  };
+  const holdKey = (e: KeyboardEvent) => {
+    if (e.key !== ' ' && e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!e.repeat) holdStart();
+  };
   const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
   const back = () => {
     open = false;
@@ -138,7 +159,24 @@
         </p>
       {/if}
       {#if finished}<Button variant="primary" onclick={back}>Back to work</Button>
-      {:else}<Button variant="ghost" onclick={() => void override()}>Continue anyway (snooze 20 min)</Button>{/if}
+      {:else}
+        <button
+          type="button"
+          class="hold"
+          class:holding
+          style:--hold-ms="{HOLD_MS}ms"
+          onpointerdown={holdStart}
+          onpointerup={holdStop}
+          onpointerleave={holdStop}
+          onpointercancel={holdStop}
+          onkeydown={holdKey}
+          onkeyup={holdStop}
+          onblur={holdStop}
+          oncontextmenu={(e) => e.preventDefault()}
+        >
+          <span>Hold 5 s to continue anyway (snooze 20 min)</span>
+        </button>
+      {/if}
     </div>
   {/if}
 </dialog>
@@ -210,6 +248,39 @@
     to {
       transform: translateX(100%);
     }
+  }
+
+  .hold {
+    position: relative;
+    overflow: hidden;
+    height: var(--size-control-md);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md, 6px);
+    background: transparent;
+    color: var(--fg);
+    cursor: pointer;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .hold::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--primary);
+    opacity: 0.35;
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+
+  .hold.holding::before {
+    transform: scaleX(1);
+    transition: transform var(--hold-ms) linear;
+  }
+
+  .hold span {
+    position: relative;
   }
 
   .why {

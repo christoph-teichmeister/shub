@@ -2150,8 +2150,14 @@ test('the break lock covers the app with the reason, and Override ends it', asyn
   await expect(lock.getByText('6 sessions running at once')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(lock).toBeVisible(); // Escape does not leave the lock
-  await lock.getByRole('button', { name: /Continue anyway/ }).click();
-  await expect(lock).toBeHidden();
+  const hold = lock.getByRole('button', { name: /Hold 5 s/ });
+  await hold.click(); // a plain click does not override
+  await expect(lock).toBeVisible();
+  const box = (await hold.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(lock).toBeHidden({ timeout: 8000 });
+  await page.mouse.up();
   expect(calls.some((c) => c.method === 'POST' && c.path === '/api/breaks/override')).toBe(true);
   expect(errors).toEqual([]);
 });
