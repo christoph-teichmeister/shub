@@ -16,6 +16,8 @@ export interface Item {
   depth: number;
   /** Task items: the box is ticked. */
   checked?: boolean;
+  /** Task items: index of the source line, for `toggleTask`. */
+  line?: number;
 }
 export type Block =
   | { kind: 'heading'; level: number; text: Span[] }
@@ -72,7 +74,7 @@ export function parseDraft(md: string): Block[] {
       const next: Item = {
         text: spans(task ? task[2] : item[3]),
         depth: Math.min(3, Math.floor(item[1].replace(/\t/g, '  ').length / 2)),
-        ...(task && { checked: task[1] !== ' ' }),
+        ...(task && { checked: task[1] !== ' ', line: i }),
       };
       if (last?.kind === 'list' && last.ordered === ordered) last.items.push(next);
       else blocks.push({ kind: 'list', ordered, items: [next] });
@@ -81,4 +83,13 @@ export function parseDraft(md: string): Block[] {
     else blocks.push({ kind: 'p', text: spans(line) });
   }
   return blocks.filter((b) => b.kind !== 'p' || b.text.length);
+}
+
+/** Flips the box of the task line `line` (0-based); anything that is not a task line comes back unchanged. */
+export function toggleTask(md: string, line: number): string {
+  const lines = md.split('\n');
+  const m = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s)/.exec(lines[line] ?? '');
+  if (!m) return md;
+  lines[line] = m[1] + (m[2] === ' ' ? 'x' : ' ') + lines[line].slice(m[0].length - 2);
+  return lines.join('\n');
 }

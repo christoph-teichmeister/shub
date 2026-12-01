@@ -1,8 +1,9 @@
 <script lang="ts">
   import { parseDraft, type Span } from '../../draft.ts';
 
-  /** `bare`: no region, padding or own scrolling, for Markdown inside another scroller (the chat view). */
-  let { md, bare = false }: { md: string; bare?: boolean } = $props();
+  /** `bare`: no region, padding or own scrolling, for Markdown inside another scroller (the chat view).
+   *  `ontoggle`: task boxes become clickable and report their source line. */
+  let { md, bare = false, ontoggle }: { md: string; bare?: boolean; ontoggle?: (line: number) => void } = $props();
 </script>
 
 {#snippet text(parts: Span[])}
@@ -33,7 +34,13 @@
       <svelte:element this={b.ordered ? 'ol' : 'ul'}>
         {#each b.items as item, j (j)}
           <li style:margin-left="{item.depth * 1.25}em" class:task={item.checked !== undefined}>
-            {#if item.checked !== undefined}<span aria-hidden="true">{item.checked ? '☑' : '☐'}</span
+            {#if item.checked !== undefined && ontoggle && item.line !== undefined}<button
+                type="button"
+                role="checkbox"
+                aria-checked={item.checked}
+                aria-label="Toggle task"
+                onclick={() => ontoggle(item.line!)}>{item.checked ? '☑' : '☐'}</button
+              >{:else if item.checked !== undefined}<span aria-hidden="true">{item.checked ? '☑' : '☐'}</span
               >{/if}{@render text(item.text)}
           </li>
         {/each}
@@ -101,8 +108,17 @@
     margin-left: calc(var(--space-5) * -1);
   }
 
-  .preview li.task > span[aria-hidden] {
+  .preview li.task > :is(span[aria-hidden], button) {
     margin-right: var(--space-1-5);
+  }
+
+  .preview li.task > button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
   }
 
   .preview blockquote {

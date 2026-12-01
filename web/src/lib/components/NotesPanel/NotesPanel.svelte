@@ -4,6 +4,7 @@
   import { toast, toastError } from '../../stores/toasts.svelte.ts';
   import Button from '../Button/Button.svelte';
   import IconButton from '../IconButton/IconButton.svelte';
+  import { toggleTask } from '../../draft.ts';
   import Preview from './Preview.svelte';
 
   interface Props {
@@ -83,6 +84,15 @@
     timer = setTimeout(save, SAVE_MS);
   }
 
+  /** A click on a task box in the preview: same path as typing (autosave, 409 conflict bar). */
+  function toggle(line: number) {
+    if (theirs) return;
+    const next = toggleTask(text, line);
+    if (next === text) return;
+    text = next;
+    typed();
+  }
+
   function takeTheirs() {
     if (!theirs) return;
     ({ text, rev } = theirs);
@@ -151,7 +161,7 @@
     </div>
   {/if}
   {#if preview}
-    <Preview md={text} />
+    <Preview md={text} ontoggle={toggle} />
   {:else}
     <textarea
       bind:value={text}
