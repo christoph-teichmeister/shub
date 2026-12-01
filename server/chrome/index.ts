@@ -126,7 +126,7 @@ class ChromeHost {
         '--remote-debugging-pipe',
         '--no-first-run',
         '--no-default-browser-check',
-        '--window-size=1280,800',
+        '--window-size=4000,4000', // >= the largest pane (clamped in 'size'), else frames are cut at the window edge
         'about:blank',
       ],
       { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
@@ -179,6 +179,9 @@ function serve(ws: WebSocket, host: ChromeHost): void {
     session = r.sessionId;
     await cdp.send('Target.activateTarget', { targetId: id }).catch(() => {});
     await call('Page.enable');
+    // Headless announces itself as "HeadlessChrome", which some sites answer with a bot check; this is the user's own browser.
+    const { userAgent } = await cdp.send('Browser.getVersion');
+    await call('Emulation.setUserAgentOverride', { userAgent: userAgent.replace('HeadlessChrome', 'Chrome') });
     await resize();
     sendTabs();
   }
@@ -233,18 +236,21 @@ function serve(ws: WebSocket, host: ChromeHost): void {
   );
 
   ws.on('message', (data, binary) => {
-    if (binary || !cdp) return;
+    if (binary) return;
     let msg: any;
     try {
       msg = JSON.parse(data.toString());
     } catch {
       return;
     }
+    if (msg.t === 'size') {
+      // May arrive before Chrome is up: keep it, attach() applies it.
+      view = { w: Math.min(4000, Math.max(200, num(msg.w))), h: Math.min(4000, Math.max(200, num(msg.h))) };
+      if (session) void resize();
+      return;
+    }
+    if (!cdp) return;
     switch (msg.t) {
-      case 'size':
-        view = { w: Math.min(4000, Math.max(200, num(msg.w))), h: Math.min(4000, Math.max(200, num(msg.h))) };
-        void resize();
-        return;
       case 'nav': {
         const url = navigable(msg.url);
         if (url) void call('Page.navigate', { url });
