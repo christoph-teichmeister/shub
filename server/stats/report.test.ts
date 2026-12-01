@@ -82,3 +82,19 @@ test('report carries the cost and the digest names the main numbers', () => {
   assert.match(d.body, /\$4\.00 at API rates, most on claude-opus-5-5/);
   assert.match(d.body, /1 commits/);
 });
+
+test('only sessions that were typed into count, per day and per hour', () => {
+  const at = (h: number, m = 0) => new Date(2026, 10, 24, h, m).getTime();
+  const rows = [
+    row(at(9), 'status', 'working', { session: 'typed' }),
+    row(at(9, 30), 'status', 'working', { session: 'typed' }),
+    row(at(9, 40), 'closed', '', { session: 'typed' }),
+    row(at(10), 'status', 'your-turn', { session: 'empty' }),
+    row(at(10, 5), 'closed', '', { session: 'empty' }),
+    row(at(11), 'status', 'working', { session: 'late' }),
+  ];
+  const r = buildReport(rows, 7, now, () => 'x');
+  assert.equal(r.daily.at(-1)!.sessions, 2);
+  assert.equal(r.sessions.started, 2);
+  assert.deepEqual([r.sessions.byHour[9], r.sessions.byHour[10], r.sessions.byHour[11]], [1, 0, 1]);
+});
