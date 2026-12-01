@@ -11,6 +11,7 @@
   import ProjectIcon from '../../components/ProjectIcon/ProjectIcon.svelte';
   import ProjectRow from '../../components/ProjectRow/ProjectRow.svelte';
   import SessionRow from '../../components/SessionRow/SessionRow.svelte';
+  import { savedSize } from '../../components/Resizer/Resizer.svelte';
   import Sidebar from '../../components/Sidebar/Sidebar.svelte';
   import SidebarSection from '../../components/SidebarSection/SidebarSection.svelte';
   import StatusBadge from '../../components/StatusBadge/StatusBadge.svelte';
@@ -87,6 +88,7 @@
   // ---------- Active group: projects with a session, kept ACTIVE_GRACE after the last one closes ----------
   const ACTIVE_GRACE = 10 * 60_000;
   // Kept per browser so a reload keeps the countdown; storage can be missing or throw (private window).
+  let sidebarSize = $state(savedSize('sidebar'));
   let leftAt = $state((storedJson('shub.active.leftAt') as Record<string, number> | null) ?? {});
   $effect(() => store('shub.active.leftAt', JSON.stringify(leftAt)));
   let now = $state(Date.now());
@@ -352,7 +354,7 @@
   </a>
 {/snippet}
 
-<Sidebar collapsed={ui.sidebarCollapsed} ontoggle={toggleSidebar}>
+<Sidebar collapsed={ui.sidebarCollapsed} ontoggle={toggleSidebar} bind:size={sidebarSize}>
   {#snippet header()}
     <div class="brand">
       <Wordmark accent={project?.accent} {needsYou} />
