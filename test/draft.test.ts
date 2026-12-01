@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseDraft, spans } from '../web/src/lib/draft.ts';
+import { parseDraft, spans, toggleTask } from '../web/src/lib/draft.ts';
 
 test('inline: code, nested bold and italic, strike, and links that are http(s) only', () => {
   assert.deepEqual(spans('a **b *c* b** `d` ~~e~~'), [
@@ -51,7 +51,7 @@ test('blocks: headings, paragraphs, nested and task lists, ordered lists, quotes
       items: [
         { text: [{ text: 'a' }], depth: 0 },
         { text: [{ text: 'b' }], depth: 1 },
-        { text: [{ text: 'done' }], depth: 0, checked: true },
+        { text: [{ text: 'done' }], depth: 0, checked: true, line: 6 },
       ],
     },
     {
@@ -66,4 +66,19 @@ test('blocks: headings, paragraphs, nested and task lists, ordered lists, quotes
     { kind: 'code', text: '# not a heading', lang: 'ts' },
     { kind: 'rule' },
   ]);
+});
+
+test('toggleTask flips only task lines, keeps the rest, ignores code fences', () => {
+  const md = ['- [ ] a', '  * [X] b', '```', '- [ ] code', '```', '- plain [ ] x', '1. [x] n'].join('\n');
+  const items = parseDraft(md).flatMap((b) => (b.kind === 'list' ? b.items : []));
+  assert.deepEqual(
+    items.filter((i) => i.line !== undefined).map((i) => i.line),
+    [0, 1, 6],
+  );
+  assert.equal(toggleTask(md, 0).split('\n')[0], '- [x] a');
+  assert.equal(toggleTask(md, 1).split('\n')[1], '  * [ ] b');
+  assert.equal(toggleTask(md, 6).split('\n')[6], '1. [ ] n');
+  assert.equal(toggleTask(toggleTask(md, 0), 0), md);
+  for (const n of [2, 5, 99]) assert.equal(toggleTask(md, n), md);
+  assert.equal(toggleTask('- [ ] a\r\nb', 0), '- [x] a\r\nb');
 });
