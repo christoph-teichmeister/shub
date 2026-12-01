@@ -156,6 +156,8 @@
       if (type === 'keyDown') send({ t: 'history', dir: 'reload' });
       return;
     }
+    // Headless Chrome has no clipboard: ask for the selection first (before a cut deletes it), the reply is written to ours.
+    if (type === 'keyDown' && (e.ctrlKey || e.metaKey) && (e.code === 'KeyC' || e.code === 'KeyX')) send({ t: 'copy' });
     const text = e.key === 'Enter' ? '\r' : e.key.length === 1 && !e.ctrlKey && !e.metaKey ? e.key : undefined;
     send({
       t: 'key',

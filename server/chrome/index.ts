@@ -140,6 +140,12 @@ export const COPY_HOOK = `(() => {
   };
 })()`;
 
+/** The page's selected text, also inside a focused input; headless Chrome's own Ctrl+C reaches no clipboard. */
+export const SELECTION = `(() => {
+  const e = document.activeElement;
+  return e && typeof e.selectionStart === 'number' ? e.value.slice(e.selectionStart, e.selectionEnd) : getSelection().toString();
+})()`;
+
 interface Tab {
   id: string;
   title: string;
@@ -370,6 +376,12 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
       case 'history':
         if (msg.dir === 'reload') void call('Page.reload');
         else void call('Runtime.evaluate', { expression: msg.dir === 'back' ? 'history.back()' : 'history.forward()' });
+        return;
+      case 'copy':
+        void cdp
+          .send('Runtime.evaluate', { expression: SELECTION, returnByValue: true }, session ?? undefined)
+          .then((r) => r.result?.value && json({ t: 'copy', text: String(r.result.value).slice(0, 100_000) }))
+          .catch(() => {});
         return;
       case 'select':
         if (typeof msg.id === 'string' && tabs.has(msg.id)) void attach(msg.id);
