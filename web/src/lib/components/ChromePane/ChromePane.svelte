@@ -3,10 +3,12 @@
   import { storedJson, store } from '../../stored.ts';
   import { wsTarget } from '../../stores/api.ts';
   import IconButton from '../IconButton/IconButton.svelte';
+  import Resizer, { savedSize } from '../Resizer/Resizer.svelte';
 
   let { sessionId, onhide }: { sessionId: string; onhide: () => void } = $props();
 
   type Tab = { id: string; title: string; url: string };
+  let size = $state(savedSize('chrome'));
   let tabs = $state<Tab[]>([]);
   let activeId = $state<string | null>(null);
   let address = $state('');
@@ -169,7 +171,8 @@
   const title = (t: Tab) => t.title || t.url.replace(/^https?:\/\//, '') || 'New tab';
 </script>
 
-<section class="chrome" aria-label="Chrome">
+<section class="chrome" aria-label="Chrome" style:flex-basis={size ? `${size}px` : undefined}>
+  <Resizer bind:size key="chrome" />
   <div class="bar">
     <IconButton
       label="Back"
@@ -241,6 +244,7 @@
 
 <style>
   .chrome {
+    position: relative;
     flex: 0 0 min(50%, 800px);
     min-width: 320px;
     display: flex;
