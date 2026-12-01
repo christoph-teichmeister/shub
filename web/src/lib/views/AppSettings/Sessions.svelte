@@ -73,6 +73,12 @@
     else void loadConfig();
   }
 
+  // Local copy the box binds to: a one-way `checked` kept the unchecked DOM after the confirm.
+  let trustBox = $state(!!app.config?.trustSessions);
+  $effect(() => {
+    trustBox = !!app.config?.trustSessions;
+  });
+
   async function setTrustSessions(trustSessions: boolean) {
     const config = await api<Config>('settings', { body: { trustSessions } }).catch(toastError);
     if (config) app.config = config;
@@ -138,11 +144,11 @@
   >
     <Checkbox
       label="Skip the approval"
-      checked={!!app.config?.trustSessions}
+      bind:checked={trustBox}
       onchange={(e) => {
         const on = e.currentTarget.checked;
         // The box shows the saved value until the confirm; same element, so focus stays.
-        if (on) e.currentTarget.checked = false;
+        if (on) trustBox = e.currentTarget.checked = false;
         chooseTrust(on);
       }}
     />
