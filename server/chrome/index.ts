@@ -103,6 +103,28 @@ export function toCdp(msg: any): { method: string; params: object } | null {
   }
 }
 
+const CURSORS = new Set([
+  'default', 'pointer', 'text', 'vertical-text', 'move', 'grab', 'grabbing', 'crosshair', 'help', 'wait', 'progress',
+  'not-allowed', 'no-drop', 'copy', 'alias', 'cell', 'context-menu', 'zoom-in', 'zoom-out', 'all-scroll',
+  'col-resize', 'row-resize', 'n-resize', 'e-resize', 's-resize', 'w-resize', 'ne-resize', 'nw-resize', 'se-resize',
+  'sw-resize', 'ew-resize', 'ns-resize', 'nesw-resize', 'nwse-resize',
+]); // prettier-ignore
+
+/** The CSS cursor of the element at (x, y); headless Chrome draws none, so the pane asks the page. */
+export const cursorProbe = (x: number, y: number): string =>
+  `(() => { const e = document.elementFromPoint(${Math.round(x)}, ${Math.round(y)}); if (!e) return 'default';
+    const c = getComputedStyle(e).cursor; if (c !== 'auto') return c;
+    if (e.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, [contenteditable=""], [contenteditable="true"]')) return 'text';
+    // Chrome shows the I-beam over selectable text; approximated as an element that holds text itself.
+    const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    return own && getComputedStyle(e).userSelect !== 'none' ? 'text' : 'default'; })()`;
+
+/** A computed cursor like `url(a.png) 2 2, pointer` -> its fallback keyword, only if it is a known one. */
+export function cursorName(value: unknown): string {
+  const name = String(value).split(',').at(-1)!.trim();
+  return CURSORS.has(name) ? name : 'default';
+}
+
 interface Tab {
   id: string;
   title: string;
@@ -210,6 +232,31 @@ function serve(ws: WebSocket, host: ChromeHost): void {
     await call('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: view.w, maxHeight: view.h });
   }
 
+  // At most one cursor lookup per 80 ms; the last position is looked up when it ends.
+  let probing = false;
+  let probeAt: [number, number] | null = null;
+  let cursor = '';
+  function probe(x: number, y: number) {
+    probeAt = [x, y];
+    if (probing || !session) return;
+    probing = true;
+    const [px, py] = probeAt;
+    probeAt = null;
+    cdp
+      .send('Runtime.evaluate', { expression: cursorProbe(px, py), returnByValue: true }, session)
+      .then((r) => {
+        const next = cursorName(r.result?.value);
+        if (next !== cursor) json({ t: 'cursor', cursor: (cursor = next) });
+      })
+      .catch(() => {})
+      .finally(() =>
+        setTimeout(() => {
+          probing = false;
+          if (probeAt) probe(...probeAt);
+        }, 80),
+      );
+  }
+
   const onEvent = (e: CdpEvent) => {
     if (e.method === 'Target.targetCreated' || e.method === 'Target.targetInfoChanged') {
       const t = e.params.targetInfo;
@@ -285,7 +332,9 @@ function serve(ws: WebSocket, host: ChromeHost): void {
         return;
     }
     const input = toCdp(msg);
-    if (input) void call(input.method, input.params);
+    if (!input) return;
+    void call(input.method, input.params);
+    if (msg.t === 'mouse' && msg.type === 'mouseMoved') probe(num(msg.x), num(msg.y));
   });
 }
 

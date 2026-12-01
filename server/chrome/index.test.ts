@@ -25,3 +25,11 @@ test('toCdp passes only known input and clamps numbers', () => {
   assert.equal((m.params as any).x, 100_000);
   assert.equal(toCdp({ t: 'key', type: 'keyDown', key: 'a', text: 'a' })!.method, 'Input.dispatchKeyEvent');
 });
+
+test('cursorName keeps known keywords and falls back to the last of a list', async () => {
+  const { cursorName } = await import('./index.ts');
+  assert.equal(cursorName('pointer'), 'pointer');
+  assert.equal(cursorName('url(x.png) 2 2, grab'), 'grab');
+  assert.equal(cursorName('url(x.png)'), 'default');
+  assert.equal(cursorName('evil; background:red'), 'default');
+});
