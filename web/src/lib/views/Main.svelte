@@ -105,6 +105,8 @@
   // Right-click "Split view": the first one splits the open tab with this one, then it adds or removes tabs.
   function toggleSplit(s: Session) {
     const ids = split && splitIds.length ? splitIds : split ? panes.map((p) => p.id) : active ? [active.id] : [];
+    // The open tab alone is no split: right-click on it splits it with all the others.
+    if (!split && s.id === active?.id) return setViews({ split: true, splitIds: [] });
     const next = ids.includes(s.id) ? ids.filter((i) => i !== s.id) : [...ids, s.id];
     setViews(next.length > 1 ? { split: true, splitIds: next } : { split: false, splitIds: [] });
   }
