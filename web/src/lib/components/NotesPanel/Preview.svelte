@@ -124,11 +124,11 @@
     position: relative;
     flex: none;
     box-sizing: border-box;
-    width: 1.1em;
-    height: 1.1em;
+    width: 1.2em;
+    height: 1.2em;
     padding: 0;
     align-self: flex-start;
-    margin-top: 0.25em;
+    margin-top: 0.2em;
     border: var(--ring) solid var(--muted);
     border-radius: var(--radius-xs);
     background: transparent;
@@ -142,12 +142,13 @@
   .box[aria-checked='true']::after {
     content: '';
     position: absolute;
-    left: 31%;
-    top: 10%;
-    width: 25%;
-    height: 50%;
+    left: 33%;
+    top: 12%;
+    width: 28%;
+    height: 54%;
+    box-sizing: border-box;
     border: solid var(--primary-fg);
-    border-width: 0 var(--ring) var(--ring) 0;
+    border-width: 0 calc(var(--ring) * 0.75) calc(var(--ring) * 0.75) 0;
     transform: rotate(45deg);
   }
 
