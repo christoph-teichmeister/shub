@@ -4,6 +4,7 @@
   import { Terminal, type ITheme } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
   import { WebLinksAddon } from '@xterm/addon-web-links';
+  import { openReview } from '../../stores/chromePane.svelte.ts';
   import ImageViewer from '../ImageViewer/ImageViewer.svelte';
   import { allImagePaths, imagePathsAt, NOTE_PATH } from './imagePaths.ts';
   import type { TerminalControl } from '../../../../../shared/api.ts';
@@ -126,6 +127,7 @@
     const now = Date.now();
     if (now - lastOpen < 1000) return;
     lastOpen = now;
+    if (openReview(sessionId, uri)) return; // a merge request opens in the Chrome pane
     // An anchor click, like the links in the app's own markup: window.open opened two tabs in the installed PWA.
     const a = Object.assign(document.createElement('a'), { href: uri, target: '_blank', rel: 'noopener noreferrer' });
     a.click();

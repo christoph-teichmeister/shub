@@ -59,6 +59,8 @@ export function mayRead(caller: Caller, event: ServerEvent): boolean {
   if (event.type === 'plugin.action') {
     return isUser(caller) || caller.id === `plugin:${event.plugin}`;
   }
+  // A page for the user's own screen: sessions need not hear about it.
+  if (event.type === 'browser.open') return isUser(caller);
   return caller.rights.includes('read');
 }
 

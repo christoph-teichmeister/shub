@@ -8,6 +8,7 @@
     STATUS_LABEL,
     waitTitle,
   } from '../../status.ts';
+  import { openReview } from '../../stores/chromePane.svelte.ts';
   import Icon from '../Icon/Icon.svelte';
   import IconButton from '../IconButton/IconButton.svelte';
   import StatusDot from '../StatusDot/StatusDot.svelte';
@@ -146,7 +147,13 @@
     >
   {/if}
   {#each session.links.slice(0, 1) as link (link.url)}
-    <a class="chip" href={link.url} target="_blank" rel="noreferrer">{link.label}</a>
+    <a
+      class="chip"
+      href={link.url}
+      target="_blank"
+      rel="noreferrer"
+      onclick={(e) => openReview(session.id, link.url) && e.preventDefault()}>{link.label}</a
+    >
   {/each}
   {#if onmenu || onhide || onclose}
     <span class="actions">

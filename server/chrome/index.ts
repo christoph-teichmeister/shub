@@ -9,9 +9,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { ROUTES } from '../../shared/api.ts';
-import { isUser, requireUser } from '../api/router.ts';
+import { HttpError, isUser, requireUser } from '../api/router.ts';
 import { keepAlive, onUpgrade } from '../api/upgrade.ts';
 import type { Context } from '../context.ts';
+import type { Services } from '../services.ts';
 import type { ShubModule } from '../module.ts';
 import { local } from '../preview/index.ts';
 import { Cdp, type CdpEvent } from './cdp.ts';
@@ -137,6 +138,18 @@ class ChromeHost {
     return p.cdp;
   }
 
+  /** Shows `url` in a fresh tab; an older tab with the same url and the empty start tab go, so repeats do not pile up. */
+  async open(url: string): Promise<void> {
+    const cdp = await this.cdp();
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const pages = targetInfos.filter((t: any) => t.type === 'page');
+    await cdp.send('Target.createTarget', { url });
+    for (const t of pages) {
+      if (t.url === url || t.url === 'about:blank')
+        await cdp.send('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
+    }
+  }
+
   stop(): void {
     this.proc?.child.kill();
     this.proc = undefined;
@@ -203,7 +216,7 @@ function serve(ws: WebSocket, host: ChromeHost): void {
       if (t.type !== 'page') return;
       const known = tabs.has(t.targetId);
       tabs.set(t.targetId, { id: t.targetId, title: t.title, url: t.url });
-      if (!known && e.method === 'Target.targetCreated' && active) void attach(t.targetId);
+      if (!known && e.method === 'Target.targetCreated') void attach(t.targetId);
       else sendTabs();
     } else if (e.method === 'Target.targetDestroyed') {
       tabs.delete(e.params.targetId);
@@ -229,7 +242,7 @@ function serve(ws: WebSocket, host: ChromeHost): void {
       const { targetInfos } = await cdp.send('Target.getTargets');
       for (const t of targetInfos)
         if (t.type === 'page') tabs.set(t.targetId, { id: t.targetId, title: t.title, url: t.url });
-      const first = [...tabs.keys()][0] ?? (await cdp.send('Target.createTarget', { url: 'about:blank' })).targetId;
+      const first = [...tabs.keys()].at(-1) ?? (await cdp.send('Target.createTarget', { url: 'about:blank' })).targetId;
       await attach(first);
     },
     () => ws.close(1011, 'chrome failed to start'),
@@ -276,12 +289,22 @@ function serve(ws: WebSocket, host: ChromeHost): void {
   });
 }
 
-export function create(ctx: Context): { module: ShubModule } {
+export function create(ctx: Context, services: Services): { module: ShubModule } {
   const host = new ChromeHost(join(ctx.paths.stateDir, 'chrome-profile'));
+  let off: (() => void) | undefined;
   return {
     module: {
       name: 'chrome',
       routes(router) {
+        router.add(ROUTES.sessionBrowser, async (req) => {
+          const decision = services.permissions.decide(req.caller, { kind: 'session.link', sessionId: req.params.id });
+          if (decision.outcome !== 'allow') throw new HttpError(403, decision.reason);
+          if (!services.sessions.get(req.params.id)) throw new HttpError(404, 'no such session');
+          const url = navigable((await req.json<{ url?: unknown }>()).url);
+          if (!url) throw new HttpError(400, 'url must be http(s)');
+          ctx.bus.emit({ type: 'browser.open', sessionId: req.params.id, url });
+          return { ok: true, url };
+        });
         router.add(ROUTES.chromeResync, (req) => {
           requireUser(req.caller);
           host.resync();
@@ -302,7 +325,17 @@ export function create(ctx: Context): { module: ShubModule } {
           });
         });
       },
-      stop: () => host.stop(),
+      start() {
+        // The route, the session name logic and the web app's links all just emit `browser.open`.
+        off = ctx.bus.on(
+          (e) =>
+            e.type === 'browser.open' && void host.open(e.url).catch((err) => console.error('shub: chrome open', err)),
+        );
+      },
+      stop() {
+        off?.();
+        host.stop();
+      },
     },
   };
 }

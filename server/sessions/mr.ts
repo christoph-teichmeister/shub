@@ -1,6 +1,7 @@
 // Session names from a GitLab MR or GitHub PR link in a prompt, looked up through the user's own `glab` / `gh`.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { GITHUB_PR as GITHUB, GITLAB_MR as GITLAB } from '../../shared/links.ts';
 
 const run = promisify(execFile);
 
@@ -17,9 +18,6 @@ export interface MrRef {
 
 /** The MR/PR's title and whether the user wrote it, or null when it could not be looked up. Tests swap this out. */
 export type MrLookup = (ref: MrRef) => Promise<{ title: string; mine: boolean } | null>;
-
-const GITHUB = /https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/;
-const GITLAB = /https?:\/\/([^/\s]+)\/(\S+?)\/-\/merge_requests\/(\d+)/;
 
 /** The first MR/PR link in the prompt, or null. */
 export function findMr(prompt: string): MrRef | null {

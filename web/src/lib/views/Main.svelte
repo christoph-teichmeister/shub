@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import type {
     ButtonDef,
     ChildWorktree,
@@ -14,6 +14,7 @@
   import { viewsOf, type Views } from '../stores/views.svelte.ts';
   import NotesPanel from '../components/NotesPanel/NotesPanel.svelte';
   import ChromePane from '../components/ChromePane/ChromePane.svelte';
+  import { chromeHere, chromeRequest } from '../stores/chromePane.svelte.ts';
   import BrowserPanel from '../components/BrowserPanel/BrowserPanel.svelte';
   import BottomPanel from '../components/BottomPanel/BottomPanel.svelte';
   import Button from '../components/Button/Button.svelte';
@@ -110,8 +111,17 @@
   const panelOpen = $derived(views(root?.id).panel);
   const notesOpen = $derived(views(root?.id).notes);
   const chromeOpen = $derived(views(root?.id).chrome);
-  // The streamed Chrome carries real logins: the server serves it to this machine only, so only offer it here.
-  const chromeHere = ['localhost', '127.0.0.1'].includes(location.hostname);
+  // A page the server (or a link click) wants shown opens that session's pane: for the open tab group it is `root`.
+  $effect(() => {
+    const { sessionId, n } = chromeRequest;
+    if (!n || !sessionId) return;
+    untrack(() => {
+      const rootId = app.sessions.find(
+        (s) => s.id === sessionId || childrenOf(s.id).some((c) => c.id === sessionId),
+      )?.id;
+      if (rootId) viewsOf[rootId] = { ...views(rootId), chrome: true };
+    });
+  });
   // A note the terminal linked opens this session's panel on that file.
   $effect(() => {
     if (noteFile.target) {
