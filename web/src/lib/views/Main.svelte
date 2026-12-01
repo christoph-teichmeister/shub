@@ -11,6 +11,7 @@
   } from '../../../../shared/api.ts';
   import AppShell from '../components/AppShell/AppShell.svelte';
   import { noteFile } from '../stores/noteFile.svelte.ts';
+  import { viewsOf, type Views } from '../stores/views.svelte.ts';
   import NotesPanel from '../components/NotesPanel/NotesPanel.svelte';
   import ChromePane from '../components/ChromePane/ChromePane.svelte';
   import BrowserPanel from '../components/BrowserPanel/BrowserPanel.svelte';
@@ -87,15 +88,6 @@
   // ---------- local UI state ----------
   // Split, Notes and Services belong to the session open in the control center: each session keeps its own.
   // splitIds: the tabs shown side by side; empty = all of them.
-  type Views = {
-    split: boolean;
-    splitIds: string[];
-    panel: boolean;
-    notes: boolean;
-    chrome: boolean;
-    note: typeof noteFile.target;
-  };
-  let viewsOf = $state<Record<string, Views>>({});
   const views = (id: string | undefined): Views =>
     (id && viewsOf[id]) || { split: false, splitIds: [], panel: false, notes: false, chrome: false, note: null };
   const setViews = (patch: Partial<Views>) => {
