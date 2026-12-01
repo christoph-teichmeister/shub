@@ -85,14 +85,29 @@
 
   // ---------- local UI state ----------
   // Split, Notes and Services belong to the session open in the control center: each session keeps its own.
-  type Views = { split: boolean; panel: boolean; notes: boolean; note: typeof noteFile.target };
+  // splitIds: the tabs shown side by side; empty = all of them.
+  type Views = {
+    split: boolean;
+    splitIds: string[];
+    panel: boolean;
+    notes: boolean;
+    note: typeof noteFile.target;
+  };
   let viewsOf = $state<Record<string, Views>>({});
   const views = (id: string | undefined): Views =>
-    (id && viewsOf[id]) || { split: false, panel: false, notes: false, note: null };
+    (id && viewsOf[id]) || { split: false, splitIds: [], panel: false, notes: false, note: null };
   const setViews = (patch: Partial<Views>) => {
     if (root) viewsOf[root.id] = { ...views(root.id), ...patch };
   };
   const split = $derived(views(root?.id).split);
+  const splitIds = $derived(views(root?.id).splitIds);
+  const splitPanes = $derived(splitIds.length ? panes.filter((p) => splitIds.includes(p.id)) : panes);
+  // Right-click "Split view": the first one splits the open tab with this one, then it adds or removes tabs.
+  function toggleSplit(s: Session) {
+    const ids = split && splitIds.length ? splitIds : split ? panes.map((p) => p.id) : active ? [active.id] : [];
+    const next = ids.includes(s.id) ? ids.filter((i) => i !== s.id) : [...ids, s.id];
+    setViews(next.length > 1 ? { split: true, splitIds: next } : { split: false, splitIds: [] });
+  }
   const panelOpen = $derived(views(root?.id).panel);
   const notesOpen = $derived(views(root?.id).notes);
   // A note the terminal linked opens this session's panel on that file.
@@ -347,7 +362,7 @@
           mainSidebar?.stepSidebar(1);
           break;
         case 'KeyS':
-          setViews({ split: !split });
+          setViews({ split: !split, splitIds: [] });
           break;
         case 'KeyD':
           setViews({ panel: !panelOpen });
@@ -416,14 +431,17 @@
           <h1 class="label">{project.name}</h1>
         </span>
       {/snippet}
-      {#if !split}
+      {#if !split || splitIds.length}
         {#each panes as s (s.id)}
           <SessionTab
             session={s}
             selected={s.id === active?.id}
             closing={app.closing[s.id]}
             bind:renaming={() => renamingId === s.id, (v) => (renamingId = v ? s.id : null)}
-            onselect={() => (location.hash = sessionHref(s))}
+            onselect={() => {
+              if (split && splitIds.length && !splitIds.includes(s.id)) setViews({ split: false, splitIds: [] });
+              location.hash = sessionHref(s);
+            }}
             onrename={(name) => rename(s, name)}
             onclose={() => close(s)}
             oncompact={() => compact(s)}
@@ -459,7 +477,7 @@
             icon="split"
             pressed={split}
             title="Split view (Alt S)"
-            onclick={() => setViews({ split: !split })}><span class="label">Split</span></Button
+            onclick={() => setViews({ split: !split, splitIds: [] })}>Split</Button
           >
           <Button
             size="sm"
@@ -494,7 +512,7 @@
     <div class="work">
       <div class="term">
         {#if split && panes.length}
-          <SplitView sessions={panes} selectedId={active?.id} onselect={(id) => go('p', project.id, id)}>
+          <SplitView sessions={splitPanes} selectedId={active?.id} onselect={(id) => go('p', project.id, id)}>
             {#snippet pane(s)}
               {#if s.status === 'paused'}
                 <PausedPanel session={s} />
@@ -584,6 +602,8 @@
     renamingId = s.id;
   }}
   onclose={close}
+  inSplit={(s) => split && (!splitIds.length || splitIds.includes(s.id))}
+  onsplit={toggleSplit}
   onclaudehere={(s) => void claudeHere(s)}
   onrunbutton={(b) => void runButton(b)}
 />

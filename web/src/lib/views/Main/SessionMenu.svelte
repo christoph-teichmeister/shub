@@ -15,10 +15,13 @@
     project: ProjectView | null;
     onrename: (s: Session) => void;
     onclose: (s: Session) => void;
+    /** Toggles the tab in the split view; the menu item only shows for the open project's tabs. */
+    onsplit?: (s: Session) => void;
+    inSplit?: (s: Session) => boolean;
     onclaudehere: (s: Session) => void;
     onrunbutton: (b: ButtonDef) => void;
   }
-  let { menu = $bindable(), project, onrename, onclose, onclaudehere, onrunbutton }: Props = $props();
+  let { menu = $bindable(), project, onrename, onclose, onsplit, inSplit, onclaudehere, onrunbutton }: Props = $props();
 
   let linkDraft = $state<{ session: Session; label: string; url: string } | null>(null);
   const WAIT_ON_DONE =
@@ -48,6 +51,9 @@
     // Groups, divided by separators: organise the row, steer the session, plugin actions, buttons, close.
     return [
       { id: 'rename', label: 'Rename' },
+      ...(onsplit && s.projectId === project?.id
+        ? [{ id: 'split', label: inSplit?.(s) ? 'Remove from split view' : 'Split view' }]
+        : []),
       { id: 'link', label: 'Add link…', hint: s.links[0]?.label },
       { id: 'copy-id', label: 'Copy session ID', hint: s.id.slice(0, 8) },
       ...(!s.projectId
@@ -94,6 +100,7 @@
     if (id === 'rename') onrename(s);
     else if (id === 'copy-id')
       void navigator.clipboard.writeText(s.id).then(() => toast('Session ID copied'), toastError);
+    else if (id === 'split') onsplit?.(s);
     else if (id === 'link') linkDraft = { session: s, label: '', url: '' };
     else if (id === 'wait')
       waitDraft = { session: s, reason: '', check: '', every: 30, then: 'notify', onDone: WAIT_ON_DONE };
