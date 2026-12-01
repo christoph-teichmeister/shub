@@ -45,6 +45,40 @@
     return () => clearInterval(t);
   });
 
+  // Audio countdown for the last 5 seconds, a higher tone when the pause ends. The browser may keep audio muted
+  // until the user touched the page once; then it stays silent, which is fine.
+  let audio: AudioContext | undefined;
+  const beep = (hz: number, ms: number) => {
+    try {
+      audio ??= new AudioContext();
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      gain.gain.setValueAtTime(0.15, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + ms / 1000);
+      osc.frequency.value = hz;
+      osc.connect(gain).connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + ms / 1000);
+    } catch {
+      /* no audio available */
+    }
+  };
+  let beeped = 0;
+  $effect(() => {
+    const secs = Math.ceil(left / 1000);
+    if (!open || finished) return;
+    if (secs > 0 && secs <= 5 && secs !== beeped) {
+      beeped = secs;
+      beep(660, 150);
+    }
+  });
+  $effect(() => {
+    if (finished) {
+      beeped = 0;
+      beep(990, 600);
+    }
+  });
+
   // Soft warning once, when a limit gets close; again only after the load dropped below it.
   let warned = false;
   $effect(() => {
@@ -81,6 +115,7 @@
 
 <dialog bind:this={dialog} class="lock" aria-labelledby="lock-title" oncancel={(e) => e.preventDefault()}>
   {#if open}
+    {#if finished}<div class="curtain" aria-hidden="true"><i></i><i></i></div>{/if}
     <div class="inner">
       <h2 id="lock-title">{finished ? 'Break done.' : 'Take 15.'}</h2>
       <p class="muted">
@@ -161,6 +196,37 @@
     z-index: 5;
   }
 
+  /* "Curtain up": two panels cover the screen and slide apart when the pause ends. */
+  .curtain {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .curtain i {
+    flex: 1;
+    background: var(--primary);
+    animation: open 1.4s cubic-bezier(0.7, 0, 0.2, 1) 0.3s forwards;
+  }
+
+  .curtain i:last-child {
+    animation-name: open-right;
+  }
+
+  @keyframes open {
+    to {
+      transform: translateX(-100%);
+    }
+  }
+
+  @keyframes open-right {
+    to {
+      transform: translateX(100%);
+    }
+  }
+
   .why {
     margin: 0;
     text-align: center;
@@ -206,6 +272,10 @@
   @media (prefers-reduced-motion: reduce) {
     .arc {
       transition: none;
+    }
+
+    .curtain {
+      display: none;
     }
   }
 </style>

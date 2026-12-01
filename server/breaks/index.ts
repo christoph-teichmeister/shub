@@ -45,6 +45,8 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
   let reason: string[] = saved.get('reason') ? (JSON.parse(saved.get('reason')!) as string[]) : [];
   let streakStart = num('streakStart');
   let lastSeen = num('lastSeen');
+  /** End of the last pause: decisions before it are spent, so one lock cannot chain into the next. */
+  let decisionsSince = num('decisionsSince');
   const persist = (): void => {
     const put = db.prepare(
       'INSERT INTO breaks_state (key, val) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET val = excluded.val',
@@ -54,6 +56,7 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
       snoozeUntil,
       streakStart,
       lastSeen,
+      decisionsSince,
       reason: JSON.stringify(reason),
     }))
       put.run(k, String(v));
@@ -77,7 +80,9 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
       .list()
       .filter((s) => s.kind === 'claude' && (s.status === 'working' || s.status === 'needs-you')).length,
     decisions: (
-      db.prepare("SELECT COUNT(*) AS n FROM stats_events WHERE kind = 'asked' AND ts >= ?").get(now - 3600_000) as {
+      db
+        .prepare("SELECT COUNT(*) AS n FROM stats_events WHERE kind = 'asked' AND ts >= ?")
+        .get(Math.max(now - 3600_000, decisionsSince)) as {
         n: number;
       }
     ).n,
@@ -123,6 +128,7 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
       lockedUntil = 0;
       streakStart = 0;
       lastSeen = 0;
+      decisionsSince = now;
       record('done');
       persist();
     }
