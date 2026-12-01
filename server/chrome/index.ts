@@ -134,6 +134,10 @@ interface Tab {
 class ChromeHost {
   private proc?: ChromeProc;
   private profile: string;
+  /** Which session's pane owns a tab; a tab no pane owns (Chrome's start tab) is nobody's. */
+  readonly owner = new Map<string, string>();
+  /** Owners of tabs we asked for, in order: Chrome's `targetCreated` for them carries no hint who asked. */
+  private expect: string[] = [];
   constructor(profile: string) {
     this.profile = profile;
   }
@@ -156,18 +160,41 @@ class ChromeHost {
     );
     const p = new ChromeProc(child);
     this.proc = p;
+    // Registered before any pane's listener, so a pane sees the owner of a new tab already set.
+    p.cdp.on('event', (e: CdpEvent) => {
+      if (e.method === 'Target.targetCreated' && e.params.targetInfo.type === 'page') {
+        const t = e.params.targetInfo;
+        // A page's popup belongs to its opener's session; anything else is the tab we just asked for.
+        const owner = t.openerId ? this.owner.get(t.openerId) : this.expect.shift();
+        if (owner) this.owner.set(t.targetId, owner);
+      } else if (e.method === 'Target.targetDestroyed') this.owner.delete(e.params.targetId);
+    });
     await p.cdp.send('Target.setDiscoverTargets', { discover: true });
     return p.cdp;
   }
 
-  /** Shows `url` in a fresh tab; an older tab with the same url and the empty start tab go, so repeats do not pile up. */
-  async open(url: string): Promise<void> {
+  /** A new tab for `owner`'s pane. */
+  async create(owner: string, url: string): Promise<void> {
+    const cdp = await this.cdp();
+    this.expect.push(owner);
+    await cdp.send('Target.createTarget', { url }).catch((err) => {
+      this.expect.pop();
+      throw err;
+    });
+  }
+
+  /** Shows `url` in a fresh tab of `owner`; its older tab with the same url and the empty start tab go, so repeats do not pile up. */
+  async open(owner: string, url: string): Promise<void> {
     const cdp = await this.cdp();
     const { targetInfos } = await cdp.send('Target.getTargets');
     const pages = targetInfos.filter((t: any) => t.type === 'page');
-    await cdp.send('Target.createTarget', { url });
+    await this.create(owner, url);
     for (const t of pages) {
-      if (t.url === url || t.url === 'about:blank')
+      const mine = this.owner.get(t.targetId) === owner;
+      if (
+        (mine && (t.url === url || t.url === 'about:blank')) ||
+        (!this.owner.has(t.targetId) && t.url === 'about:blank')
+      )
         await cdp.send('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
     }
   }
@@ -196,7 +223,7 @@ class ChromeProc {
   }
 }
 
-function serve(ws: WebSocket, host: ChromeHost): void {
+function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
   const tabs = new Map<string, Tab>();
   let active: string | null = null;
   let session: string | null = null;
@@ -260,7 +287,7 @@ function serve(ws: WebSocket, host: ChromeHost): void {
   const onEvent = (e: CdpEvent) => {
     if (e.method === 'Target.targetCreated' || e.method === 'Target.targetInfoChanged') {
       const t = e.params.targetInfo;
-      if (t.type !== 'page') return;
+      if (t.type !== 'page' || host.owner.get(t.targetId) !== owner) return;
       const known = tabs.has(t.targetId);
       tabs.set(t.targetId, { id: t.targetId, title: t.title, url: t.url });
       if (!known && e.method === 'Target.targetCreated') void attach(t.targetId);
@@ -288,9 +315,12 @@ function serve(ws: WebSocket, host: ChromeHost): void {
       cdp.on('close', () => ws.close());
       const { targetInfos } = await cdp.send('Target.getTargets');
       for (const t of targetInfos)
-        if (t.type === 'page') tabs.set(t.targetId, { id: t.targetId, title: t.title, url: t.url });
-      const first = [...tabs.keys()].at(-1) ?? (await cdp.send('Target.createTarget', { url: 'about:blank' })).targetId;
-      await attach(first);
+        if (t.type === 'page' && host.owner.get(t.targetId) === owner)
+          tabs.set(t.targetId, { id: t.targetId, title: t.title, url: t.url });
+      const first = [...tabs.keys()].at(-1);
+      // Nothing of this session's yet: a blank tab, which the listener above attaches.
+      if (first) await attach(first);
+      else await host.create(owner, 'about:blank');
     },
     () => ws.close(1011, 'chrome failed to start'),
   );
@@ -324,7 +354,7 @@ function serve(ws: WebSocket, host: ChromeHost): void {
         if (typeof msg.id === 'string' && tabs.has(msg.id)) void attach(msg.id);
         return;
       case 'new':
-        void cdp.send('Target.createTarget', { url: navigable(msg.url) ?? 'about:blank' }).catch(() => {});
+        void host.create(owner, navigable(msg.url) ?? 'about:blank').catch(() => {});
         return;
       case 'close':
         if (typeof msg.id === 'string' && tabs.size > 1)
@@ -370,16 +400,20 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
           }
           wss.handleUpgrade(req, socket, head, (ws) => {
             keepAlive(ws);
-            serve(ws, host);
+            const id = new URL(req.url ?? '/', 'http://x').searchParams.get('session');
+            if (!id || !services.sessions.get(id)) return ws.close(1008, 'session required');
+            serve(ws, host, id);
           });
         });
       },
       start() {
         // The route, the session name logic and the web app's links all just emit `browser.open`.
-        off = ctx.bus.on(
-          (e) =>
-            e.type === 'browser.open' && void host.open(e.url).catch((err) => console.error('shub: chrome open', err)),
-        );
+        // Tabs belong to the session's pane: a split pane's page opens in the group's root, like the web app does.
+        off = ctx.bus.on((e) => {
+          if (e.type !== 'browser.open') return;
+          const root = services.sessions.get(e.sessionId)?.parentId ?? e.sessionId;
+          void host.open(root, e.url).catch((err) => console.error('shub: chrome open', err));
+        });
       },
       stop() {
         off?.();
