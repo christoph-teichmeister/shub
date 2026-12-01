@@ -224,12 +224,7 @@
     color: var(--fg);
   }
 
-  .tab:not(.selected) {
-    padding-right: var(--space-3-5);
-  }
-
   .tab:not(.selected):hover {
-    padding-right: var(--space-1);
     background: var(--raised);
     color: var(--fg);
   }
@@ -339,8 +334,12 @@
     align-items: center;
   }
 
-  /* Other tabs show only the ✕, and only under the pointer: more would cover the name. Right-click still opens the menu. */
-  .tab:not(.selected, :hover) .actions,
+  /* Other tabs show only the ✕, and only under the pointer: more would cover the name. Right-click still opens the menu.
+     The ✕ keeps its room while hidden, so hovering never moves the tabs. */
+  .tab:not(.selected, :hover) .actions {
+    visibility: hidden;
+  }
+
   .tab:not(.selected) .actions > span:not(.close) {
     display: none;
   }
