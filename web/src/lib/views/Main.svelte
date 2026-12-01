@@ -98,7 +98,6 @@
   let viewsOf = $state<Record<string, Views>>({});
   const views = (id: string | undefined): Views =>
     (id && viewsOf[id]) || { split: false, splitIds: [], panel: false, notes: false, chrome: false, note: null };
-=======
   const setViews = (patch: Partial<Views>) => {
     if (root) viewsOf[root.id] = { ...views(root.id), ...patch };
   };
