@@ -147,8 +147,19 @@
   }
 
   function key(e: KeyboardEvent, type: 'keyDown' | 'keyUp') {
-    // Alt combos are shub's own shortcuts; Ctrl+V is handled by the paste event.
-    if (e.altKey || ((e.ctrlKey || e.metaKey) && e.code === 'KeyV')) return;
+    // Alt combos are shub's own shortcuts.
+    if (e.altKey) return;
+    // A canvas is not editable, so Chrome fires no paste event on it: read our clipboard on the keystroke and insert it.
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (type === 'keyDown')
+        void navigator.clipboard
+          ?.readText()
+          .then((text) => text && send({ t: 'text', text }))
+          .catch(() => {});
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     // Ctrl/Cmd+R and F5 reload the page, like a real browser.
@@ -169,12 +180,6 @@
       modifiers: mods(e),
       selectAll: type === 'keyDown' && (e.ctrlKey || e.metaKey) && e.code === 'KeyA',
     });
-  }
-
-  function paste(e: ClipboardEvent) {
-    e.preventDefault();
-    const text = e.clipboardData?.getData('text/plain');
-    if (text) send({ t: 'text', text });
   }
 
   const title = (t: Tab) => t.title || t.url.replace(/^https?:\/\//, '') || 'New tab';
@@ -244,7 +249,6 @@
       onwheel={wheel}
       onkeydown={(e) => key(e, 'keyDown')}
       onkeyup={(e) => key(e, 'keyUp')}
-      onpaste={paste}
       oncontextmenu={(e) => e.preventDefault()}
     ></canvas>
     {#if status}<p class="note">{status}</p>{/if}
