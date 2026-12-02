@@ -77,6 +77,9 @@
     if (finished) {
       beeped = 0;
       beep(990, 600);
+      // Unlock by itself once the curtain has opened (~1.7 s); "Back to work" still works sooner.
+      const t = setTimeout(back, 2000);
+      return () => clearTimeout(t);
     }
   });
 
