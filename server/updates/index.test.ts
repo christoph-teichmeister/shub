@@ -12,7 +12,7 @@ import { EventBus, type Context } from '../context.ts';
 import { rightsFor } from '../permissions/rules.ts';
 import type { Services } from '../services.ts';
 import { openState } from '../state/index.ts';
-import { create } from './index.ts';
+import { byVersion, create } from './index.ts';
 
 const user: Caller = { kind: 'user', id: 'chris', rights: rightsFor('user') };
 const cli: Caller = { kind: 'cli', id: 'cli', rights: rightsFor('cli') };
@@ -247,4 +247,12 @@ test('mode auto installs after the check, but not a version that was rolled back
   await call('POST /api/updates/check', user);
   assert.ok((await calls(2)).some((c) => c.join(' ') === 'update --to 2026.10.1'));
   assert.equal(logged[0], 'updates.install 2026.10.1 (auto)');
+});
+
+test('byVersion orders betas numerically and a release after its betas', () => {
+  const tags = ['v2026.12.0-beta.9', 'v2026.12.0', 'v2026.12.0-beta.26', 'v2026.11.0-beta.113'];
+  assert.deepEqual(
+    tags.sort((a, b) => byVersion(b, a)),
+    ['v2026.12.0', 'v2026.12.0-beta.26', 'v2026.12.0-beta.9', 'v2026.11.0-beta.113'],
+  );
 });

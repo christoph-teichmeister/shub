@@ -25,6 +25,16 @@ const CHASE = 4;
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const run = promisify(execFile);
 // ponytail: first page only, plenty for reading back; page through when someone wants older notes.
+/** Orders `vYYYY.M.MICRO[-beta.N]` tags numerically; a release sorts after its own betas. */
+export function byVersion(a: string, b: string): number {
+  const [pa, pb] = [a, b].map((v) => v.replace(/^v/, '').split('-'));
+  return (
+    pa[0]!.localeCompare(pb[0]!, 'en', { numeric: true }) ||
+    (pa[1] ? 0 : 1) - (pb[1] ? 0 : 1) ||
+    (pa[1] ?? '').localeCompare(pb[1] ?? '', 'en', { numeric: true })
+  );
+}
+
 const RELEASES = 'https://api.github.com/repos/christoph-teichmeister/shub/releases?per_page=50';
 
 const SCHEMA = [
@@ -234,7 +244,10 @@ export function create(ctx: Context, services: Services, env: NodeJS.ProcessEnv 
       published_at: string;
       body: string | null;
     }[];
-    const releases = list.filter((r) => !r.draft && (channel() === 'beta' || !r.prerelease));
+    // GitHub lists by creation date, not version (beta.9 can sit above beta.25), so order by version first.
+    const releases = list
+      .filter((r) => !r.draft && (channel() === 'beta' || !r.prerelease))
+      .sort((a, b) => byVersion(b.tag_name, a.tag_name));
     // Newer releases than the running one belong to "is available"; a version GitHub does not know shows them all.
     const at = releases.findIndex((r) => r.tag_name === `v${current}`);
     const notes = releases
