@@ -41,6 +41,7 @@
 
   $effect(() => {
     if (!open || finished) return;
+    now = Date.now(); // `now` is stale from the last tick (or page load): refresh before the first paint of the clock
     const t = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(t);
   });
