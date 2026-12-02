@@ -3,7 +3,7 @@
 // DevTools pipe (no debugging port). Desktop only: the profile carries real logins, so the socket must come from
 // 127.0.0.1 without proxy headers (same test as the session browser); phone and tailnet callers get 403.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -146,6 +146,67 @@ export const SELECTION = `(() => {
   return e && typeof e.selectionStart === 'number' ? e.value.slice(e.selectionStart, e.selectionEnd) : getSelection().toString();
 })()`;
 
+export const DOWNLOADS = join(homedir(), 'Downloads');
+const ZOOMS = [0.25, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
+/** The next step of Chrome's zoom ladder; `reset` (or anything unknown) goes back to 100%. */
+export function zoomStep(zoom: number, dir: unknown): number {
+  const i = ZOOMS.findIndex((z) => z >= zoom - 1e-6);
+  if (dir === 'in') return ZOOMS[Math.min(ZOOMS.length - 1, i + 1)];
+  if (dir === 'out') return ZOOMS[Math.max(0, i - 1)];
+  return 1;
+}
+
+const MAX_UPLOAD = 25_000_000;
+/** Files from the pane (pasted image, dropped file) as {name, type, data(base64)}, capped; anything else is dropped. */
+export function uploads(raw: unknown): { name: string; type: string; data: string }[] {
+  if (!Array.isArray(raw)) return [];
+  let total = 0;
+  const out: { name: string; type: string; data: string }[] = [];
+  for (const f of raw.slice(0, 20)) {
+    if (typeof f?.data !== 'string' || (total += f.data.length) > MAX_UPLOAD) break;
+    out.push({ name: String(f.name ?? 'file').slice(0, 200), type: String(f.type ?? '').slice(0, 100), data: f.data });
+  }
+  return out;
+}
+
+/** Page script: the files as a DataTransfer, delivered as a paste (to the focused element) or a drop (at x, y). */
+export function deliver(files: { name: string; type: string; data: string }[], at?: { x: number; y: number }): string {
+  return `(() => {
+    const dt = new DataTransfer();
+    for (const f of ${JSON.stringify(files)}) {
+      const bin = atob(f.data), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      dt.items.add(new File([bytes], f.name, { type: f.type }));
+    }
+    const at = ${JSON.stringify(at ?? null)};
+    if (!at) {
+      (document.activeElement || document.body).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      return;
+    }
+    const t = document.elementFromPoint(at.x, at.y) || document.body;
+    for (const type of ['dragenter', 'dragover', 'drop'])
+      t.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: at.x, clientY: at.y }));
+  })()`;
+}
+
+/** What the context menu needs from the element under (x, y): its link, image and the page's selection. */
+export const contextProbe = (x: number, y: number): string =>
+  `(() => { const e = document.elementFromPoint(${Math.round(x)}, ${Math.round(y)});
+    const a = e && e.closest('a[href]'), i = e && e.closest('img[src]');
+    const f = document.activeElement;
+    const text = f && typeof f.selectionStart === 'number' ? f.value.slice(f.selectionStart, f.selectionEnd) : getSelection().toString();
+    return { href: a ? a.href : '', src: i ? i.currentSrc || i.src : '', text, editable: !!(e && e.closest('input, textarea, [contenteditable=""], [contenteditable="true"]')) }; })()`;
+
+/** Page script: next/previous match of `text`, selected and scrolled to; false when there is none. */
+export const findScript = (text: string, back: boolean): string =>
+  `window.find(${JSON.stringify(text.slice(0, 500))}, false, ${back}, true)`;
+
+const fileName = (s: string) =>
+  s
+    .replace(/[^\w.\- ]+/g, '_')
+    .trim()
+    .slice(0, 80) || 'page';
+
 interface Tab {
   id: string;
   title: string;
@@ -191,6 +252,10 @@ class ChromeHost {
       } else if (e.method === 'Target.targetDestroyed') this.owner.delete(e.params.targetId);
     });
     await p.cdp.send('Target.setDiscoverTargets', { discover: true });
+    // Headless drops downloads silently; they go to the user's Downloads folder and the pane says so.
+    await p.cdp
+      .send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOADS, eventsEnabled: true })
+      .catch(() => {});
     return p.cdp;
   }
 
@@ -249,6 +314,9 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
   let active: string | null = null;
   let session: string | null = null;
   let view = { w: 1000, h: 700 };
+  let zoom = 1;
+  /** The page's viewport in CSS px: the pane's size divided by the zoom. */
+  const css = () => ({ w: view.w / zoom, h: view.h / zoom });
   let cdp: Cdp;
 
   const json = (o: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(o));
@@ -275,9 +343,9 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
 
   async function resize() {
     await call('Emulation.setDeviceMetricsOverride', {
-      width: view.w,
-      height: view.h,
-      deviceScaleFactor: 1,
+      width: Math.round(css().w),
+      height: Math.round(css().h),
+      deviceScaleFactor: zoom,
       mobile: false,
     });
     await call('Page.stopScreencast');
@@ -309,6 +377,7 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
       );
   }
 
+  const names = new Map<string, string>();
   const onEvent = (e: CdpEvent) => {
     if (e.method === 'Target.targetCreated' || e.method === 'Target.targetInfoChanged') {
       const t = e.params.targetInfo;
@@ -325,6 +394,15 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
         if (next) void attach(next);
       }
       sendTabs();
+    } else if (e.method === 'Browser.downloadWillBegin' && tabs.has(e.params.frameId)) {
+      names.set(e.params.guid, e.params.suggestedFilename);
+    } else if (e.method === 'Browser.downloadProgress' && names.has(e.params.guid) && e.params.state !== 'inProgress') {
+      const name = names.get(e.params.guid);
+      names.delete(e.params.guid);
+      json({
+        t: 'note',
+        text: e.params.state === 'completed' ? `Saved ${name} to Downloads` : `Download of ${name} failed`,
+      });
     } else if (e.method === 'Runtime.bindingCalled' && e.sessionId === session && e.params.name === 'shubCopy') {
       json({ t: 'copy', text: String(e.params.payload).slice(0, 100_000) });
     } else if (e.method === 'Page.screencastFrame' && e.sessionId === session) {
@@ -367,7 +445,52 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
       return;
     }
     if (!cdp) return;
+    // The pane sends where the pointer is as a share of the picture; the page's own px depend on the zoom.
+    if (typeof msg.fx === 'number' && typeof msg.fy === 'number') {
+      msg.x = Math.max(0, Math.min(1, msg.fx)) * css().w;
+      msg.y = Math.max(0, Math.min(1, msg.fy)) * css().h;
+    }
+    const evaluate = (expression: string) =>
+      cdp.send('Runtime.evaluate', { expression, returnByValue: true }, session ?? undefined).catch(() => null);
     switch (msg.t) {
+      case 'zoom':
+        zoom = zoomStep(zoom, msg.dir);
+        json({ t: 'note', text: `Zoom ${Math.round(zoom * 100)}%` });
+        if (session) void resize();
+        return;
+      case 'find':
+        if (typeof msg.text !== 'string' || !msg.text) void evaluate('getSelection().removeAllRanges()');
+        else
+          void evaluate(findScript(msg.text, !!msg.back)).then((r) =>
+            json({ t: 'found', ok: r?.result?.value === true }),
+          );
+        return;
+      case 'files': {
+        const files = uploads(msg.files);
+        if (files.length) void evaluate(deliver(files, msg.drop ? { x: num(msg.x), y: num(msg.y) } : undefined));
+        return;
+      }
+      case 'ctx':
+        void evaluate(contextProbe(num(msg.x), num(msg.y))).then((r) => {
+          const v = r?.result?.value ?? {};
+          json({
+            t: 'ctx',
+            href: navigable(v.href) ?? '',
+            src: navigable(v.src) ?? '',
+            text: String(v.text ?? '').slice(0, 100_000),
+            editable: v.editable === true,
+          });
+        });
+        return;
+      case 'print':
+        void call('Page.printToPDF', { printBackground: true }).then((r) => {
+          if (!r?.data) return;
+          mkdirSync(DOWNLOADS, { recursive: true });
+          const file = `${fileName(tabs.get(active ?? '')?.title ?? '')}.pdf`;
+          writeFileSync(join(DOWNLOADS, file), Buffer.from(r.data, 'base64'));
+          json({ t: 'note', text: `Saved ${file} to Downloads` });
+        });
+        return;
       case 'nav': {
         const url = navigable(msg.url);
         if (url) void call('Page.navigate', { url });
