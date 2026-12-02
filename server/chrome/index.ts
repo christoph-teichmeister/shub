@@ -220,6 +220,7 @@ class ChromeHost {
   readonly owner = new Map<string, string>();
   /** Owners of tabs we asked for, in order: Chrome's `targetCreated` for them carries no hint who asked. */
   private expect: string[] = [];
+  private click?: { owner: string; at: number };
   constructor(profile: string) {
     this.profile = profile;
   }
@@ -247,7 +248,8 @@ class ChromeHost {
       if (e.method === 'Target.targetCreated' && e.params.targetInfo.type === 'page') {
         const t = e.params.targetInfo;
         // A page's popup belongs to its opener's session; anything else is the tab we just asked for.
-        const owner = t.openerId ? this.owner.get(t.openerId) : this.expect.shift();
+        // A noopener link (middle-click, target=_blank with rel=noopener) has no openerId: it goes to the pane that was just clicked.
+        const owner = t.openerId ? this.owner.get(t.openerId) : (this.expect.shift() ?? this.clicked());
         if (owner) this.owner.set(t.targetId, owner);
       } else if (e.method === 'Target.targetDestroyed') this.owner.delete(e.params.targetId);
     });
@@ -257,6 +259,15 @@ class ChromeHost {
       .send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOADS, eventsEnabled: true })
       .catch(() => {});
     return p.cdp;
+  }
+
+  /** A pane saw a mouse press: a tab that appears unannounced within a few seconds is probably its link. */
+  pressed(owner: string): void {
+    this.click = { owner, at: Date.now() };
+  }
+
+  private clicked(): string | undefined {
+    return this.click && Date.now() - this.click.at < 3000 ? this.click.owner : undefined;
   }
 
   /** A new tab for `owner`'s pane. */
@@ -520,6 +531,7 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
     const input = toCdp(msg);
     if (!input) return;
     void call(input.method, input.params);
+    if (msg.t === 'mouse' && msg.type === 'mousePressed') host.pressed(owner);
     if (msg.t === 'mouse' && msg.type === 'mouseMoved') probe(num(msg.x), num(msg.y));
   });
 }
