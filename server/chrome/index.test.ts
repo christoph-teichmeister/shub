@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { frames } from './cdp.ts';
-import { navigable, toCdp } from './index.ts';
+import { deliver, navigable, toCdp, uploads, zoomStep } from './index.ts';
 
 test('frames keeps a partial tail for the next chunk', () => {
   const a = frames('', '{"id":1}\0{"id":2');
@@ -32,4 +32,26 @@ test('cursorName keeps known keywords and falls back to the last of a list', asy
   assert.equal(cursorName('url(x.png) 2 2, grab'), 'grab');
   assert.equal(cursorName('url(x.png)'), 'default');
   assert.equal(cursorName('evil; background:red'), 'default');
+});
+
+test('zoomStep walks the ladder and stops at its ends', () => {
+  assert.equal(zoomStep(1, 'in'), 1.1);
+  assert.equal(zoomStep(1, 'out'), 0.9);
+  assert.equal(zoomStep(1.5, 'reset'), 1);
+  assert.equal(zoomStep(5, 'in'), 5);
+  assert.equal(zoomStep(0.25, 'out'), 0.25);
+});
+
+test('uploads keeps well-formed files only and stops at the size cap', () => {
+  assert.deepEqual(uploads('x'), []);
+  assert.deepEqual(uploads([{ name: 'a.png', type: 'image/png', data: 'AAAA' }, { data: 5 }]), [
+    { name: 'a.png', type: 'image/png', data: 'AAAA' },
+  ]);
+  assert.equal(uploads([{ data: 'A'.repeat(26_000_000) }]).length, 0);
+});
+
+test('deliver builds a paste or a drop script', () => {
+  const f = [{ name: 'a.png', type: 'image/png', data: 'AAAA' }];
+  assert.match(deliver(f), /ClipboardEvent\('paste'/);
+  assert.match(deliver(f, { x: 3, y: 4 }), /'drop'/);
 });
