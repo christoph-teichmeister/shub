@@ -19,6 +19,8 @@
   let cursor = $state(0);
   let oldByProject = $state<Record<string, OldSession[]>>({});
   let oldLoading = false;
+  // Old sessions stay folded until asked for: the header toggles them.
+  let oldOpen = $state(false);
 
   type Hit =
     | { kind: 'dormant' | 'pinned'; project: ProjectView }
@@ -29,18 +31,21 @@
   const matches = (p: ProjectView) =>
     !q || p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q) || p.group.toLowerCase().includes(q);
 
+  const oldAll = $derived.by((): Hit[] =>
+    q.length < 2
+      ? []
+      : app.projects.flatMap((p) =>
+          (oldByProject[p.id] ?? [])
+            .filter((o) => o.firstPrompt.toLowerCase().includes(q) || matches(p))
+            .slice(0, 5)
+            .map((o) => ({ kind: 'old' as const, project: p, old: o })),
+        ),
+  );
+
   const hits = $derived.by((): Hit[] => {
     const dormant = app.projects.filter((p) => p.visibility === 'dormant' && matches(p));
     const pinned = q ? app.projects.filter((p) => p.visibility === 'pinned' && matches(p)) : [];
-    const old: Hit[] =
-      q.length < 2
-        ? []
-        : app.projects.flatMap((p) =>
-            (oldByProject[p.id] ?? [])
-              .filter((o) => o.firstPrompt.toLowerCase().includes(q) || matches(p))
-              .slice(0, 5)
-              .map((o) => ({ kind: 'old' as const, project: p, old: o })),
-          );
+    const old = oldOpen ? oldAll : [];
     return [
       ...dormant.map((p) => ({ kind: 'dormant' as const, project: p })),
       ...pinned.map((p) => ({ kind: 'pinned' as const, project: p })),
@@ -71,6 +76,7 @@
   $effect(() => {
     if (!ui.search) {
       query = '';
+      oldOpen = false;
       oldByProject = {};
       oldLoading = false;
     }
@@ -197,8 +203,15 @@
       {#if hits.length === 1}<p class="empty">{q ? 'Nothing found' : 'No dormant projects. Type to search.'}</p>{/if}
       {#each GROUPS as g (g.kind)}
         {@const list = hits.map((h, i) => ({ h, i })).filter((x) => x.h.kind === g.kind)}
-        {#if list.length}
+        {#if g.kind === 'old' && oldAll.length}
+          <button type="button" class="group fold" aria-expanded={oldOpen} onclick={() => (oldOpen = !oldOpen)}>
+            <Icon name={oldOpen ? 'chevron-down' : 'chevron-right'} />
+            {g.title} ({Math.min(oldAll.length, 20)})
+          </button>
+        {:else if list.length}
           <div class="group" role="presentation">{g.title}</div>
+        {/if}
+        {#if list.length}
           {#each list as { h, i } (i)}
             <div
               id="hit-{i}"
@@ -397,6 +410,17 @@
     letter-spacing: var(--tracking-label);
     text-transform: uppercase;
     color: var(--muted);
+  }
+
+  .fold {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    width: 100%;
+    background: none;
+    border: 0;
+    text-align: left;
+    cursor: pointer;
   }
 
   .dimmed {
