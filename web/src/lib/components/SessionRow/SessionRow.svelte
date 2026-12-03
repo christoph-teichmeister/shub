@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Session } from '../../../../../shared/api.ts';
   import { contextFill, idleWithAgents, STATUS_HELP, statusLabel, waitTitle } from '../../status.ts';
   import IconButton from '../IconButton/IconButton.svelte';
@@ -36,7 +37,8 @@
   let input = $state<HTMLInputElement>();
   $effect(() => {
     if (renaming && input) {
-      draft = session.name;
+      // untrack: a live name change (auto-title, poll) must not overwrite what the user is typing.
+      untrack(() => (draft = session.name));
       input.focus();
       input.select();
     }
