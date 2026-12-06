@@ -862,6 +862,7 @@ export const ROUTES = {
   sessionsReorder: 'POST /api/sessions/reorder', // { positions: { [id]: number | null }, tabs?: true } -> Session[], user only
   sessionClose: 'DELETE /api/sessions/:id',
   sessionClaudeHere: 'POST /api/sessions/:id/claude-here', // shell id, { prompt? } -> Session | { approval }: Claude in the shell's current folder
+  sessionWaitCheck: 'POST /api/sessions/:id/wait-check', // runs the waiting session's background check now (user only) -> Session
   sessionPause: 'POST /api/sessions/:id/pause',
   sessionResume: 'POST /api/sessions/:id/resume',
   sessionCommand: 'POST /api/sessions/:id/command', // { index, command?, action: 'run' | 'dismiss' } pendingCommands; 409 when command is no longer at index
