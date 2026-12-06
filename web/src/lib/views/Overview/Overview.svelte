@@ -99,12 +99,8 @@
     if (t) loaded[k] = t;
   }
   let custom = $state(loaded);
-  // The automatic grid puts the sessions that need you first (creation order otherwise); a dragged layout is the user's own.
-  const live = $derived(
-    custom[projectId]
-      ? capped.live
-      : [...capped.live].sort((a, b) => +(b.status === 'needs-you') - +(a.status === 'needs-you')),
-  );
+  // Fixed order (creation order), whether or not a session needs you: attention shows on the pane, not by position.
+  const live = $derived(capped.live);
   const quiet = $derived(shown.filter((s) => !live.includes(s)));
   const setLayout = (t: Layout | null) => {
     const next = { ...custom };
