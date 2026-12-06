@@ -64,14 +64,19 @@
           ? []
           : [{ id: 'claude-here', label: 'Start Claude here', separator: true }]
         : [
-            s.waitingFor
-              ? { id: 'ready', label: 'Stop waiting', description: s.waitingFor, separator: true }
-              : {
-                  id: 'wait',
-                  label: 'Wait for…',
-                  description: 'Claude keeps running but stays out of your queue until it happened',
-                  separator: true,
-                },
+            ...(s.waitingFor
+              ? [{ id: 'ready', label: 'Stop waiting', description: s.waitingFor, separator: true }]
+              : [
+                  {
+                    id: 'wait',
+                    label: 'Wait for…',
+                    description: 'Claude keeps running but stays out of your queue until it happened',
+                    separator: true,
+                  },
+                ]),
+            ...(s.waitCheck && s.status === 'waiting'
+              ? [{ id: 'recheck', label: 'Check now', description: 'Runs the background check right away' }]
+              : []),
           ]),
       ...(fill?.compact
         ? [
@@ -106,6 +111,10 @@
       waitDraft = { session: s, reason: '', check: '', every: 30, then: 'notify', onDone: WAIT_ON_DONE };
     else if (id === 'ready')
       void api('sessionUpdate', { params: { id: s.id }, body: { waitingFor: null } }).catch(toastError);
+    else if (id === 'recheck')
+      void api<Session>('sessionWaitCheck', { params: { id: s.id } })
+        .then((r) => toast(r.waitCheck?.last ?? 'Wait is over'))
+        .catch(toastError);
     else if (id === 'pause')
       void api(s.status === 'paused' ? 'sessionResume' : 'sessionPause', { params: { id: s.id } }).catch(toastError);
     else if (id === 'close') onclose(s);

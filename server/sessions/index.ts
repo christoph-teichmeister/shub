@@ -185,6 +185,12 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
       .catch((err) => console.error('shub: approved session close failed', err));
     sendJson(res, 202, { approval });
   });
+  router.add(ROUTES.sessionWaitCheck, async (req) => {
+    requireUser(req.caller);
+    if (!sessions.get(req.params.id)?.waitCheck) throw new HttpError(409, 'no wait check to run');
+    await sessions.checkWait(req.params.id, true);
+    return sessions.require(req.params.id);
+  });
   router.add(ROUTES.sessionPause, (req) => {
     requireUser(req.caller);
     return sessions.pause(req.params.id, req.caller.id);
