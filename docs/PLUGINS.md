@@ -106,7 +106,7 @@ Errors are `{ "error": "..." }` with 400/403/404; a session start that needs you
 ```
 
 Only declared section ids of your own plugin; needs `ui.contribute`. At most 50 entries (more are cut),
-strings at most 200 chars (cut), `url` only `http`/`https`, tones `needs-you | working | done | neutral`
+strings at most 200 chars (cut), `url` only `http`/`https`, `embed: true` with a `localhost`/`127.0.0.1` `url` opens the page as a full tab inside shub (through the preview proxy; any other url makes the entry a dead button), tones `needs-you | working | done | neutral`
 (badge: `needs-you | working | neutral`). Content is kept in memory and cleared when the plugin is stopped,
 so push it again after start.
 

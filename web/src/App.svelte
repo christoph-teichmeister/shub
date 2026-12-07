@@ -131,6 +131,15 @@
   {/if}
 {/snippet}
 
+{#snippet pluginPage()}
+  {#if route.name === 'plugin'}
+    {#key route.plugin + route.entryId}{@render lazy(import('./lib/views/PluginPage.svelte'), {
+        plugin: route.plugin,
+        entryId: route.entryId,
+      })}{/key}
+  {/if}
+{/snippet}
+
 {#if route.name === 'styleguide'}
   {@render lazy(import('./lib/views/Styleguide.svelte'))}
 {:else if route.name === 'browser' && !signIn}
@@ -154,7 +163,7 @@
   <Phone />
 {:else}
   <!-- One Main for both, so switching between settings and a project keeps the sidebar mounted. -->
-  <Main children={route.name === 'settings' ? settings : undefined} />
+  <Main children={route.name === 'settings' ? settings : route.name === 'plugin' ? pluginPage : undefined} />
 {/if}
 {#if gameOpened}{#await import('./lib/views/Game.svelte') then { default: Game }}<Game active={showGame} />{/await}{/if}
 {#if !signIn && route.name !== 'styleguide' && route.name !== 'browser'}<Overlays /><BreakLock />{/if}

@@ -68,3 +68,10 @@ test('sanitizeSection allows only http(s) urls and known tones', () => {
   assert.throws(() => sanitizeSection({}), /entries/);
   assert.throws(() => sanitizeSection({ entries: [], badge: { text: 'x', tone: 'loud' } }), /badge.tone/);
 });
+
+test('sanitizeSection keeps embed only as a true boolean', () => {
+  const e = (embed: unknown) => ({ entries: [{ id: 'a', title: 'A', url: 'http://127.0.0.1:8765', embed }] });
+  assert.equal(sanitizeSection(e(true)).entries[0].embed, true);
+  assert.equal('embed' in sanitizeSection(e(false)).entries[0], false);
+  assert.throws(() => sanitizeSection(e('yes')), /embed must be a boolean/);
+});

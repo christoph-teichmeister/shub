@@ -1,4 +1,4 @@
-// Hash router: #/, #/g, #/p/<projectId>[/<sessionId>], #/game, #/browser/<sessionId> (pop-out window), #/overview, #/stats, #/styleguide, #/login, #/settings/...
+// Hash router: #/, #/g, #/p/<projectId>[/<sessionId>], #/game, #/browser/<sessionId> (pop-out window), #/overview, #/stats, #/plugin/<name>/<entryId> (a plugin's embedded page), #/styleguide, #/login, #/settings/...
 // Plus one path route: /pair/<code> (the phone opens the QR link; the server serves index.html for it).
 // Settings: #/settings[/<area>], #/settings/project/<id|new>, #/settings/theme/<id|new>, #/settings/import.
 import { tick } from 'svelte';
@@ -12,6 +12,7 @@ export type Route =
   | { name: 'browser'; sessionId: string }
   | { name: 'overview' }
   | { name: 'stats' }
+  | { name: 'plugin'; plugin: string; entryId: string }
   | { name: 'styleguide' }
   | { name: 'settings'; rest: string[] };
 
@@ -30,6 +31,8 @@ export function parseHash(hash: string): Route {
       return { name: 'overview' };
     case 'stats':
       return { name: 'stats' };
+    case 'plugin':
+      return parts[2] ? { name: 'plugin', plugin: parts[1], entryId: parts[2] } : { name: 'home' };
     case 'styleguide':
       return { name: 'styleguide' };
     case 'login':

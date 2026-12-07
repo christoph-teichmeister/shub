@@ -418,7 +418,10 @@
       defaultCollapsed
       badge={section.content.badge}
       entries={section.content.entries}
-      onentry={(entry) => pluginEntry(section.plugin, entry.action, entry.id)}
+      onentry={(entry) =>
+        entry.embed && entry.url
+          ? go('plugin', section.plugin, entry.id)
+          : pluginEntry(section.plugin, entry.action, entry.id)}
     />
   {/each}
 

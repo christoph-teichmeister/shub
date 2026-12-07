@@ -56,7 +56,7 @@
     <ul class="entries">
       {#each entries as entry (entry.id)}
         <li>
-          {#if entry.url}
+          {#if entry.url && !entry.embed}
             <a class="entry {entry.tone ?? 'neutral'}" href={entry.url} target="_blank" rel="noreferrer">
               <span class="entry-title">{entry.title}</span>
               {#if entry.subtitle}<span class="entry-sub">{entry.subtitle}</span>{/if}
@@ -65,7 +65,7 @@
             <button
               type="button"
               class="entry {entry.tone ?? 'neutral'}"
-              disabled={!entry.action}
+              disabled={!entry.action && !entry.embed}
               onclick={() => onentry?.(entry)}
             >
               <span class="entry-title">{entry.title}</span>
