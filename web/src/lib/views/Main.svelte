@@ -108,9 +108,11 @@
     const next = ids.includes(s.id) ? ids.filter((i) => i !== s.id) : [...ids, s.id];
     setViews(next.length > 1 ? { split: true, splitIds: next } : { split: false, splitIds: [] });
   }
-  const panelOpen = $derived(views(root?.id).panel);
-  const notesOpen = $derived(views(root?.id).notes);
-  const chromeOpen = $derived(views(root?.id).chrome);
+  // A paused session has no Claude to show next to: its panes (Chrome, Notes, Services) stay hidden, their toggles are kept for Resume.
+  const paused = $derived(root?.status === 'paused');
+  const panelOpen = $derived(views(root?.id).panel && !paused);
+  const notesOpen = $derived(views(root?.id).notes && !paused);
+  const chromeOpen = $derived(views(root?.id).chrome && !paused);
   // A page the server (or a link click) wants shown opens that session's pane: for the open tab group it is `root`.
   $effect(() => {
     const { sessionId, n } = chromeRequest;
@@ -377,13 +379,13 @@
           if (panes.length > 1) setViews({ split: !split, splitIds: [] });
           break;
         case 'KeyD':
-          setViews({ panel: !panelOpen });
+          if (!paused) setViews({ panel: !panelOpen });
           break;
         case 'KeyM':
-          setViews({ notes: !notesOpen });
+          if (!paused) setViews({ notes: !notesOpen });
           break;
         case 'KeyE':
-          if (chromeHere) setViews({ chrome: !chromeOpen });
+          if (chromeHere && !paused) setViews({ chrome: !chromeOpen });
           break;
         case 'KeyT':
           void (e.shiftKey || !root ? newTerminal() : newShell());
@@ -498,6 +500,7 @@
             variant="ghost"
             icon="book"
             pressed={notesOpen}
+            disabled={paused}
             title="Notes: a Markdown draft you and Claude write together (Alt M)"
             onclick={() => setViews({ notes: !notesOpen })}><span class="label">Notes</span></Button
           >
@@ -506,6 +509,7 @@
               variant="ghost"
               icon="open"
               pressed={chromeOpen}
+              disabled={paused}
               title="Chrome next to this session, with your logins (Alt E)"
               onclick={() => setViews({ chrome: !chromeOpen })}><span class="label">Chrome</span></Button
             >{/if}
@@ -514,6 +518,7 @@
             variant="ghost"
             icon="services"
             pressed={panelOpen}
+            disabled={paused}
             title="Services (Alt D)"
             onclick={() => setViews({ panel: !panelOpen })}
             ><span class="label">Services</span>{#if services.length}<span class="count">{services.length}</span
