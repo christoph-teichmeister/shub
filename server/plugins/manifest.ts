@@ -135,6 +135,10 @@ export function sanitizeSection(value: unknown): SidebarSectionContent {
     if (t !== undefined) entry.tone = t;
     if (url !== undefined) entry.url = url;
     if (action !== undefined) entry.action = action;
+    if (e.embed !== undefined) {
+      if (typeof e.embed !== 'boolean') throw new SectionError(`${at}.embed must be a boolean`);
+      if (e.embed) entry.embed = true;
+    }
     return entry;
   });
   return { badge, entries };

@@ -706,6 +706,8 @@ export interface SidebarSectionContent {
     tone?: 'needs-you' | 'working' | 'done' | 'neutral';
     url?: string;
     action?: string;
+    /** With a loopback `url`: clicking opens the page as a full tab inside shub (via the preview proxy) instead of a new browser tab. */
+    embed?: boolean;
   }[];
 }
 
