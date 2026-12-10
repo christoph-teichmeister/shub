@@ -901,7 +901,7 @@ export const ROUTES = {
   guard: 'POST /api/guard', // PreToolUse hook: deny changes to a protected main checkout, per-session token
 
   plugins: 'GET /api/plugins',
-  pluginUpdate: 'PATCH /api/plugins/:name', // enable/disable, grant rights (user only)
+  pluginUpdate: 'PATCH /api/plugins/:name', // enable/disable, grant rights (user or their Claude sessions)
   pluginSection: 'PUT /api/plugins/:name/sections/:sectionId', // SidebarSectionContent
   pluginAction: 'POST /api/plugins/:name/actions/:actionId', // user clicked an action -> forwarded as event
   pluginLogs: 'GET /api/plugins/:name/logs', // -> { lines: string[] } user only

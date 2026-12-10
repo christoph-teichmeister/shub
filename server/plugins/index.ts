@@ -14,6 +14,13 @@ import { isRight } from '../permissions/rules.ts';
 import { MANIFEST_FILE, MAX_STRING, NAME_RE, sanitizeSection, SectionError, validateManifest } from './manifest.ts';
 import { PluginProcess } from './supervisor.ts';
 
+/** Enable, grant, remove, upgrade: the user, or their own Claude sessions (also a `!` command in one). Plugins and spawned sessions may not. */
+function requireManager(caller: Caller): void {
+  if (!isUser(caller) && caller.kind !== 'session' && caller.kind !== 'global-claude') {
+    throw new HttpError(403, 'only the user or their Claude sessions may manage plugins');
+  }
+}
+
 interface Installed {
   manifest: PluginManifest;
   dir: string;
@@ -316,11 +323,11 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
     routes(router) {
       router.add(ROUTES.plugins, () => [...discover(pluginsDir)].map(([name, p]) => info(name, p)));
       router.add(ROUTES.pluginUpdate, async (req) => {
-        requireUser(req.caller);
+        requireManager(req.caller);
         return update(req.caller, pluginName(req.params.name), (await req.json()) ?? {});
       });
       router.add(ROUTES.pluginRemove, (req) => {
-        requireUser(req.caller);
+        requireManager(req.caller);
         return remove(req.caller, pluginName(req.params.name));
       });
       router.add(ROUTES.pluginSection, async (req) =>
@@ -331,10 +338,7 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
         return action(req.caller, pluginName(req.params.name), req.params.actionId, body);
       });
       router.add(ROUTES.pluginUpgrade, (req) => {
-        // The user's own Claude sessions (and a `!` command in one) may pull updates; plugins and spawned sessions may not.
-        if (!isUser(req.caller) && req.caller.kind !== 'session' && req.caller.kind !== 'global-claude') {
-          throw new HttpError(403, 'only the user or their Claude sessions may upgrade plugins');
-        }
+        requireManager(req.caller);
         return upgrade(req.caller, pluginName(req.params.name));
       });
       router.add(ROUTES.pluginLogs, (req) => {

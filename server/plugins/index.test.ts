@@ -79,7 +79,10 @@ test('plugin lifecycle: listed disabled, enabled with grants, sections, actions,
   assert.equal(list[0].enabled, false);
   assert.equal(list[0].running, false);
 
-  await assert.rejects(call('PATCH /api/plugins/demo', session, { enabled: true }), HttpError);
+  await assert.rejects(
+    call('PATCH /api/plugins/demo', { kind: 'plugin', id: 'plugin:x', rights: [] }, { enabled: true }),
+    HttpError,
+  );
   await assert.rejects(call('PATCH /api/plugins/demo', user, { grantedRights: ['projects.write'] }), /not requested/);
 
   const info = (await call('PATCH /api/plugins/demo', user, {
