@@ -226,9 +226,12 @@ test('upgrade pulls the newest commit and restarts the plugin; local changes blo
   writeFileSync(join(dir, 'p.mjs'), '// local edit');
   await assert.rejects(call('POST /api/plugins/demo/upgrade', user), /local changes/);
   git(dir, 'checkout', '-q', '--', 'p.mjs');
-  await assert.rejects(call('POST /api/plugins/demo/upgrade', session), HttpError);
+  await assert.rejects(
+    call('POST /api/plugins/demo/upgrade', { kind: 'plugin', id: 'plugin:x', rights: [] }),
+    HttpError,
+  );
 
-  const info = (await call('POST /api/plugins/demo/upgrade', user)) as PluginInfo;
+  const info = (await call('POST /api/plugins/demo/upgrade', session)) as PluginInfo;
   assert.equal(info.version, '2.0.0');
   assert.equal(info.running, true);
   assert.equal(info.updateAvailable, false);
