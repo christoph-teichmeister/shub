@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { PluginInfo, PluginManifest, Right, SidebarSectionContent } from '../../shared/api.ts';
 import { ROUTES } from '../../shared/api.ts';
-import { HttpError, requireUser, type Caller } from '../api/router.ts';
+import { HttpError, isUser, requireUser, type Caller } from '../api/router.ts';
 import type { Context } from '../context.ts';
 import type { ShubModule } from '../module.ts';
 import type { Plugins, Services } from '../services.ts';
@@ -331,7 +331,10 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
         return action(req.caller, pluginName(req.params.name), req.params.actionId, body);
       });
       router.add(ROUTES.pluginUpgrade, (req) => {
-        requireUser(req.caller);
+        // The user's own Claude sessions (and a `!` command in one) may pull updates; plugins and spawned sessions may not.
+        if (!isUser(req.caller) && req.caller.kind !== 'session' && req.caller.kind !== 'global-claude') {
+          throw new HttpError(403, 'only the user or their Claude sessions may upgrade plugins');
+        }
         return upgrade(req.caller, pluginName(req.params.name));
       });
       router.add(ROUTES.pluginLogs, (req) => {
