@@ -4,10 +4,11 @@ import type { ProjectIcon, ProjectView, Session } from '../../shared/api.ts';
 import { api, CliError, output, parse, table } from './lib/client.ts';
 import { findProject } from './lib/projects.ts';
 
-export const summary = 'List, show or add projects.';
+export const summary = 'List, show, add or remove projects.';
 export const usage = `shub project list
 shub project show <id|name>
 shub project add <path> [--name <name>] [--group <group>] [--dormant]
+shub project remove <id|name>   (removes the entry from shub only; the folder on disk stays)
 shub project icon [<id|name>] auto | <symbol> [--color <css colour>] | <https url | image file>
                                      (defaults to the project of $SHUB_SESSION_ID; a data: image is capped at 4096 characters)`;
 
@@ -74,6 +75,13 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
       'approval' in result
         ? `Waiting for approval in shub (${result.approval.id}).`
         : `Added ${result.name} (${result.id}).`,
+    );
+  }
+  if (sub === 'remove') {
+    const p = await findProject(positional[0]);
+    const result = await api<{ ok: true } | { approval: { id: string } }>('DELETE', `/api/projects/${p.id}`);
+    return output(result, opts.json, () =>
+      'approval' in result ? `Waiting for approval in shub (${result.approval.id}).` : `Removed ${p.name}.`,
     );
   }
   if (sub === 'icon') {
