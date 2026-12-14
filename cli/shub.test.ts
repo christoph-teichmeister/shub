@@ -73,3 +73,22 @@ test('project icon patches the session project with a symbol icon', async () => 
   assert.ok(seen.includes('PATCH /api/projects/ariane {"icon":{"kind":"symbol","symbol":"A","color":"#0af"}}'));
   server.close();
 });
+
+test('project remove deletes the project entry', async () => {
+  const seen: string[] = [];
+  const server = createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(req.method === 'GET' ? [{ id: 'bb', name: 'Bloombase' }] : { ok: true }));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const env = {
+    ...process.env,
+    SHUB_URL: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+    SHUB_TOKEN: 'tok',
+  };
+  const { stdout } = await run('node', [cli, 'project', 'remove', 'Bloombase'], { env });
+  assert.match(stdout, /Removed Bloombase/);
+  assert.ok(seen.includes('DELETE /api/projects/bb'));
+  server.close();
+});
