@@ -26,7 +26,7 @@
     columns?: number;
     selectedId?: string | null;
     onselect?: (id: string) => void;
-    /** Adds a park button to each header: the pane closes, the session keeps running. */
+    /** Adds a minimize button to each header: the pane closes, the session keeps running. */
     onminimize?: (id: string) => void;
     /** Project name and accent colour of a session: shown as a chip and a colour strip in its header. */
     projectOf?: (s: Session) => { name: string; accent?: string } | undefined;
@@ -47,7 +47,7 @@
     onlayout?: (layout: Layout) => void;
     /** Empty panes for sessions that are about to start: their ids are leaves of `layout`, so the grid already makes room. */
     ghosts?: { id: string; label: string; accent?: string }[];
-    /** A `⋯` menu per header with these items; it replaces the Open, Maximize and Park icons (put them in the items). */
+    /** A `⋯` menu per header with these items; it replaces the Open and Maximize icons (put them in the items); the Minimize `−` stays next to it. */
     menuItems?: (s: Session) => MenuItem[];
     onmenu?: (s: Session, id: string) => void;
     /** Pane body, usually a compact TerminalView. */
@@ -211,6 +211,9 @@
         <span class="status">{STATUS_LABEL[session.status]}</span>
       </button>
       {@render actions?.(session)}
+      {#if onminimize && !maximizedId}
+        <IconButton label="Minimize (keeps running)" icon="minus" size="xs" onclick={() => onminimize(session.id)} />
+      {/if}
       {#if menuItems}
         <IconButton
           label="More"
@@ -232,9 +235,6 @@
           size="xs"
           onclick={() => toggleMax(session.id)}
         />
-      {/if}
-      {#if onminimize && !maximizedId && !menuItems}
-        <IconButton label="Park (keeps running)" icon="minus" size="xs" onclick={() => onminimize(session.id)} />
       {/if}
     </div>
     <div class="body">{@render pane(session)}</div>
