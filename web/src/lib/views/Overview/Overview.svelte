@@ -268,7 +268,6 @@
     const fill = contextFill(s);
     return [
       { id: 'open', label: 'Open full size' },
-      { id: 'park', label: 'Park', description: 'Closes the pane, the session keeps running' },
       ...(fill?.compact
         ? [
             {
@@ -286,7 +285,6 @@
   }
   function onPaneMenu(s: Session, id: string) {
     if (id === 'open') location.hash = sessionHref(s);
-    else if (id === 'park') closeIt(s.id);
     else if (id === 'compact') compact(s);
     else if (id === 'end') closePane(s);
     else if (id.startsWith('link:')) window.open(id.slice(5), '_blank', 'noreferrer');
@@ -417,6 +415,7 @@
         onselect={(id) => (focusId = id)}
         maximizable
         onmaximize={(id) => (location.hash = sessionHref(live.find((s) => s.id === id)!))}
+        onminimize={closeIt}
         menuItems={paneMenu}
         onmenu={onPaneMenu}
       >
