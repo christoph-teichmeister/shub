@@ -132,7 +132,7 @@
   const layout = $derived(
     custom[projectId] ? reconcile(custom[projectId], slots) : gridLayout(slots, gridColumns(slots.length, w, h)),
   );
-  // The strip, grouped by what it needs from you. Over-limit ones are their own group: they are not "parked" by choice.
+  // The strip, grouped by what it needs from you. Over-limit ones are their own group: they are not minimized by choice.
   const needsYou = (s: Session) => s.status === 'needs-you' || s.status === 'your-turn';
   const groups = $derived(
     [
@@ -490,11 +490,11 @@
       class="strip-toggle"
       class:hot={stripHidden && quiet.some(needsYou)}
       aria-expanded={!stripHidden}
-      title="Parked sessions keep running; Show or a drag onto the grid brings one back. Normally up to {MAX_LIVE} live terminals so cells stay readable; sessions that need you always get one."
+      title="Minimized sessions keep running; Show or a drag onto the grid brings one back. Normally up to {MAX_LIVE} live terminals so cells stay readable; sessions that need you always get one."
       onclick={toggleStrip}
     >
       <Icon name={stripHidden ? 'chevron-right' : 'chevron-down'} size="xs" />
-      {parkedCount} parked{#if capped.over.length}
+      {parkedCount} minimized{#if capped.over.length}
         · {capped.over.length} over limit{/if}{#if stripHidden && quiet.some(needsYou)}
         · needs you{/if}
     </button>
