@@ -45,6 +45,33 @@ export interface FolderStatus {
 
 const fileOf = (dir: string, key: string): string => join(dir, `${encodeURIComponent(key)}.json`);
 
+/** A plugin source git may clone: https, ssh or scp-style; never `ext::` helpers, `file:` or an option. */
+export const GIT_SOURCE_RE = /^(https:\/\/|ssh:\/\/|git@)[\w.@:/~+-]+$/;
+
+/**
+ * A plugin item from the folder is untrusted (anyone who can write the folder can add one, and every host would clone
+ * and run it). Its `source` must be a plain git URL, and it can only narrow what this host already allows: `enabled` and
+ * `grantedRights` are kept only as far as our own item (same source) has them, else off and none. The user enables and
+ * grants locally. Undefined: not a valid plugin item.
+ */
+export function pluginFromFolder(item: GroupItem, ours: GroupItem | undefined): GroupItem | undefined {
+  const b = item.body as Record<string, unknown> | null;
+  if (!b || typeof b !== 'object' || b.name !== item.key.slice('plugin:'.length)) return;
+  if (b.source !== undefined && (typeof b.source !== 'string' || !GIT_SOURCE_RE.test(b.source))) return;
+  const mine = ours && !ours.deleted ? (ours.body as Record<string, unknown> | null) : null;
+  const known = !!mine && mine.source === b.source;
+  const rights = known && Array.isArray(mine.grantedRights) ? (mine.grantedRights as unknown[]) : [];
+  const theirs = Array.isArray(b.grantedRights) ? b.grantedRights : [];
+  return {
+    ...item,
+    body: {
+      ...b,
+      enabled: known && mine.enabled === true && b.enabled === true,
+      grantedRights: theirs.filter((r) => rights.includes(r)),
+    },
+  };
+}
+
 export class FolderSync {
   #group: GroupStore;
   #deps: FolderDeps;
@@ -175,6 +202,11 @@ export class FolderSync {
     if (!item) return;
     // The writer's plugin has no env (switched off here): the env we have stays.
     const ours = this.#group.get(item.key)?.body as { env?: unknown } | null | undefined;
+    if (categoryOf(item.key) === 'plugins' && !item.deleted) {
+      const safe = pluginFromFolder(item, this.#group.get(item.key));
+      if (!safe) return;
+      item = safe;
+    }
     if (categoryOf(item.key) === 'plugins' && !syncOn(sync, 'pluginEnv') && ours?.env && item.body)
       item = { ...item, body: { ...(item.body as object), env: ours.env } };
     return this.#group.merge(item);

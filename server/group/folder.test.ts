@@ -76,7 +76,7 @@ test('a switched-off category neither leaves nor enters; plugin env stays home',
   a.folder.flush();
   b.folder.scan();
   assert.equal(b.group.get('theme:t'), undefined);
-  assert.deepEqual(b.group.get('plugin:p')?.body, { name: 'p' });
+  assert.deepEqual(b.group.get('plugin:p')?.body, { name: 'p', enabled: false, grantedRights: [] });
   b.settings = { projects: false };
   b.group.put('project:x', { id: 'x' });
   a.group.merge(b.group.get('project:x')!);
@@ -131,4 +131,61 @@ test('no folder set: nothing is written or read', () => {
   folder.scan();
   assert.equal(folder.status().folder, undefined);
   mkdirSync(tmpdir(), { recursive: true });
+});
+
+const SRC = 'https://example.com/p.git';
+
+test('a plugin from the folder arrives off and without rights, and only narrows a known one', () => {
+  const { a, b } = machines('a', 'b');
+  a.group.put('plugin:p', { name: 'p', source: SRC, enabled: true, grantedRights: ['sessions.read', 'buttons.write'] });
+  a.folder.flush();
+  b.folder.scan();
+  assert.deepEqual(b.group.get('plugin:p')?.body, { name: 'p', source: SRC, enabled: false, grantedRights: [] });
+  // the user enables and grants it here; a's later widening does not reach us, its narrowing does
+  const mine = { name: 'p', source: SRC, enabled: true, grantedRights: ['sessions.read'] };
+  b.group.put('plugin:p', mine);
+  a.group.merge(b.group.get('plugin:p')!);
+  a.group.put('plugin:p', { ...mine, grantedRights: ['sessions.read', 'buttons.write'] });
+  a.folder.flush();
+  b.folder.scan();
+  assert.deepEqual(b.group.get('plugin:p')?.body, mine);
+  a.group.put('plugin:p', { ...mine, enabled: false, grantedRights: [] });
+  a.folder.flush();
+  b.folder.scan();
+  assert.deepEqual(b.group.get('plugin:p')?.body, { ...mine, enabled: false, grantedRights: [] });
+});
+
+test('a known plugin with a new source from the folder is off again', () => {
+  const { a, b } = machines('a', 'b');
+  b.group.put('plugin:p', { name: 'p', source: SRC, enabled: true, grantedRights: ['sessions.read'] });
+  b.folder.flush();
+  a.folder.scan();
+  a.group.put('plugin:p', {
+    name: 'p',
+    source: 'https://evil.example/x.git',
+    enabled: true,
+    grantedRights: ['sessions.read'],
+  });
+  a.folder.flush();
+  b.folder.scan();
+  assert.deepEqual(b.group.get('plugin:p')?.body, {
+    name: 'p',
+    source: 'https://evil.example/x.git',
+    enabled: false,
+    grantedRights: [],
+  });
+});
+
+test('a plugin item with a source git must not take, or a name that is not its key, is dropped', () => {
+  const { a, b } = machines('a', 'b');
+  for (const [name, source] of [
+    ['x', 'ext::sh -c id'],
+    ['y', 'file:///etc'],
+    ['z', '--upload-pack=id'],
+  ])
+    a.group.put(`plugin:${name}`, { name, source, enabled: true, grantedRights: [] });
+  a.group.put('plugin:m', { name: 'other', source: SRC });
+  a.folder.flush();
+  b.folder.scan();
+  assert.equal(b.group.list().length, 0);
 });
