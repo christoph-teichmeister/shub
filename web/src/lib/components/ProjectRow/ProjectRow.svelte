@@ -22,6 +22,8 @@
     dimmed?: boolean;
     /** Flashes the row once, right after it landed in the minimized zone. */
     pulse?: boolean;
+    /** The project is gliding up out of the minimized zone: the session rows open only after it landed. */
+    hold?: boolean;
     /** Right-click (or the context-menu key) on the row: the view opens the project menu. */
     onmenu?: (e: MouseEvent) => void;
     /** Time left in the Active group after the last session closed, e.g. "9:41"; shown instead of the badge. */
@@ -42,6 +44,7 @@
     countdown,
     dimmed = false,
     pulse = false,
+    hold = false,
     children,
   }: Props = $props();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -62,7 +65,7 @@
   });
   const foldable = $derived(!!children && sessions.length > 0);
   // Folded rows hide the sessions, so a count pill tells how many there are; unlike the badge it stays on hover.
-  const folded = $derived(foldable && collapsed);
+  const folded = $derived(foldable && (collapsed || hold));
   // Folded rows must not hide live work: sessions that are neither paused, waiting nor exited tint the pill.
   const active = $derived(sessions.filter((s) => !['paused', 'waiting', 'exited'].includes(s.status)).length);
   function toggle() {
@@ -119,7 +122,7 @@
       {:else if badge}<span class="badge"><StatusBadge text={badge.text} tone={badge.tone} /></span>{/if}
     </span>
   </div>
-  {#if children && !(foldable && collapsed)}<div
+  {#if children && !(foldable && (collapsed || hold))}<div
       class="sessions"
       class:dimmed
       transition:slide={{ duration: reduced ? 0 : 260 }}

@@ -121,7 +121,10 @@
   let landed = $state<Record<string, boolean>>({});
   const sinkTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let sunkSeeded = false;
-  $effect(() => {
+  // Rows of a project that is gliding up stay closed until it landed (the mirror of a fold).
+  let rising = $state<Record<string, boolean>>({});
+  // Runs before the DOM update, so the rows never open for a frame before `rising` holds them.
+  $effect.pre(() => {
     const want = new Set(app.projects.filter((p) => sessionsOf(p.id).length && sinks(p)).map((p) => p.id));
     if (!app.projects.length) return;
     // The first pass only adopts what was folded before the reload, without gliding anyone.
@@ -145,8 +148,32 @@
       } else if (!want.has(id)) {
         clearTimeout(sinkTimers.get(id));
         sinkTimers.delete(id);
-        if (sunkIds[id]) delete sunkIds[id];
+        if (sunkIds[id]) {
+          delete sunkIds[id];
+          if (glide) {
+            rising[id] = true;
+            setTimeout(() => delete rising[id], glide + 120);
+          }
+        }
       }
+    }
+  });
+  // A session that shows up after the first load slides in and flashes once; the first load stays still.
+  const FRESH_MS = glide + 120 + LAND_MS + 200;
+  let fresh = $state<Record<string, boolean>>({});
+  let knownSessions: Set<string> | null = null;
+  $effect.pre(() => {
+    if (!app.ready) return;
+    const ids = app.sessions.map((x) => x.id);
+    if (!knownSessions) {
+      knownSessions = new Set(ids);
+      return;
+    }
+    for (const id of ids) {
+      if (knownSessions.has(id)) continue;
+      knownSessions.add(id);
+      fresh[id] = true;
+      setTimeout(() => delete fresh[id], FRESH_MS);
     }
   });
   const sunk = (p: ProjectView) => (!sessionsOf(p.id).length ? 2 : sunkIds[p.id] ? 1 : 0);
@@ -297,7 +324,7 @@
     {@const agents = s.agents ?? []}
     {@const open = childrenOpen(s.id, kids)}
     <!-- The fold chevron sits in the gutter left of the row, so a folded session takes one line. -->
-    <div class="folder">
+    <div class="folder" class:fresh={fresh[s.id]} in:slide={{ duration: fresh[s.id] && !reduced ? 260 : 0 }}>
       <SessionRow
         session={rolledUp(s)}
         href={sessionHref(s)}
@@ -486,6 +513,7 @@
             <ProjectRow
               dimmed={!!sunkIds[p.id]}
               pulse={!!landed[p.id]}
+              hold={!!rising[p.id]}
               project={p}
               sessions={list}
               href={href('p', p.id)}
@@ -880,6 +908,22 @@
 
   .folder {
     position: relative;
+  }
+
+  .folder.fresh {
+    animation: fresh-row 0.7s ease-out;
+  }
+
+  @keyframes fresh-row {
+    from {
+      background: var(--raised);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .folder.fresh {
+      animation: none;
+    }
   }
 
   .fold {
