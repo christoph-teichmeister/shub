@@ -487,10 +487,15 @@ test('a Control phone makes codes and approves, no device raises itself, any tru
   assert.equal((await asB('PATCH', `/api/devices/${b.device.id}`, { level: 'control' })).status, 403);
   assert.equal((await asA('PATCH', `/api/devices/${b.device.id}`, { level: 'control' })).status, 200);
 
-  // Any trusted device revokes, even one at Prompts: A is gone at once.
+  // B is at Control now and removes A; a Prompts phone may only remove itself.
   assert.equal((await asB('DELETE', `/api/devices/${a.device.id}`)).status, 200);
   assert.equal((await asA('GET', '/api/devices')).status, 401);
+  assert.equal((await asUser('PATCH', `/api/devices/${b.device.id}`, { level: 'prompts' })).status, 200);
+  const c = await pairPhone('phone C', (await (await asUser('POST', '/api/auth/pairing')).json()).code);
+  assert.equal((await asUser('POST', `/api/devices/${c.device.id}/approve`)).status, 200);
+  assert.equal((await asB('DELETE', `/api/devices/${c.device.id}`)).status, 403, 'Prompts phone removes nobody else');
   assert.equal((await asUser('DELETE', `/api/devices/${b.device.id}`)).status, 200);
+  assert.equal((await asUser('DELETE', `/api/devices/${c.device.id}`)).status, 200);
 });
 
 test("another machine's app pairs cross-origin with a short code and may call this machine afterwards", async () => {

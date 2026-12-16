@@ -670,7 +670,7 @@ export interface Device {
  */
 export const ROUTE_LEVELS: Partial<Record<keyof typeof ROUTES, DeviceLevel>> = {
   logout: 'view',
-  deviceDelete: 'view', // revoke works from any trusted device
+  deviceDelete: 'view', // any device removes itself; removing another needs a trusted host or a Control phone
   pushSubscribe: 'view',
   pushTest: 'view',
   presence: 'view',

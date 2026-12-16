@@ -119,6 +119,8 @@ export function routes(auth: AuthService, router: Router): void {
   });
   router.add(ROUTES.deviceDelete, (req) => {
     requireUser(req.caller);
+    // A device may always sign itself out; removing another one is device management (a view phone must not wipe the group).
+    if (req.params.id !== req.caller.deviceId) requireManager(auth, req.raw, req.caller);
     if (!auth.deleteDevice(req.params.id)) throw new HttpError(404, 'no such device');
     return { ok: true };
   });
