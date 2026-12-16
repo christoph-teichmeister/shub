@@ -706,11 +706,37 @@ test('a missing claude: start is a 503 without leaving a row or launch; a resume
   claudeMissing = 1; // the first resume fails, the second must still run
   svc.restore([a.id, b.id], 'chris');
   await waitFor(() => svc.tmux.has(tmuxName(b.id)), 'second resumes although the first failed');
-  assert.equal(svc.get(a.id)?.status, 'exited');
+  assert.equal(svc.get(a.id)?.status, 'paused');
   await svc.start({ kind: 'global', projectId: null }, 'chris');
   svc.tmux.killServer();
   claudeMissing = 1;
   svc.startup(); // restorable global with a missing claude: logged, never thrown
   await new Promise((r) => setTimeout(r, 100));
   assert.notEqual(svc.get('global')?.status, 'your-turn');
+});
+
+test('a failing list-sessions neither ends sessions on reconcile nor on a 409 resume', async (t) => {
+  const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  t.mock.method(console, 'error', () => {});
+  const sessions = t.mock.method(svc.tmux, 'sessions', () => {
+    throw new Error('list-sessions timed out');
+  });
+  svc.reconcile();
+  assert.equal(svc.get(s.id)?.status, 'new', 'reconcile skipped the tick');
+  svc.startup(); // unknown liveness: restorable although tmux still runs it
+  sessions.mock.restore();
+  assert.ok(svc.restorable().some((r) => r.id === s.id));
+  svc.restore([s.id], 'chris');
+  await waitFor(() => svc.get(s.id)?.status === 'your-turn', 'the 409 keeps the session');
+  assert.ok(svc.tmux.has(tmuxName(s.id)), 'tmux still running');
+});
+
+test('a missing claude right after boot leaves the restored session paused, not exited', async (t) => {
+  const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  t.mock.method(console, 'error', () => {});
+  svc.tmux.kill(tmuxName(s.id));
+  svc.startup();
+  claudeMissing = 1;
+  svc.restore([s.id], 'chris');
+  await waitFor(() => svc.get(s.id)?.status === 'paused', 'paused');
 });

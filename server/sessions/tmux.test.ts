@@ -17,7 +17,21 @@ test('a missing tmux is a clear 503, not an internal error', (t) => {
     () => tmux.newSession('x', '/', {}, ['true']),
     (err) => err instanceof HttpError && err.status === 503 && err.message === TMUX_MISSING,
   );
+  assert.throws(
+    () => tmux.sessions(),
+    (err) => err instanceof HttpError && err.status === 503,
+  );
+});
+
+test('sessions(): no server is an empty set, any other failure throws', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'shub-list-'));
+  const tmux = new Tmux(`shub-test-list-${process.pid}`, join(dir, 'tmux.conf'));
   assert.deepEqual(tmux.sessions(), new Set());
+  const boom = Object.assign(new Error('timed out'), { stderr: '' });
+  t.mock.method(tmux, 'run', () => {
+    throw boom;
+  });
+  assert.throws(() => tmux.sessions(), boom);
 });
 
 test('OSC 8 links reach an attached xterm client', async (t) => {

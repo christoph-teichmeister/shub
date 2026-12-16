@@ -717,7 +717,11 @@ export class SessionsService implements Sessions {
         this.resume(id, actor);
       } catch (err) {
         console.error(`shub: resume ${id}`, err);
-        this.#end(this.#row(id)!);
+        const status = err instanceof HttpError ? err.status : 0;
+        // 409: its tmux is still running; 503: claude is missing right after boot. Neither may end the session.
+        if (status === 409) this.setStatus(id, 'your-turn', null);
+        else if (status === 503) this.setStatus(id, 'paused', null);
+        else this.#end(this.#row(id)!);
       }
     }
   }
@@ -885,7 +889,13 @@ export class SessionsService implements Sessions {
   /** At startup: sessions whose tmux died with the machine become restorable; the global Claude comes back on its own. */
   startup(): void {
     prunePastes(this.#ctx.paths.stateDir);
-    const running = this.#tmux.sessions();
+    let running: Set<string>;
+    try {
+      running = this.#tmux.sessions();
+    } catch (err) {
+      console.error('shub: tmux list-sessions', err);
+      running = new Set(); // unknown: all become restorable, a still-running one answers 409 on resume and is kept
+    }
     for (const row of this.#rows()) {
       // `starting`: shub stopped before its restore queue reached it.
       const live = LIVE.includes(row.status) || row.status === 'starting';
@@ -921,7 +931,13 @@ export class SessionsService implements Sessions {
       this.#dead.set(id, since);
       if (at - since >= DEAD_GRACE_MS) this.#handBack(id);
     }
-    const running = this.#tmux.sessions();
+    let running: Set<string>;
+    try {
+      running = this.#tmux.sessions();
+    } catch (err) {
+      console.error('shub: tmux list-sessions, skipping reconcile', err);
+      return;
+    }
     for (const row of this.#rows()) {
       if (LIVE.includes(row.status) && !this.#restorable.has(row.id) && !running.has(tmuxName(row.id))) {
         this.#end(row);
