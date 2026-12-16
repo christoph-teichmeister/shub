@@ -116,6 +116,7 @@ test('401, 403, 404 and 410 push responses delete the subscription, other errors
     (r) => r.endpoint,
   );
   assert.deepEqual(left, ['https://push.example/500']);
+});
 
 test('notify-send gets title and body after `--`, so they cannot act as options', () => {
   assert.deepEqual(notifySendArgs('--help', '-u critical'), ['-a', 'shub', '--', '--help', '-u critical']);
