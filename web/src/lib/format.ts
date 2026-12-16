@@ -10,6 +10,15 @@ const DAY = 86_400_000;
 export const mmss = (ms: number): string =>
   `${Math.floor(ms / MINUTE)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
+/** Time since `iso` as a compact span: "<1m", "4m", "1h 5m", "2h", "3d". */
+export const elapsed = (iso: string, now = Date.now()): string => {
+  const min = Math.max(0, Math.floor((now - Date.parse(iso)) / MINUTE));
+  if (min < 1) return '<1m';
+  if (min < 60) return `${min}m`;
+  if (min < 1440) return min % 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min / 60}h`;
+  return `${Math.floor(min / 1440)}d`;
+};
+
 /** How long ago, short: "5 min", "3 h", "2 d" (phone session lists). */
 export const shortAge = (iso: string): string => {
   const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / MINUTE));
