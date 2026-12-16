@@ -19,6 +19,7 @@ export const MIGRATIONS = [
   'ALTER TABLE sessions ADD COLUMN status_since TEXT',
   'UPDATE sessions SET status_since = last_activity_at',
   'ALTER TABLE sessions ADD COLUMN pending_choices TEXT',
+  'ALTER TABLE sessions ADD COLUMN automated INTEGER NOT NULL DEFAULT 0',
 ];
 
 export interface Row {
@@ -31,6 +32,7 @@ export interface Row {
   claude_session_id: string | null;
   permission_mode: Session['permissionMode'];
   started_by: string;
+  automated: number;
   parent_id: string | null;
   links: string;
   created_at: string;
@@ -61,6 +63,7 @@ export const toSession = (r: Row): Session => ({
   claudeSessionId: r.claude_session_id,
   permissionMode: r.permission_mode,
   startedBy: r.started_by,
+  automated: !!r.automated,
   parentId: r.parent_id,
   links: JSON.parse(r.links),
   createdAt: r.created_at,

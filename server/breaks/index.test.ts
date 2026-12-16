@@ -17,8 +17,9 @@ test('warning starts at 80 % of any limit', () => {
   assert.equal(isNear({ sessions: 0, decisions: 0, minutes: 36 }, s), true);
 });
 
-test('sessions shub started itself do not count as load', () => {
+test('sessions shub started itself and automated ones do not count as load', () => {
   assert.equal(carriesLoad({ kind: 'claude', status: 'working', startedBy: 'chris' }), true);
   assert.equal(carriesLoad({ kind: 'claude', status: 'working', startedBy: 'system' }), false);
   assert.equal(carriesLoad({ kind: 'shell', status: 'working', startedBy: 'chris' }), false);
+  assert.equal(carriesLoad({ kind: 'claude', status: 'working', startedBy: 'plugin:x', automated: true }), false);
 });

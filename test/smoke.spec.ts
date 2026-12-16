@@ -25,6 +25,7 @@ const session: Session = {
   claudeSessionId: null,
   permissionMode: 'default',
   startedBy: 'chris',
+  automated: false,
   parentId: null,
   links: [],
   createdAt: '2026-10-19T14:02:00Z',
