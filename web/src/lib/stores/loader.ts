@@ -1,7 +1,7 @@
 // The app loader in the service worker (web/public/sw.js): it serves the app from a cached bundle and swaps in a
 // newer genuine one from any machine this phone knows.
 
-export interface UpdateCheck {
+interface UpdateCheck {
   updated: boolean;
   version: string | null;
   from?: string;
@@ -32,7 +32,7 @@ export async function checkAppUpdate(origins: string[]): Promise<UpdateCheck> {
   });
 }
 
-export interface IdleState {
+interface IdleState {
   /** A focused field holds text the user has not sent or saved yet. */
   unsentText: boolean;
   hidden: boolean;

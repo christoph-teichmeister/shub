@@ -19,7 +19,7 @@ import {
 } from './device.ts';
 import { pushEnabled, sharePush } from './push.ts';
 
-export interface MachineStatus {
+interface MachineStatus {
   state: 'online' | 'offline' | 'pending';
   needsYou: number;
 }

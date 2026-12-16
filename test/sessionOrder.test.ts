@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session, SessionStatus } from '../shared/api.ts';
-import { dropPositions, placeSessions, placeTabs, statusLabel } from '../web/src/lib/status.ts';
+import { dropPositions, placeSessions, statusLabel } from '../web/src/lib/status.ts';
 
 const s = (id: string, status: SessionStatus, position: number | null = null) => ({ id, status, position });
 const ids = (list: { id: string }[]) => list.map((x) => x.id).join(' ');
@@ -16,15 +16,6 @@ test('pinned sessions stay on top in their pinned order, even above needs you', 
   assert.equal(ids(placeSessions(list)), 'd a c b');
 });
 
-test('tabs: dragged ones in their order, the rest after, oldest first; status and pins never matter', () => {
-  const t = (id: string, tabPosition: number | null = null, position: number | null = null) => ({
-    id,
-    tabPosition,
-    position,
-  });
-  assert.equal(ids(placeTabs([t('a'), t('b', null, 0), t('c', 1), t('d', 0)])), 'd c a b');
-});
-
 test('dropping pins the moved session and every already pinned one at their new index', () => {
   const list = [s('c', 'needs-you'), s('a', 'paused', 1), s('b', 'working')];
   assert.deepEqual(dropPositions(list, 'b', 'c'), { b: 0, a: 2 });
@@ -32,11 +23,6 @@ test('dropping pins the moved session and every already pinned one at their new 
   assert.deepEqual(dropPositions(list, 'c', 'c'), {});
   const after = list.map((x) => ({ ...x, position: dropPositions(list, 'b', 'c')[x.id] ?? x.position }));
   assert.equal(ids(placeSessions(after)), 'b a c');
-});
-
-test('dropping a tab saves the whole tab order', () => {
-  const list = [s('a', 'paused'), s('b', 'working'), s('c', 'new')];
-  assert.deepEqual(dropPositions(list, 'c', 'a', true), { c: 0, a: 1, b: 2 });
 });
 
 test('a finished turn names the background shells still running', () => {

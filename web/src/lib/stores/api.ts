@@ -3,7 +3,7 @@ import { ROUTES } from '../../../../shared/api.ts';
 import { deviceToken, here, selectedOrigin } from './device.ts';
 import { noteSaved } from './saved.svelte.ts';
 
-export type RouteName = keyof typeof ROUTES;
+type RouteName = keyof typeof ROUTES;
 
 export class ApiError extends Error {
   status: number;
@@ -13,7 +13,7 @@ export class ApiError extends Error {
   }
 }
 
-export interface CallOptions {
+interface CallOptions {
   params?: Record<string, string>;
   query?: Record<string, string>;
   /** Plain objects go as JSON; strings as text/plain; Blobs as-is with their own type. */

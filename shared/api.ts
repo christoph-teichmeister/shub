@@ -226,7 +226,7 @@ export interface TranscriptProgress {
   size: number;
 }
 
-export type TerminalCursorStyle = 'underline' | 'block' | 'bar';
+type TerminalCursorStyle = 'underline' | 'block' | 'bar';
 export interface TerminalSettings {
   /** CSS font-family list; fonts missing on a device fall back to the next one. */
   fontFamily: string;
@@ -339,8 +339,6 @@ export interface Session {
   waitCheck?: WaitCheck | null;
   /** Pinned: place among the pinned sessions on top of its project's sidebar list; null sorts by status. */
   position?: number | null;
-  /** Place in its project's tab bar the user dragged it to; null follows after, oldest first. */
-  tabPosition?: number | null;
   /** Shell commands Claude asked you to run at the end of its turn (status needs-you until run or dismissed). */
   pendingCommands?: HandedCommand[] | null;
   /** Either/or answers Claude's last message ended on (`question? (A / B)`): buttons that type the pick into its prompt. */
@@ -867,7 +865,7 @@ export const ROUTES = {
   sessions: 'GET /api/sessions',
   sessionStart: 'POST /api/sessions', // StartSessionRequest -> Session | { approval: Approval }
   sessionUpdate: 'PATCH /api/sessions/:id', // { name } rename, { automated: boolean } (user only), { waitingFor: string | null, waitCheck?, waitEveryMinutes?, waitOnDone? } wait / stop
-  sessionsReorder: 'POST /api/sessions/reorder', // { positions: { [id]: number | null }, tabs?: true } -> Session[], user only
+  sessionsReorder: 'POST /api/sessions/reorder', // { positions: { [id]: number | null } } -> Session[], user only
   sessionClose: 'DELETE /api/sessions/:id',
   sessionClaudeHere: 'POST /api/sessions/:id/claude-here', // shell id, { prompt? } -> Session | { approval }: Claude in the shell's current folder
   sessionWaitCheck: 'POST /api/sessions/:id/wait-check', // runs the waiting session's background check now (user only) -> Session
@@ -999,5 +997,3 @@ export type ChatDelta = { messages: ChatMessage[]; offset: number; reset: boolea
  * ping: server heartbeat every 20 s; the web app drops a socket that goes silent (browsers cannot see WebSocket pings).
  */
 export type TerminalControl = { type: 'resize' | 'size'; cols: number; rows: number } | { type: 'ping' };
-
-export const STATUS_ORANGE_TOKEN = 'status-needs-you';

@@ -49,7 +49,7 @@ export function toastError(err: unknown): undefined {
 }
 
 /** A sentence a person can act on instead of "HTTP 502" or "fetch failed". */
-export function plainError(err: unknown): string {
+function plainError(err: unknown): string {
   if (err instanceof ApiError) {
     // A message the server wrote on purpose stays; a bare status line gets a sentence.
     const bare =

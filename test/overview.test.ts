@@ -16,7 +16,6 @@ import {
   reconcile,
   rects,
   resize,
-  serializeLayout,
   setSizes,
   swap,
   MIN_SIZE,
@@ -277,10 +276,10 @@ test('moveToEdge: two leaves collapse and rewrap, bad moves change nothing', () 
   assert.equal(moveToEdge('a', 'a', 'b', 'left'), 'a');
 });
 
-test('serializeLayout and parseLayout round-trip', () => {
+test('parseLayout reads leaves and splits', () => {
   const t = row(['a', col(['b', 'c'], [0.25, 0.75])], [0.4, 0.6]);
-  assert.deepEqual(parseLayout(serializeLayout(t)), t);
-  assert.equal(parseLayout(serializeLayout('a')), 'a');
+  assert.deepEqual(parseLayout(JSON.stringify(t)), t);
+  assert.equal(parseLayout('"a"'), 'a');
   near((parseLayout('{"dir":"row","children":["a","b"],"sizes":[1,3]}') as Split).sizes[0], 0.25);
 });
 

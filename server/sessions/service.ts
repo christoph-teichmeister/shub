@@ -482,13 +482,11 @@ export class SessionsService implements Sessions {
     return this.#emitUpdated(id);
   }
 
-  /** Pins sessions to a place in their project's sidebar list, or with `tabs` sets their tab order (drag and drop);
-   *  null hands one back to the default order. */
-  reorder(positions: Record<string, number | null>, tabs = false): Session[] {
-    const column = tabs ? 'tab_position' : 'position';
+  /** Pins sessions to a place in their project's sidebar list (drag and drop); null hands one back to the default order. */
+  reorder(positions: Record<string, number | null>): Session[] {
     for (const [id, position] of Object.entries(positions)) {
       this.require(id);
-      this.#db.prepare(`UPDATE sessions SET ${column} = ? WHERE id = ?`).run(position, id);
+      this.#db.prepare(`UPDATE sessions SET position = ? WHERE id = ?`).run(position, id);
     }
     return Object.keys(positions).map((id) => this.#emitUpdated(id));
   }
