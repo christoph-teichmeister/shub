@@ -61,6 +61,7 @@ const STARTED_GAP_MS = 1500;
 
 export const tmuxName = (id: string): string => `shub-${id}`;
 const BOOT_CAP_MS = 8_000;
+const AFTER_START_TTL_MS = 120_000;
 const now = (): string => new Date().toISOString();
 
 export interface SessionsOptions {
@@ -103,7 +104,7 @@ export class SessionsService implements Sessions {
   #restoreGapMs: number;
   #startedGapMs: number;
   /** Commands to type once their resumed session's Claude is up (SessionStart). */
-  #afterStart = new Map<string, () => void>();
+  #afterStart = new Map<string, { type: () => void; at: number }>();
   /** Sessions being compacted before they park -> whether they pause once the fill drops. */
   #compacting = new Map<string, boolean>();
   #turnChecker: TurnChecker;
@@ -778,8 +779,21 @@ export class SessionsService implements Sessions {
     else if (this.get(id)?.status === 'starting') throw new HttpError(409, 'that session is still starting');
     else {
       this.resume(id, actor);
-      this.#afterStart.set(id, type);
+      // A shell has no SessionStart hook: type once its shell is up.
+      if (this.get(id)?.kind === 'shell') this.#typeLater(id, type);
+      else this.#afterStart.set(id, { type, at: Date.now() });
     }
+  }
+
+  // ponytail: fixed pause for the input box after SessionStart; wait for the prompt if keys get lost
+  #typeLater(id: string, type: () => void): void {
+    setTimeout(() => {
+      try {
+        type();
+      } catch (err) {
+        console.error(`shub: command for ${id}`, err);
+      }
+    }, this.#startedGapMs).unref();
   }
 
   /** Until Claude's SessionStart hook: the terminal and the sidebar row show a boot-up animation. */
@@ -800,17 +814,11 @@ export class SessionsService implements Sessions {
   /** Claude's SessionStart hook: it is up, so a command waiting for this session goes in now. */
   started(id: string): void {
     this.#unboot(id);
-    const type = this.#afterStart.get(id);
-    if (!type) return;
+    const entry = this.#afterStart.get(id);
+    if (!entry) return;
     this.#afterStart.delete(id);
-    // ponytail: fixed pause for the input box after SessionStart; wait for the prompt if keys get lost
-    setTimeout(() => {
-      try {
-        type();
-      } catch (err) {
-        console.error(`shub: command for ${id}`, err);
-      }
-    }, this.#startedGapMs).unref();
+    // A command for an earlier start that never came must not run into a much later one.
+    if (Date.now() - entry.at <= AFTER_START_TTL_MS) this.#typeLater(id, entry.type);
   }
 
   /** Where a running session's shell is now; for "Start Claude here" in a terminal. */

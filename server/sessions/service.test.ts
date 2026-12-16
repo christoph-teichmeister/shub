@@ -558,6 +558,15 @@ test('a handed-over command runs in the session it names, resuming it first', as
   await waitFor(() => pane(target.id).includes('echo routed-2'), 'command once the target is up');
 });
 
+test('a handed-over command for a down shell is typed once the shell is up, without a SessionStart', async () => {
+  const writer = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  const sh = await svc.start({ kind: 'shell', projectId: 'p1' }, 'chris');
+  svc.tmux.kill(tmuxName(sh.id));
+  svc.setStatus(writer.id, 'needs-you', null, [{ command: 'echo shell-routed', session: sh.id }]);
+  svc.answerCommand(writer.id, 0, 'run');
+  await waitFor(() => pane(sh.id).includes('echo shell-routed'), 'command in the resumed shell');
+});
+
 test('worktrees a session created stay linked to it after it closes, unlike its shells', async () => {
   const repo = join(root, 'repo');
   const git = (...args: string[]) =>
