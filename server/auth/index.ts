@@ -13,7 +13,14 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
-import { challengeMessage, type ClientKind, type Device, type DeviceLevel, type Right } from '../../shared/api.ts';
+import {
+  challengeMessage,
+  DEVICE_LEVELS,
+  type ClientKind,
+  type Device,
+  type DeviceLevel,
+  type Right,
+} from '../../shared/api.ts';
 import { publicUrl } from '../config/index.ts';
 import { kindOf } from '../group/index.ts';
 import { machineName } from '../notify/index.ts';
@@ -306,37 +313,55 @@ export class AuthService implements Auth {
   applyGroup(): void {
     for (const item of this.#services.group.list()) {
       if (kindOf(item.key) !== 'device') continue;
-      const id = item.key.slice('device:'.length);
-      const row = this.#row(id);
-      const b = item.body as Record<string, string | null> | null;
-      if (b?.kind === 'host') continue; // another shub host (server/group/sync.ts), not a browser or phone
-      if (item.deleted || !b) {
-        if (row) this.#drop(id);
-        continue;
+      // A synced item is untrusted input: one malformed item must never stop the host from starting.
+      try {
+        if (this.#applyItem(item)) this.#ctx.bus.emit({ type: 'devices.changed' });
+      } catch (e) {
+        console.warn(`shub: skipped bad group item ${item.key}: ${(e as Error).message}`);
       }
-      if (!row) {
-        this.#insert({
-          id,
-          name: b.name!,
-          kind: b.kind as Device['kind'],
-          session_hash: sha256(newSecret()),
-          paired_at: b.pairedAt!,
-          last_seen_at: new Date().toISOString(),
-          push: 0,
-          public_key: b.publicKey!,
-          app_origin: b.appOrigin ?? null,
-          via: b.via ?? null,
-          level: b.level as DeviceLevel,
-          state: b.state as Device['state'],
-        });
-      } else if (row.level !== b.level || row.state !== b.state || row.name !== b.name) {
-        this.#db
-          .prepare('UPDATE devices SET level = ?, state = ?, name = ? WHERE id = ?')
-          .run(b.level!, b.state!, b.name!, id);
-        if (row.level !== b.level) closeDeviceSockets(id);
-      } else continue;
-      this.#ctx.bus.emit({ type: 'devices.changed' });
     }
+  }
+
+  /** True when this host's devices changed. Throws on a malformed body before anything is written. */
+  #applyItem(item: { key: string; body: unknown; deleted?: boolean }): boolean {
+    const id = item.key.slice('device:'.length);
+    const row = this.#row(id);
+    const b = item.body as Record<string, unknown> | null;
+    if (b?.kind === 'host') return false; // another shub host (server/group/sync.ts), not a browser or phone
+    if (item.deleted || !b) {
+      if (row) this.#drop(id); // #drop emits devices.changed itself
+      return false;
+    }
+    if (typeof b !== 'object') throw new Error('body is not an object');
+    const str = (k: string): string => {
+      if (typeof b[k] !== 'string' || !b[k]) throw new Error(`${k} must be a non-empty string`);
+      return b[k] as string;
+    };
+    const opt = (k: string): string | null => (typeof b[k] === 'string' ? (b[k] as string) : null);
+    if (!['desktop', 'browser', 'phone'].includes(b.kind as string)) throw new Error('bad kind');
+    if (!DEVICE_LEVELS.includes(b.level as DeviceLevel)) throw new Error('bad level');
+    if (b.state !== 'pending' && b.state !== 'active') throw new Error('bad state');
+    const [name, level, state] = [str('name'), b.level as DeviceLevel, b.state as Device['state']];
+    if (!row) {
+      this.#insert({
+        id,
+        name,
+        kind: b.kind as Device['kind'],
+        session_hash: sha256(newSecret()),
+        paired_at: str('pairedAt'),
+        last_seen_at: new Date().toISOString(),
+        push: 0,
+        public_key: parsePublicKey(typeof b.publicKey === 'string' ? JSON.parse(b.publicKey) : b.publicKey),
+        app_origin: opt('appOrigin'),
+        via: opt('via'),
+        level,
+        state,
+      });
+    } else if (row.level !== level || row.state !== state || row.name !== name) {
+      this.#db.prepare('UPDATE devices SET level = ?, state = ?, name = ? WHERE id = ?').run(level, state, name, id);
+      if (row.level !== level) closeDeviceSockets(id);
+    } else return false;
+    return true;
   }
 
   /** The first browser on a host: the access token (read from the token file, so you are on the machine) is its proof. */

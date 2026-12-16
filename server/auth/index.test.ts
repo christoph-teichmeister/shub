@@ -277,3 +277,28 @@ test('a second host refuses a pending or revoked device, and a nonce relayed fro
   a.close();
   b.close();
 });
+
+test('a malformed device item in the group is skipped, good ones still apply', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const h = host();
+  const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+  const good = { name: 'Pixel', kind: 'phone', level: 'prompts', state: 'active', pairedAt: 'now' };
+  h.group.put('device:bad-1', { kind: 'phone' });
+  h.group.put('device:bad-2', { ...good, publicKey: 'nope' });
+  h.group.put('device:bad-3', { ...good, publicKey: JSON.stringify(jwk), level: 'root' });
+  h.group.put('device:bad-4', { ...good, publicKey: JSON.stringify(jwk), kind: 'toaster' });
+  h.group.put('device:bad-5', { ...good, publicKey: JSON.stringify(jwk), name: 7 });
+  h.group.put('device:ok-1', { ...good, publicKey: JSON.stringify(jwk) });
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    h.auth.applyGroup();
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(
+    h.auth.devices().map((d) => d.id),
+    ['ok-1'],
+  );
+  h.close();
+});
