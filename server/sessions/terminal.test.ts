@@ -113,3 +113,17 @@ test('inbound: a ping control frame never reaches the pty', () => {
   inbound('\u0000' + JSON.stringify({ type: 'ping' }), false, { follow: false, typing: true }, pty);
   assert.deepEqual(calls, []);
 });
+
+test('inbound: a pty that throws (already exited) does not escape', () => {
+  const boom = () => {
+    throw new Error('EBADF');
+  };
+  const pty = { resize: boom, write: boom };
+  inbound(
+    '\u0000' + JSON.stringify({ type: 'resize', cols: 50, rows: 20 }),
+    false,
+    { follow: false, typing: true },
+    pty,
+  );
+  inbound('x', false, { follow: false, typing: true }, pty);
+});
