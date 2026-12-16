@@ -96,7 +96,7 @@ So shub makes actions visible and stops mistakes; it is **not a wall** between s
 
 - Keep sessions that read untrusted input (reviews of other people's merge requests, unknown repositories, web content) out of prompt-skipping modes. Mark their buttons with `lockDefaultMode`.
 - Read the full prompt on an approval card before you start it. shub cannot tell where a prompt came from.
-- Install plugins only from code you have read. A plugin is a process with your user's rights; its shub token limits only what it can do through shub.
+- Install plugins only from code you have read. A plugin is fully trusted code: it runs as your user with the full environment and can read the 0600 token file in `<stateDir>` like any process of yours. The rights you grant limit only its `SHUB_TOKEN` calls to the shub API, not what the process does on the machine.
 
 ## Updates
 
