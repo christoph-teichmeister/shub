@@ -76,7 +76,11 @@ export function attachTerminals(server: Server, sessions: SessionsService): void
         env: { ...process.env, TERM: 'xterm-256color' } as Record<string, string>,
       });
       pty.onData((data) => ws.readyState === ws.OPEN && ws.send(Buffer.from(data, 'utf8')));
-      pty.onExit(() => ws.close());
+      let exited = false;
+      pty.onExit(() => {
+        exited = true;
+        ws.close();
+      });
       // A follower is told the window's size (and mirrors it in its xterm) instead of sizing it; the desktop may resize later.
       if (follow) {
         let last = `${start.cols}x${start.rows}`;
@@ -96,6 +100,7 @@ export function attachTerminals(server: Server, sessions: SessionsService): void
       // Phones below control watch only: their keystrokes are dropped, resizes still apply.
       const typing = !caller.level || caller.level === 'control';
       ws.on('message', (data, isBinary) => {
+        if (exited) return;
         inbound((data as Buffer).toString('utf8'), isBinary, { follow, typing }, pty); // default binaryType 'nodebuffer'
       });
       const beat = setInterval(
@@ -117,9 +122,14 @@ export function inbound(
   mode: { follow: boolean; typing: boolean },
   pty: { resize(cols: number, rows: number): void; write(data: string): void },
 ): void {
-  if (!isBinary && text.startsWith('\u0000')) {
-    if (!mode.follow) control(text.slice(1), pty);
-  } else if (mode.typing) pty.write(text);
+  // A pty that just died throws on resize/write; that must not escape a ws handler and take the server down.
+  try {
+    if (!isBinary && text.startsWith('\u0000')) {
+      if (!mode.follow) control(text.slice(1), pty);
+    } else if (mode.typing) pty.write(text);
+  } catch {
+    // pty gone
+  }
 }
 
 function control(json: string, pty: { resize(cols: number, rows: number): void }): void {
