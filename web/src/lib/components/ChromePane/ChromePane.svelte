@@ -169,9 +169,20 @@
     return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height };
   };
 
+  // Moves and wheel ticks fire faster than frames come back: keep the latest move and the summed wheel, send once per animation frame.
+  let move: object | null = null;
+  let wheelAcc: { fx: number; fy: number; deltaX: number; deltaY: number; modifiers: number } | null = null;
+  let flushing = 0;
+  function flush() {
+    flushing = 0;
+    if (move) send(move);
+    if (wheelAcc) send({ t: 'mouse', type: 'mouseWheel', ...wheelAcc });
+    move = wheelAcc = null;
+  }
+  const later = () => (flushing ||= requestAnimationFrame(flush));
+
   function mouse(e: MouseEvent, type: 'mousePressed' | 'mouseReleased' | 'mouseMoved') {
-    if (type === 'mousePressed') canvas?.focus();
-    send({
+    const msg = {
       t: 'mouse',
       type,
       ...pos(e),
@@ -179,12 +190,22 @@
       buttons: e.buttons,
       clickCount: type === 'mouseMoved' ? 0 : e.detail || 1,
       modifiers: mods(e),
-    });
+    };
+    if (type === 'mouseMoved') {
+      move = msg;
+      later();
+      return;
+    }
+    flush(); // order: the pending move lands before the press or release
+    canvas?.focus();
+    send(msg);
   }
 
   function wheel(e: WheelEvent) {
     e.preventDefault();
-    send({ t: 'mouse', type: 'mouseWheel', ...pos(e), deltaX: e.deltaX, deltaY: e.deltaY, modifiers: mods(e) });
+    const acc = wheelAcc ?? { ...pos(e), deltaX: 0, deltaY: 0, modifiers: 0 };
+    wheelAcc = { ...acc, ...pos(e), deltaX: acc.deltaX + e.deltaX, deltaY: acc.deltaY + e.deltaY, modifiers: mods(e) };
+    later();
   }
 
   function focusAddress() {
@@ -533,8 +554,10 @@
 
   canvas {
     display: block;
-    max-width: 100%;
-    max-height: 100%;
+
+    /* The frame is the page at its CSS size: at zoom it is smaller or larger than the pane, so it always fills it. */
+    width: 100%;
+    height: 100%;
     outline: none;
     background: var(--bg);
   }
