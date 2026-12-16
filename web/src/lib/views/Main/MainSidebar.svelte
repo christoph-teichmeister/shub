@@ -19,10 +19,11 @@
   import Wordmark from '../../components/Wordmark/Wordmark.svelte';
   import WorktreeRow from '../../components/WorktreeRow/WorktreeRow.svelte';
   import { childStart, placeChildren, sessionsIn } from '../../children.ts';
-  import { dropPositions, projectBadge } from '../../status.ts';
+  import { blocksYou, dropPositions, projectBadge } from '../../status.ts';
   import UsageMeters from '../../components/UsageMeters/UsageMeters.svelte';
   import { api } from '../../stores/api.ts';
   import { flip } from 'svelte/animate';
+  import { slide } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { isFolded } from '../../stores/folded.svelte.ts';
   import { go, href } from '../../stores/router.svelte.ts';
@@ -108,17 +109,57 @@
     }, 1000);
     return () => clearInterval(tick);
   });
-  // Open projects first, then folded ones, then those only counting down their grace.
-  const sunk = (p: ProjectView) => (!sessionsOf(p.id).length ? 2 : isFolded(p.id) ? 1 : 0);
-  const glide = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500;
+  // Open projects first, then minimized ones, then those only counting down their grace.
+  // A fold is two beats: the rows close first, then the project glides down (`sunkIds` lags `isFolded`).
+  // Projects with a session that needs you fold in place and never sink, so a question never hides below.
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const glide = reduced ? 0 : 500;
+  const FOLD_MS = reduced ? 0 : 280;
+  const LAND_MS = 700;
+  const sinks = (p: ProjectView) => isFolded(p.id) && !sessionsOf(p.id).some(blocksYou);
+  let sunkIds = $state<Record<string, boolean>>({});
+  let landed = $state<Record<string, boolean>>({});
+  const sinkTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  let sunkSeeded = false;
+  $effect(() => {
+    const want = new Set(app.projects.filter((p) => sessionsOf(p.id).length && sinks(p)).map((p) => p.id));
+    if (!app.projects.length) return;
+    // The first pass only adopts what was folded before the reload, without gliding anyone.
+    if (!sunkSeeded) {
+      sunkSeeded = true;
+      for (const id of want) sunkIds[id] = true;
+      return;
+    }
+    for (const p of app.projects) {
+      const id = p.id;
+      if (want.has(id) && !sunkIds[id] && !sinkTimers.has(id)) {
+        sinkTimers.set(
+          id,
+          setTimeout(() => {
+            sinkTimers.delete(id);
+            sunkIds[id] = true;
+            landed[id] = true;
+            setTimeout(() => delete landed[id], glide + LAND_MS);
+          }, FOLD_MS + 120),
+        );
+      } else if (!want.has(id)) {
+        clearTimeout(sinkTimers.get(id));
+        sinkTimers.delete(id);
+        if (sunkIds[id]) delete sunkIds[id];
+      }
+    }
+  });
+  const sunk = (p: ProjectView) => (!sessionsOf(p.id).length ? 2 : sunkIds[p.id] ? 1 : 0);
   const activeProjects = $derived(
     app.config?.activeGroup
       ? app.projects
           .filter((p) => sessionsOf(p.id).length || p.id in leftAt)
-          // Folded and counting-down projects sink below the open ones (the keyed list glides them down with `flip`).
+          // Minimized and counting-down projects sink below the open ones (the keyed list glides them down with `flip`).
           .sort((a, b) => sunk(a) - sunk(b) || a.order - b.order || a.name.localeCompare(b.name))
       : [],
   );
+  // The label row opens in front of the first minimized project.
+  const firstSunkId = $derived(activeProjects.find((p) => sunk(p) === 1)?.id);
   async function toggleActiveGroup() {
     if (!app.config) return;
     const activeGroup = !app.config.activeGroup;
@@ -435,24 +476,33 @@
       {#each activeProjects as p (p.id)}
         {@const list = placeRolled(sessionsOf(p.id))}
         {@const g = grace(p.id)}
-        <div style:opacity={g?.opacity} animate:flip={{ duration: glide, easing: cubicOut }}>
-          <ProjectRow
-            project={p}
-            sessions={list}
-            href={href('p', p.id)}
-            settingsHref={href('settings', 'project', p.id)}
-            selected={p.id === project?.id}
-            countdown={g?.text}
-            ondragstart={(e) => {
-              dragId = p.id;
-              e.dataTransfer?.setData('text/plain', p.name);
-            }}
-            ondrop={() => dropActive(p.id)}
-            onnewsession={() => onnewsession(p)}
-            onmenu={(e) => onprojectmenu({ project: p, x: e.clientX, y: e.clientY })}
-          >
-            {@render sessionRows(list, p.id)}
-          </ProjectRow>
+        <div animate:flip={{ duration: glide, easing: cubicOut }}>
+          {#if p.id === firstSunkId}
+            <div class="minimized" transition:slide={{ duration: glide ? 250 : 0 }}>
+              <span>Minimized</span><span class="rule"></span>
+            </div>
+          {/if}
+          <div style:opacity={g?.opacity}>
+            <ProjectRow
+              dimmed={!!sunkIds[p.id]}
+              pulse={!!landed[p.id]}
+              project={p}
+              sessions={list}
+              href={href('p', p.id)}
+              settingsHref={href('settings', 'project', p.id)}
+              selected={p.id === project?.id}
+              countdown={g?.text}
+              ondragstart={(e) => {
+                dragId = p.id;
+                e.dataTransfer?.setData('text/plain', p.name);
+              }}
+              ondrop={() => dropActive(p.id)}
+              onnewsession={() => onnewsession(p)}
+              onmenu={(e) => onprojectmenu({ project: p, x: e.clientX, y: e.clientY })}
+            >
+              {@render sessionRows(list, p.id)}
+            </ProjectRow>
+          </div>
         </div>
       {/each}
     </SidebarSection>
@@ -605,6 +655,23 @@
 </Sidebar>
 
 <style>
+  .minimized {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2) 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .minimized .rule {
+    flex: 1;
+    height: var(--hairline);
+    background: var(--line);
+  }
+
   .resume {
     display: grid;
     padding: var(--space-2) var(--space-1-5) 0;
