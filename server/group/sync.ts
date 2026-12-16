@@ -43,6 +43,49 @@ export interface SyncDeps {
 
 type Action = 'challenge' | 'session' | 'pull' | 'push';
 
+/** The URL (as an origin) and key of a host, checked the same for join and for items other hosts send; throws 400. */
+function parseHost(
+  h: Partial<HostInfo> | undefined,
+  urlOptional = false,
+): { id: string; name: string; url?: string; key: HostInfo['publicKey'] } {
+  let url: string | undefined;
+  try {
+    const u = new URL(String(h?.url));
+    if (/^https?:$/.test(u.protocol)) url = u.origin;
+  } catch {}
+  const key = h?.publicKey;
+  const valid =
+    typeof h?.id === 'string' &&
+    /^[\w-]{8,64}$/.test(h.id) &&
+    typeof h.name === 'string' &&
+    (url || (urlOptional && h.url === undefined)) &&
+    key?.kty === 'EC' &&
+    key.crv === 'P-256' &&
+    !('d' in key);
+  if (!valid) throw new HttpError(400, 'bad host');
+  try {
+    createPublicKey({ key: { kty: key.kty, crv: key.crv, x: key.x, y: key.y }, format: 'jwk' });
+  } catch {
+    throw new HttpError(400, 'bad host key');
+  }
+  return { id: h.id!, name: h.name!, url, key: key! };
+}
+
+/** An item from another host must be well formed; a live host item gets the checks join() makes (URL, key). */
+function validateItem(raw: GroupItem): void {
+  const valid =
+    typeof raw?.key === 'string' &&
+    raw.key.includes(':') &&
+    typeof raw.deleted === 'boolean' &&
+    raw.version &&
+    Object.values(raw.version).every((n) => Number.isInteger(n));
+  if (!valid) throw new HttpError(400, 'bad item');
+  const body = raw.body as Partial<HostBody> | null;
+  if (isDevice(raw) && !raw.deleted && body?.kind === 'host') {
+    parseHost({ id: raw.key.slice('device:'.length), name: body.name, url: body.url, publicKey: body.publicKey }, true);
+  }
+}
+
 export class HostSync {
   #group: GroupStore;
   #deps: SyncDeps;
@@ -111,34 +154,14 @@ export class HostSync {
    * Whoever calls this has been checked as the consent (see server/auth: a trusted host or an approved browser).
    */
   join(host: unknown): void {
-    const h = host as Partial<HostInfo> | undefined;
-    let url: string | undefined;
-    try {
-      const u = new URL(String(h?.url));
-      if (/^https?:$/.test(u.protocol)) url = u.origin;
-    } catch {}
-    const key = h?.publicKey;
-    const valid =
-      typeof h?.id === 'string' &&
-      /^[\w-]{8,64}$/.test(h.id) &&
-      typeof h.name === 'string' &&
-      url &&
-      key?.kty === 'EC' &&
-      key.crv === 'P-256' &&
-      !('d' in key);
-    if (!valid) throw new HttpError(400, 'bad host');
-    try {
-      createPublicKey({ key: { kty: key.kty, crv: key.crv, x: key.x, y: key.y }, format: 'jwk' });
-    } catch {
-      throw new HttpError(400, 'bad host key');
-    }
-    if (h.id === this.hostId || this.revoked) throw new HttpError(409, 'cannot join this host to itself');
-    const known = this.#group.get(`device:${h.id}`);
+    const { id, name, url, key } = parseHost(host as Partial<HostInfo> | undefined);
+    if (id === this.hostId || this.revoked) throw new HttpError(409, 'cannot join this host to itself');
+    const known = this.#group.get(`device:${id}`);
     if (known?.deleted) throw new HttpError(409, 'host was revoked');
     const knownKey = (known?.body as HostBody | null)?.publicKey;
     if (knownKey && (knownKey.x !== key.x || knownKey.y !== key.y)) throw new HttpError(409, 'host key differs');
-    this.#group.put(`device:${h.id}`, {
-      name: String(h.name).slice(0, 60),
+    this.#group.put(`device:${id}`, {
+      name: name.slice(0, 60),
       kind: 'host',
       publicKey: { kty: key.kty, crv: key.crv, x: key.x, y: key.y },
       url,
@@ -215,14 +238,8 @@ export class HostSync {
     if (!Array.isArray(items)) throw new HttpError(400, 'items must be a list');
     let changed = 0;
     let conflicts = 0;
+    for (const raw of items as GroupItem[]) validateItem(raw);
     for (const raw of items as GroupItem[]) {
-      const valid =
-        typeof raw?.key === 'string' &&
-        raw.key.includes(':') &&
-        typeof raw.deleted === 'boolean' &&
-        raw.version &&
-        Object.values(raw.version).every((n) => Number.isInteger(n));
-      if (!valid) throw new HttpError(400, 'bad item');
       if (!isDevice(raw)) continue;
       const order = this.#group.merge(raw);
       if (order === 'newer') changed++;
