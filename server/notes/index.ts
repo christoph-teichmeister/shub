@@ -1,7 +1,7 @@
 // A Markdown draft per session that the user edits in the notes panel and Claude edits as a plain file.
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { ROUTES } from '../../shared/api.ts';
 import { HttpError, requireUser } from '../api/router.ts';
 import type { Context } from '../context.ts';
@@ -25,8 +25,14 @@ export function readNotes(file: string): { text: string; rev: string } {
 /** Writes atomically unless the file changed since `rev` (then null: the caller reloads). */
 export function saveNotes(file: string, text: string, rev: string): { rev: string } | null {
   if (readNotes(file).rev !== rev) return null;
-  const tmp = `${file}.tmp`;
+  // A hidden, unique temp file: two saves never share it and sync tools skip dotfiles.
+  const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
   writeFileSync(tmp, text);
+  // Claude may have edited the file while the temp file was written: look once more right before the rename.
+  if (revision(readFileSync(file, 'utf8')) !== rev) {
+    unlinkSync(tmp);
+    return null;
+  }
   renameSync(tmp, file);
   return { rev: revision(text) };
 }
