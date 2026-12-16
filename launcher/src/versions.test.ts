@@ -76,3 +76,15 @@ test('one update at a time; a stale lock is taken over', async () => {
   unlock();
   lock(h)();
 });
+
+test('a lock whose PID was reused by another process is stale', async () => {
+  const h = home([]);
+  const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)']);
+  await new Promise((r) => other.once('spawn', r));
+  try {
+    writeFileSync(join(h, 'update.lock'), `${other.pid} 1`); // the pid is live, but it started at another time
+    lock(h)();
+  } finally {
+    other.kill();
+  }
+});
