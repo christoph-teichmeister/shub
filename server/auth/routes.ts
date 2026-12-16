@@ -19,6 +19,10 @@ const isLoopback = (req: IncomingMessage): boolean =>
 export const deviceOf = (auth: AuthService, caller: Caller): Device | undefined =>
   caller.kind === 'user' && caller.deviceId ? auth.devices().find((d) => d.id === caller.deviceId) : undefined;
 
+/** The machine itself: the host's own browser (kind `desktop`) on loopback. Never a phone, never a proxied request. */
+export const isMachine = (auth: AuthService, req: IncomingMessage, caller: Caller): boolean =>
+  deviceOf(auth, caller)?.kind === 'desktop' && isLoopback(req);
+
 export function mayManageDevices(auth: AuthService, req: IncomingMessage, caller: Caller): boolean {
   if (caller.kind === 'cli') return true;
   const own = deviceOf(auth, caller);
@@ -58,7 +62,12 @@ export function routes(auth: AuthService, router: Router): void {
   router.add(ROUTES.me, (req) => {
     const id = req.caller.deviceId;
     const device = id ? auth.devices().find((d) => d.id === id) : undefined;
-    return { caller: req.caller, device: device ?? null, local: mayManageDevices(auth, req.raw, req.caller) };
+    return {
+      caller: req.caller,
+      device: device ?? null,
+      local: mayManageDevices(auth, req.raw, req.caller),
+      machine: isMachine(auth, req.raw, req.caller),
+    };
   });
   router.add(ROUTES.pairingStart, (req) => {
     requireUser(req.caller);
@@ -128,7 +137,7 @@ export function routes(auth: AuthService, router: Router): void {
     // Only the machine itself (its own browser on loopback, or the CLI): a phone must neither sign everyone out nor see the token.
     if (req.caller.kind !== 'cli') {
       requireUser(req.caller);
-      if (deviceOf(auth, req.caller)?.kind !== 'desktop' || !isLoopback(req.raw)) {
+      if (!isMachine(auth, req.raw, req.caller)) {
         throw new HttpError(403, 'only possible in shub on the machine itself');
       }
     }

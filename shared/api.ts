@@ -929,8 +929,8 @@ export const ROUTES = {
 
   updates: 'GET /api/updates', // -> UpdateStatus
   updateCheck: 'POST /api/updates/check', // -> UpdateStatus, user only
-  updateInstall: 'POST /api/updates/install', // { version? } -> { ok, version }; the launcher restarts shub. User only
-  updateRollback: 'POST /api/updates/rollback', // -> { ok, version }, user only
+  updateInstall: 'POST /api/updates/install', // { version? } -> { ok, version }; the launcher restarts shub. The machine itself only (desktop browser on loopback)
+  updateRollback: 'POST /api/updates/rollback', // -> { ok, version }, the machine itself only
   updateChannel: 'PATCH /api/updates/channel', // { channel } -> UpdateStatus, user only
   updateMode: 'PATCH /api/updates/mode', // { mode } -> UpdateStatus, user only
   changelog: 'GET /api/updates/changelog', // -> ReleaseNotes[], newest first, up to the running version

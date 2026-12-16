@@ -66,6 +66,8 @@ export const app = $state({
     device?: Device | null;
     /** A trusted machine or a Control phone: only here can devices be approved or raised. */
     local?: boolean;
+    /** The host's own browser on loopback: only here can an update be installed or rolled back. */
+    machine?: boolean;
   } | null,
   /** Bumped on devices.changed so Settings > Devices refetches. */
   devicesVersion: 0,
@@ -333,7 +335,7 @@ export async function loadUpdate(): Promise<void> {
     void checkAppUpdate([]).then(() => reloadForUpdate(current));
   }
   // "Ask me first": the launcher downloads in the background; only the restart waits for the user.
-  const staged = app.update?.mode === 'ask' ? app.update.staged : undefined;
+  const staged = app.update?.mode === 'ask' && app.me?.machine ? app.update.staged : undefined;
   if (staged && staged !== announced)
     toast(`shub ${staged} is downloaded.\nRestart into it when it suits you.`, 'needs-you', 0, undefined, {
       label: 'Restart now',
