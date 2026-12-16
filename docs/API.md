@@ -25,7 +25,7 @@ shub listens on `127.0.0.1:4780` only; phones reach it through `tailscale serve`
 - There is no cookie login. Every browser and phone is a device with its own key (`GET /api/devices`,
   `DELETE /api/devices/:id`); a browser whose site data was cleared pairs again.
 - Pairing codes are single use and valid 5 minutes.
-- `POST /api/auth/rotate` writes a new access token to the file and signs out every device except the caller's.
+- `POST /api/auth/rotate` (the machine itself only: its own browser on loopback or the CLI; 403 for a phone) writes a new access token to the file and signs out every device except the caller's.
   Client tokens stay valid. The response `{ok, token, tokenFile}` is the only place the new token is shown
   (`no-store`, never logged); afterwards it is only in the file.
 - Signing in: `POST /api/auth/challenge {deviceId}` returns `{nonce}` (409 while the device waits for approval); the

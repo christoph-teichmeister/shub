@@ -125,7 +125,13 @@ export function routes(auth: AuthService, router: Router): void {
     return { ok: true };
   });
   router.add(ROUTES.rotateToken, (req) => {
-    requireUser(req.caller);
+    // Only the machine itself (its own browser on loopback, or the CLI): a phone must neither sign everyone out nor see the token.
+    if (req.caller.kind !== 'cli') {
+      requireUser(req.caller);
+      if (deviceOf(auth, req.caller)?.kind !== 'desktop' || !isLoopback(req.raw)) {
+        throw new HttpError(403, 'only possible in shub on the machine itself');
+      }
+    }
     // Shown once: the response is no-store, and nothing else (logs, activity, /me) ever carries it.
     const token = auth.rotate(req.caller.deviceId);
     return { ok: true, token, tokenFile: auth.tokenFile };
