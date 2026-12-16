@@ -193,7 +193,8 @@ test('app shell, wordmark and projects render', async ({ page }) => {
   // Auto-detected GitLab/GitHub projects show letters, not one shared logo.
   await expect(nav.getByRole('link', { name: 'ai-portal' }).locator('.tile')).toHaveText('AP');
   await expect(nav.getByRole('link', { name: 'street-tours' })).toHaveCount(0);
-  await expect(nav.getByText('1 needs you')).toBeVisible();
+  // Unfolded, the session rows show the state; the project badge appears only once the row is folded.
+  await expect(nav.getByText('1 needs you')).toHaveCount(0);
   await expect(page).toHaveTitle('(1) shub');
   await expect(page.getByTitle(/^5h limit: 42% used/)).toBeVisible();
   await expect(page.getByTitle(/^7d limit: 95% used/)).toBeVisible();
@@ -205,6 +206,8 @@ test('app shell, wordmark and projects render', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'MR 2136 review' })).toHaveAccessibleDescription(
     /needs you: Claude is blocked/,
   );
+  await nav.getByRole('button', { name: 'Hide sessions of ai-portal' }).click();
+  await expect(nav.getByText('1 needs you')).toBeVisible();
 
   await page.keyboard.press('Alt+Slash');
   await expect(page.getByRole('dialog', { name: 'Shortcuts' })).toBeVisible();
