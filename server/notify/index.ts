@@ -1,6 +1,6 @@
 // Desktop notifications (notify-send) and web push (VAPID keys in <stateDir>/vapid.json, subscriptions in sqlite).
 import { execFile } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import webpush from 'web-push';
@@ -36,15 +36,21 @@ interface Vapid {
 
 function loadVapid(stateDir: string): Vapid {
   const file = join(stateDir, 'vapid.json');
+  let raw: string;
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as Vapid;
-  } catch {
+    raw = readFileSync(file, 'utf8');
+  } catch (err) {
+    // Only a missing file means "first run"; any other error must not rotate the pair (all phones would break).
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     mkdirSync(stateDir, { recursive: true, mode: 0o700 });
     const keys = webpush.generateVAPIDKeys();
-    writeFileSync(file, JSON.stringify(keys), { mode: 0o600 });
-    chmodSync(file, 0o600);
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(keys), { mode: 0o600 });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, file);
     return keys;
   }
+  return JSON.parse(raw) as Vapid;
 }
 
 /** How this computer is called in a phone app that knows several (SHUB_MACHINE_NAME overrides the hostname). */
@@ -149,8 +155,8 @@ export class NotifyService implements Notify {
             ...(vapid ? { vapidDetails: { subject, ...(JSON.parse(vapid) as Vapid) } } : {}),
           })
           .catch((err) => {
-            // Gone or unknown: the browser dropped the subscription.
-            if (err?.statusCode === 404 || err?.statusCode === 410) {
+            // Gone, unknown or rejected: the push service dropped the subscription.
+            if ([401, 403, 404, 410].includes(err?.statusCode)) {
               this.#db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint);
             } else console.error('shub: push failed', err?.statusCode ?? err);
           }),

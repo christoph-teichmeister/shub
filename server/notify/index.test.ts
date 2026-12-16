@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { EventBus, type Context } from '../context.ts';
 import type { Session } from '../../shared/api.ts';
 import type { Services } from '../services.ts';
+import webpush from 'web-push';
 import { NotifyService } from './index.ts';
 
 test('VAPID keys are generated once into a 0600 file', () => {
@@ -72,4 +73,47 @@ test('phone push is skipped while the desktop UI is active, unless the setting i
   notify.needsYou(session, 'x');
   assert.equal(pushes.length, 2);
   rmSync(stateDir, { recursive: true, force: true });
+});
+
+test('a corrupt or unreadable vapid.json is never replaced by new keys', () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'shub-notify-'));
+  const ctx = { paths: { stateDir }, bus: new EventBus() } as unknown as Context;
+  const services = { config: { get: () => ({}) } } as unknown as Services;
+  writeFileSync(join(stateDir, 'vapid.json'), '{"publicKey"');
+  assert.throws(() => new NotifyService(ctx, services).publicKey);
+  assert.equal(readFileSync(join(stateDir, 'vapid.json'), 'utf8'), '{"publicKey"');
+  rmSync(stateDir, { recursive: true, force: true });
+});
+
+test('401, 403, 404 and 410 push responses delete the subscription, other errors keep it', async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'shub-notify-'));
+  const ctx = { paths: { stateDir }, bus: new EventBus() } as unknown as Context;
+  const db = new DatabaseSync(':memory:');
+  const services = {
+    state: { db, migrate: (_: string, s: string[]) => s.forEach((x) => db.exec(x)) },
+    config: { get: () => ({}) },
+  } as unknown as Services;
+  db.exec('CREATE TABLE devices (id TEXT PRIMARY KEY, push INTEGER NOT NULL DEFAULT 0)');
+  const notify = new NotifyService(ctx, services);
+  const codes = [401, 403, 404, 410, 500];
+  codes.forEach((c) =>
+    notify.subscribe({ endpoint: `https://push.example/${c}`, keys: { p256dh: 'k', auth: 'a' } }, null),
+  );
+  const original = webpush.sendNotification;
+  webpush.sendNotification = (async (sub: { endpoint: string }) => {
+    throw { statusCode: Number(sub.endpoint.split('/').pop()) };
+  }) as unknown as typeof webpush.sendNotification;
+  const errors = console.error;
+  console.error = () => {};
+  try {
+    await notify.push({ title: 't', body: 'b', url: '/', tag: 'x' });
+  } finally {
+    webpush.sendNotification = original;
+    console.error = errors;
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+  const left = (db.prepare('SELECT endpoint FROM push_subscriptions').all() as { endpoint: string }[]).map(
+    (r) => r.endpoint,
+  );
+  assert.deepEqual(left, ['https://push.example/500']);
 });
