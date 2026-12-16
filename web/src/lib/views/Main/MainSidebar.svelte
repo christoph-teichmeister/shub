@@ -193,8 +193,11 @@
   // Active group instead of staying a tile (the folded ProjectRow, which did this, no longer exists for a tile).
   const seenCounts: Record<string, number> = {};
   let seenProject: string | undefined;
+  let seeded = false;
   $effect(() => {
-    const entered = project?.id !== seenProject;
+    if (!app.ready) return;
+    const entered = seeded && project?.id !== seenProject;
+    seeded = true;
     seenProject = project?.id;
     for (const p of app.projects) {
       const n = sessionsOf(p.id).length;

@@ -6,6 +6,7 @@
   import IconButton from '../IconButton/IconButton.svelte';
   import ProjectIcon from '../ProjectIcon/ProjectIcon.svelte';
   import { isFolded, setFolded } from '../../stores/folded.svelte.ts';
+  import { app } from '../../stores/state.svelte.ts';
 
   interface Props {
     project: ProjectView;
@@ -53,11 +54,15 @@
   // Folding hides the session rows; kept in the shared folded store so the Active group can sink folded projects.
   const collapsed = $derived(isFolded(project.id));
   // A new session (Alt K, buttons, resume) or a jump into this project unfolds it, so the session is never hidden.
-  let seen = { selected: false, count: 0 };
+  // The first pass after the load only adopts the state: sessions arrive after projects, so 0 → n is no new session.
+  let seen: { selected: boolean; count: number } | undefined;
   $effect(() => {
-    const grew = selected && sessions.length > seen.count;
-    const entered = selected && !seen.selected;
+    if (!app.ready) return;
+    const was = seen;
     seen = { selected, count: sessions.length };
+    if (!was) return;
+    const grew = selected && sessions.length > was.count;
+    const entered = selected && !was.selected;
     if ((grew || entered) && collapsed) {
       setFolded(project.id, false);
     }
