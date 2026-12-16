@@ -213,7 +213,8 @@
     opacity: 0.5;
   }
 
-  .count {
+  .count,
+  .badge {
     display: flex;
   }
 
