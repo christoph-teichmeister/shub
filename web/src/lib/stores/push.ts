@@ -19,7 +19,13 @@ const b64url = (bytes: ArrayBuffer) =>
 /** The app's own VAPID pair. Its private half only lets a machine send pushes to this phone. */
 async function appVapid(): Promise<AppVapid> {
   const saved = localStorage.getItem(VAPID);
-  if (saved) return JSON.parse(saved) as AppVapid;
+  if (saved) {
+    try {
+      return JSON.parse(saved) as AppVapid;
+    } catch {
+      // corrupt: generate a new pair below
+    }
+  }
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
   const vapid = {
     publicKey: b64url(await crypto.subtle.exportKey('raw', pair.publicKey)),
