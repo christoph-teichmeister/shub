@@ -8,7 +8,7 @@ import { EventBus, type Context } from '../context.ts';
 import type { Session } from '../../shared/api.ts';
 import type { Services } from '../services.ts';
 import webpush from 'web-push';
-import { NotifyService, notifySendArgs } from './index.ts';
+import { NotifyService, isPushEndpoint, notifySendArgs } from './index.ts';
 
 test('VAPID keys are generated once into a 0600 file', () => {
   const stateDir = mkdtempSync(join(tmpdir(), 'shub-notify-'));
@@ -120,4 +120,40 @@ test('401, 403, 404 and 410 push responses delete the subscription, other errors
 
 test('notify-send gets title and body after `--`, so they cannot act as options', () => {
   assert.deepEqual(notifySendArgs('--help', '-u critical'), ['-a', 'shub', '--', '--help', '-u critical']);
+});
+
+test('only the browsers’ push services are accepted as endpoints', () => {
+  for (const ok of [
+    'https://fcm.googleapis.com/fcm/send/abc',
+    'https://updates.push.services.mozilla.com/wpush/v2/abc',
+    'https://web.push.apple.com/abc',
+    'https://wns2-par02p.notify.windows.com/?token=x',
+  ])
+    assert.equal(isPushEndpoint(ok), true, ok);
+  for (const bad of [
+    'https://10.0.0.5:8443/x',
+    'https://localhost/x',
+    'http://fcm.googleapis.com/x',
+    'https://fcm.googleapis.com.evil.example/x',
+    'https://evilfcm.googleapis.com@10.0.0.5/x',
+    'https://fcm.googleapis.com:8443/x',
+    'https://notpush.apple.com.example/x',
+    'not a url',
+  ])
+    assert.equal(isPushEndpoint(bad), false, bad);
+});
+
+test('a device cannot take over another device’s endpoint', () => {
+  const db = new DatabaseSync(':memory:');
+  const services = {
+    state: { db, migrate: (_: string, s: string[]) => s.forEach((x) => db.exec(x)) },
+  } as unknown as Services;
+  db.exec('CREATE TABLE devices (id TEXT PRIMARY KEY, push INTEGER NOT NULL DEFAULT 0)');
+  db.exec("INSERT INTO devices (id) VALUES ('a'), ('b')");
+  const notify = new NotifyService({ paths: {}, bus: new EventBus() } as unknown as Context, services);
+  const sub = { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'k', auth: 'a' } };
+  assert.equal(notify.subscribe(sub, 'a'), true);
+  assert.equal(notify.subscribe(sub, 'b'), false);
+  assert.equal(notify.subscribe(sub, 'a'), true);
+  assert.equal((db.prepare('SELECT device_id FROM push_subscriptions').get() as { device_id: string }).device_id, 'a');
 });

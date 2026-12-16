@@ -101,7 +101,12 @@ export class NotifyService implements Notify {
     return this.#vapid;
   }
 
-  subscribe(subscription: webpush.PushSubscription, deviceId: string | null, vapid?: Vapid): void {
+  /** False when another device already owns this endpoint (it may not be taken over). */
+  subscribe(subscription: webpush.PushSubscription, deviceId: string | null, vapid?: Vapid): boolean {
+    const owner = this.#db
+      .prepare('SELECT device_id FROM push_subscriptions WHERE endpoint = ?')
+      .get(subscription.endpoint) as { device_id: string | null } | undefined;
+    if (owner?.device_id && deviceId && owner.device_id !== deviceId) return false;
     this.#db
       .prepare(
         'INSERT OR REPLACE INTO push_subscriptions (endpoint, device_id, subscription, created_at, vapid) VALUES (?, ?, ?, ?, ?)',
@@ -115,6 +120,7 @@ export class NotifyService implements Notify {
       );
     // The devices table belongs to auth; this flag only drives the "push on" label in Settings.
     if (deviceId) this.#db.prepare('UPDATE devices SET push = 1 WHERE id = ?').run(deviceId);
+    return true;
   }
 
   desktopActive(): void {
@@ -212,11 +218,29 @@ export class NotifyService implements Notify {
   }
 }
 
+/** Every push is a server-side POST to the endpoint, so only the browsers' push services may be named (no SSRF). */
+const PUSH_HOSTS = ['fcm.googleapis.com', 'push.apple.com', 'push.services.mozilla.com', 'notify.windows.com'];
+
+export function isPushEndpoint(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  return (
+    url.protocol === 'https:' &&
+    (url.port === '' || url.port === '443') &&
+    !url.username &&
+    PUSH_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`))
+  );
+}
+
 function isSubscription(value: unknown): value is webpush.PushSubscription {
   const s = value as webpush.PushSubscription;
   return (
     typeof s?.endpoint === 'string' &&
-    s.endpoint.startsWith('https://') &&
+    isPushEndpoint(s.endpoint) &&
     typeof s.keys?.p256dh === 'string' &&
     typeof s.keys?.auth === 'string'
   );
@@ -235,11 +259,13 @@ function routes(notify: NotifyService, services: Services, router: Router): void
   router.add(ROUTES.pushSubscribe, async (req) => {
     requireUser(req.caller);
     const body = await req.json<webpush.PushSubscription & { vapid?: unknown }>();
-    if (!isSubscription(body)) throw new HttpError(400, 'expected a PushSubscription');
+    if (!isSubscription(body))
+      throw new HttpError(400, 'expected a PushSubscription with an endpoint of a known push service');
     if (body.vapid !== undefined && !isVapid(body.vapid)) {
       throw new HttpError(400, 'vapid: { publicKey, privateKey } as base64url P-256 keys');
     }
-    notify.subscribe({ endpoint: body.endpoint, keys: body.keys }, req.caller.deviceId ?? null, body.vapid);
+    if (!notify.subscribe({ endpoint: body.endpoint, keys: body.keys }, req.caller.deviceId ?? null, body.vapid))
+      throw new HttpError(409, 'endpoint belongs to another device');
     return { ok: true };
   });
   router.add(ROUTES.presence, (req) => {
