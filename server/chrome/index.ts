@@ -395,14 +395,14 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
       if (t.type !== 'page' || host.owner.get(t.targetId) !== owner) return;
       const known = tabs.has(t.targetId);
       tabs.set(t.targetId, { id: t.targetId, title: t.title, url: t.url });
-      if (!known && e.method === 'Target.targetCreated') void attach(t.targetId);
+      if (!known && e.method === 'Target.targetCreated') attach(t.targetId).catch(() => {});
       else sendTabs();
     } else if (e.method === 'Target.targetDestroyed') {
       tabs.delete(e.params.targetId);
       if (active === e.params.targetId) {
         active = session = null;
         const next = [...tabs.keys()][0];
-        if (next) void attach(next);
+        if (next) attach(next).catch(() => {});
       }
       sendTabs();
     } else if (e.method === 'Browser.downloadWillBegin' && tabs.has(e.params.frameId)) {
@@ -423,12 +423,19 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
     }
   };
 
-  host.cdp().then(
-    async (c) => {
+  // Registered before any await so a pane that closes while Chrome starts still detaches; one per pane, so removed again.
+  const onClose = () => ws.close();
+  ws.on('close', () => {
+    cdp?.off('event', onEvent);
+    cdp?.off('close', onClose);
+  });
+  host
+    .cdp()
+    .then(async (c) => {
+      if (ws.readyState !== ws.OPEN) return;
       cdp = c;
       cdp.on('event', onEvent);
-      ws.on('close', () => cdp.off('event', onEvent));
-      cdp.on('close', () => ws.close());
+      cdp.on('close', onClose);
       const { targetInfos } = await cdp.send('Target.getTargets');
       for (const t of targetInfos)
         if (t.type === 'page' && host.owner.get(t.targetId) === owner)
@@ -437,9 +444,8 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
       // Nothing of this session's yet: a blank tab, which the listener above attaches.
       if (first) await attach(first);
       else await host.create(owner, 'about:blank');
-    },
-    () => ws.close(1011, 'chrome failed to start'),
-  );
+    })
+    .catch(() => ws.close(1011, 'chrome failed to start'));
 
   ws.on('message', (data, binary) => {
     if (binary) return;
@@ -518,7 +524,7 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
           .catch(() => {});
         return;
       case 'select':
-        if (typeof msg.id === 'string' && tabs.has(msg.id)) void attach(msg.id);
+        if (typeof msg.id === 'string' && tabs.has(msg.id)) attach(msg.id).catch(() => {});
         return;
       case 'new':
         void host.create(owner, navigable(msg.url) ?? 'about:blank').catch(() => {});
