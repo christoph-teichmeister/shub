@@ -16,7 +16,9 @@
       ?.sections.flatMap((s) => s.content?.entries ?? [])
       .find((e) => e.id === entryId),
   );
-  const target = $derived(entry?.url ? parsePreviewTarget(entry.url) : null);
+  // A string, so a plugin pushing a section (which replaces app.plugins) does not rebuild the iframe.
+  const url = $derived(entry?.url ?? '');
+  const target = $derived(url ? parsePreviewTarget(url) : null);
   $effect(() => {
     token = '';
     if (!target) return;
