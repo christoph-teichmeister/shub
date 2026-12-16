@@ -287,7 +287,10 @@ export function transition(
       return { status: 'needs-you', notify: { kind: 'needsYou', text: message || 'Claude needs you' } };
     }
     case 'PostToolUse':
-      return current === 'needs-you' ? { status: 'working', pendingPermission: null, pendingCommands: null } : null;
+      // A subagent's tool ran: that says nothing about the main thread's permission question.
+      return current === 'needs-you' && !payload.agent_id
+        ? { status: 'working', pendingPermission: null, pendingCommands: null }
+        : null;
     case 'SessionStart':
     case 'SubagentStart':
     case 'SubagentStop':

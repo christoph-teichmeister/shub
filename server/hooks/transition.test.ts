@@ -145,6 +145,8 @@ test('a tool that ran after a permission question means working again', () => {
   });
   assert.equal(transition('working', 'PostToolUse', p), null);
   assert.equal(transition('your-turn', 'PostToolUse', p), null);
+  // a subagent's tool says nothing about the main thread's question
+  assert.equal(transition('needs-you', 'PostToolUse', { ...p, agent_id: 'a1' }), null);
 });
 
 test('summaries are truncated and fall back to JSON', () => {
