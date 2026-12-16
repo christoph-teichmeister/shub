@@ -56,9 +56,12 @@ function loadVapid(stateDir: string): Vapid {
 /** How this computer is called in a phone app that knows several (SHUB_MACHINE_NAME overrides the hostname). */
 export const machineName = (): string => process.env.SHUB_MACHINE_NAME || hostname();
 
+export const notifySendArgs = (title: string, body: string): string[] => ['-a', 'shub', '--', title, body];
+
 function desktop(title: string, body: string): void {
   // Callback swallows ENOENT: no notify-send installed means no desktop notifications.
-  execFile('notify-send', ['-a', 'shub', title, body], () => {});
+  // `--` keeps a title like `--help` or `-u critical` from being read as an option.
+  execFile('notify-send', notifySendArgs(title, body), { timeout: 5000 }, () => {});
 }
 
 /** Heartbeats come every 30 s; one missed beat is still "in use". */

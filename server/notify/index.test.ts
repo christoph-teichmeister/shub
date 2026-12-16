@@ -8,7 +8,7 @@ import { EventBus, type Context } from '../context.ts';
 import type { Session } from '../../shared/api.ts';
 import type { Services } from '../services.ts';
 import webpush from 'web-push';
-import { NotifyService } from './index.ts';
+import { NotifyService, notifySendArgs } from './index.ts';
 
 test('VAPID keys are generated once into a 0600 file', () => {
   const stateDir = mkdtempSync(join(tmpdir(), 'shub-notify-'));
@@ -116,4 +116,8 @@ test('401, 403, 404 and 410 push responses delete the subscription, other errors
     (r) => r.endpoint,
   );
   assert.deepEqual(left, ['https://push.example/500']);
+});
+
+test('notify-send gets title and body after `--`, so they cannot act as options', () => {
+  assert.deepEqual(notifySendArgs('--help', '-u critical'), ['-a', 'shub', '--', '--help', '-u critical']);
 });
