@@ -61,9 +61,16 @@ export async function loadMachines(): Promise<void> {
   fleet.selected = await selectedOrigin();
   if (fleet.list.length > 1 && !polling) {
     void pollOthers();
-    polling = setInterval(() => void pollOthers(), POLL_MS);
+    polling = setInterval(() => document.hidden || void pollOthers(), POLL_MS);
+    document.addEventListener('visibilitychange', onVisible);
+  } else if (fleet.list.length <= 1 && polling) {
+    clearInterval(polling);
+    polling = undefined;
+    document.removeEventListener('visibilitychange', onVisible);
   }
 }
+
+const onVisible = () => document.hidden || void pollOthers();
 
 let pollRunning = false;
 
