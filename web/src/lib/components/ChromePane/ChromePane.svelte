@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { storedJson, store } from '../../stored.ts';
   import { wsTarget } from '../../stores/api.ts';
+  import { onResume } from '../../stores/resume.ts';
   import { toast } from '../../stores/toasts.svelte.ts';
   import IconButton from '../IconButton/IconButton.svelte';
   import Menu, { type MenuItem } from '../Menu/Menu.svelte';
@@ -55,28 +56,42 @@
   onMount(() => {
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let delay = 1000;
+    let gen = 0; // a resume while a connect is in flight must not leave two sockets
+    let seq = 0; // frames are decoded async: a late older frame must not overwrite a newer one
+    let drawn = 0;
     const ctx = () => canvas?.getContext('2d');
     let restored = false;
 
     const connect = async () => {
+      const mine = ++gen;
       let target: Awaited<ReturnType<typeof wsTarget>>;
       try {
         target = await wsTarget(`/api/chrome?session=${encodeURIComponent(sessionId)}`);
       } catch {
-        if (!closed) retry = setTimeout(connect, 2000);
+        if (!closed && mine === gen) {
+          retry = setTimeout(connect, delay);
+          delay = Math.min(delay * 2, 5000);
+        }
         return;
       }
-      if (closed) return;
+      if (closed || mine !== gen) return;
       const sock = new WebSocket(target.url, target.protocols);
       ws = sock;
       sock.binaryType = 'blob';
       sock.onopen = () => {
         status = '';
+        delay = 1000;
         fit();
       };
       sock.onmessage = async (m) => {
         if (typeof m.data === 'string') {
-          const msg = JSON.parse(m.data);
+          let msg;
+          try {
+            msg = JSON.parse(m.data);
+          } catch {
+            return;
+          }
           if (msg.t === 'cursor' && canvas) canvas.style.cursor = msg.cursor;
           if (msg.t === 'copy') void navigator.clipboard?.writeText(msg.text).catch(() => {});
           if (msg.t === 'note') toast(msg.text, 'neutral', 2500);
@@ -92,8 +107,11 @@
           }
           return;
         }
-        const bmp = await createImageBitmap(m.data);
-        if (canvas) {
+        const n = ++seq;
+        const bmp = await createImageBitmap(m.data).catch(() => null);
+        if (!bmp) return;
+        if (canvas && n > drawn) {
+          drawn = n;
           if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
             canvas.width = bmp.width;
             canvas.height = bmp.height;
@@ -106,10 +124,21 @@
         if (ws === sock) ws = undefined;
         if (closed) return;
         status = 'Chrome not reachable (desktop only). Retrying...';
-        retry = setTimeout(connect, 2000);
+        retry = setTimeout(connect, delay);
+        delay = Math.min(delay * 2, 5000);
       };
     };
     void connect();
+    // Back from sleep: a socket can look open and be dead, so reconnect now instead of waiting for the backoff.
+    // (No silence watchdog: the server only sends frames when the page changes, a still page is not a dead socket.)
+    const off = onResume(() => {
+      clearTimeout(retry);
+      if (ws) ws.onclose = null;
+      ws?.close();
+      ws = undefined;
+      delay = 1000;
+      void connect();
+    });
 
     let timer: ReturnType<typeof setTimeout>;
     const fit = () => {
@@ -123,6 +152,7 @@
 
     return () => {
       closed = true;
+      off();
       clearTimeout(retry);
       clearTimeout(timer);
       ro.disconnect();
