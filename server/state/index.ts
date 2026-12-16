@@ -1,5 +1,5 @@
 // One sqlite file for all runtime state. Each module owns its tables and creates them via migrate().
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Context } from '../context.ts';
@@ -8,8 +8,12 @@ import type { Services, StateDb } from '../services.ts';
 
 export function openState(stateDir: string): StateDb {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(join(stateDir, 'shub.db'));
+  chmodSync(stateDir, 0o700); // mkdir's mode only applies on creation
+  const file = join(stateDir, 'shub.db');
+  const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  // The db holds the host's private key; -wal/-shm copy the db file's mode, so fixing it once covers them.
+  chmodSync(file, 0o600);
   db.exec(
     'CREATE TABLE IF NOT EXISTS migrations (module TEXT NOT NULL, step INTEGER NOT NULL, PRIMARY KEY (module, step))',
   );
