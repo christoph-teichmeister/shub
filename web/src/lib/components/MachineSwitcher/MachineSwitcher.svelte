@@ -5,6 +5,7 @@
   import Button from '../Button/Button.svelte';
   import Dialog from '../Dialog/Dialog.svelte';
   import Icon from '../Icon/Icon.svelte';
+  import Menu, { type MenuItem } from '../Menu/Menu.svelte';
   import TextField from '../TextField/TextField.svelte';
   import {
     addMachine,
@@ -15,6 +16,21 @@
     waitForApproval,
   } from '../../stores/machines.svelte.ts';
   import { app, ui } from '../../stores/state.svelte.ts';
+
+  /** One chip with the shown machine that opens the others as a menu (the sidebar); otherwise every machine is a chip. */
+  let { compact = false }: { compact?: boolean } = $props();
+  let menuAt = $state<{ x: number; y: number } | null>(null);
+  const shown = $derived(fleet.list.find((m) => m.origin === fleet.selected) ?? fleet.list[0]);
+  const shownState = $derived(fleet.status[shown?.origin ?? '']);
+  const items = $derived<MenuItem[]>([
+    ...fleet.list.map((m) => ({
+      id: m.origin,
+      label: m.name.split('.')[0],
+      hint: label(m.origin),
+      disabled: m.origin === fleet.selected,
+    })),
+    { id: '+', label: 'Add a machine…', separator: true },
+  ]);
 
   let address = $state('');
   let code = $state('');
@@ -109,7 +125,36 @@
   onDestroy(close);
 </script>
 
-{#if fleet.list.length > (ui.phone ? 0 : 1)}
+{#if compact && fleet.list.length > (ui.phone ? 0 : 1) && shown}
+  <button
+    type="button"
+    class="chip compact"
+    class:needs={fleet.list.some((m) => m.origin !== fleet.selected && fleet.status[m.origin]?.needsYou)}
+    class:off={shownState?.state === 'offline' || app.unreachable}
+    aria-haspopup="menu"
+    aria-expanded={!!menuAt}
+    aria-label="Machine {shown.name.split('.')[0]}, {label(shown.origin)}"
+    title="Switch machine"
+    onclick={(e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      menuAt = { x: r.left, y: r.bottom + 4 };
+    }}
+  >
+    <span class="dot" aria-hidden="true"></span>
+    <span class="name">{shown.name.split('.')[0]}</span>
+    <Icon name="chevron-down" size="xs" weight={2} />
+  </button>
+  {#if menuAt}
+    <Menu
+      label="Machines"
+      {items}
+      x={menuAt.x}
+      y={menuAt.y}
+      onselect={(id) => (id === '+' ? (fleet.adding = true) : switchTo(id))}
+      onclose={() => (menuAt = null)}
+    />
+  {/if}
+{:else if !compact && fleet.list.length > (ui.phone ? 0 : 1)}
   <nav class="machines" aria-label="Machines">
     {#each fleet.list as m (m.origin)}
       {@const s = fleet.status[m.origin]}
@@ -195,6 +240,15 @@
   }
 
   /* The shown machine is not a target; every other chip and the + switch or add one. */
+  .compact {
+    flex: none;
+    cursor: pointer;
+  }
+
+  .compact:hover {
+    background: var(--raised);
+  }
+
   .chip:not(.shown) {
     cursor: pointer;
   }

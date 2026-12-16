@@ -16,11 +16,23 @@
     onentry?: (entry: Entry) => void;
     /** Starts folded until the user opens it (plugin sections: their badge is enough at a glance). */
     defaultCollapsed?: boolean;
+    /** Entries as plain navigation rows without a heading or fold; the section badge sits on the first row. */
+    flat?: boolean;
     /** Drop target for dragging projects into this group. */
     ondrop?: (e: DragEvent) => void;
     children?: Snippet;
   }
-  let { title, badge, collapsedBadge, defaultCollapsed = false, entries, onentry, ondrop, children }: Props = $props();
+  let {
+    title,
+    badge,
+    collapsedBadge,
+    defaultCollapsed = false,
+    flat = false,
+    entries,
+    onentry,
+    ondrop,
+    children,
+  }: Props = $props();
   let over = $state(false);
 
   // Remembered per browser; storage can be missing or throw (private window).
@@ -45,21 +57,25 @@
   ondragleave={() => (over = false)}
   ondrop={ondrop ? (e) => ((over = false), ondrop(e)) : undefined}
 >
-  <h2 class="title">
-    <button type="button" class="toggle" aria-expanded={!collapsed} onclick={toggle}>
-      <Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size="xs" weight={2} />
-      <span class="grow">{title}</span>
-    </button>
-    {#if shown}<StatusBadge text={shown.text} tone={shown.tone} />{/if}
-  </h2>
-  {#if entries && !collapsed}
-    <ul class="entries">
-      {#each entries as entry (entry.id)}
+  {#if !flat}<h2 class="title">
+      <button type="button" class="toggle" aria-expanded={!collapsed} onclick={toggle}>
+        <Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size="xs" weight={2} />
+        <span class="grow">{title}</span>
+      </button>
+      {#if shown}<StatusBadge text={shown.text} tone={shown.tone} />{/if}
+    </h2>{/if}
+  {#if entries && (flat || !collapsed)}
+    <ul class="entries" class:flat>
+      {#each entries as entry, i (entry.id)}
         <li>
           {#if entry.url && !entry.embed}
             <a class="entry {entry.tone ?? 'neutral'}" href={entry.url} target="_blank" rel="noreferrer">
-              <span class="entry-title">{entry.title}</span>
-              {#if entry.subtitle}<span class="entry-sub">{entry.subtitle}</span>{/if}
+              {#if flat}<Icon name="board" size="sm" />{/if}
+              <span class="entry-text">
+                <span class="entry-title">{entry.title}</span>
+                {#if entry.subtitle}<span class="entry-sub">{entry.subtitle}</span>{/if}
+              </span>
+              {#if flat && i === 0 && badge}<StatusBadge text={badge.text} tone={badge.tone} />{/if}
             </a>
           {:else}
             <button
@@ -68,8 +84,12 @@
               disabled={!entry.action && !entry.embed}
               onclick={() => onentry?.(entry)}
             >
-              <span class="entry-title">{entry.title}</span>
-              {#if entry.subtitle}<span class="entry-sub">{entry.subtitle}</span>{/if}
+              {#if flat}<Icon name="board" size="sm" />{/if}
+              <span class="entry-text">
+                <span class="entry-title">{entry.title}</span>
+                {#if entry.subtitle}<span class="entry-sub">{entry.subtitle}</span>{/if}
+              </span>
+              {#if flat && i === 0 && badge}<StatusBadge text={badge.text} tone={badge.tone} />{/if}
             </button>
           {/if}
         </li>
@@ -147,8 +167,8 @@
   .entry {
     width: 100%;
     display: flex;
-    flex-direction: column;
-    gap: var(--space-0-5);
+    align-items: center;
+    gap: var(--space-2-5);
     padding: var(--space-1-5) var(--space-2-5);
     border: 0;
     border-radius: var(--radius-sm);
@@ -166,6 +186,14 @@
 
   .entry:hover:not(:disabled) {
     background: var(--raised);
+  }
+
+  .entry-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0-5);
   }
 
   .entry-sub {
@@ -192,6 +220,25 @@
 
   .done .entry-sub {
     color: var(--status-your-turn);
+  }
+
+  /* A flat row is navigation, not an alert: the badge carries the urgency, the row stays calm. */
+  .entries :global(svg) {
+    flex: none;
+    color: var(--muted);
+  }
+
+  .flat .needs-you {
+    background: transparent;
+    color: var(--fg-2);
+  }
+
+  .flat .needs-you:hover {
+    background: var(--raised);
+  }
+
+  .flat .needs-you .entry-sub {
+    color: var(--muted);
   }
 
   .empty {

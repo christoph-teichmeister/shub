@@ -7,6 +7,7 @@
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
   import Icon from '../../components/Icon/Icon.svelte';
   import Kbd from '../../components/Kbd/Kbd.svelte';
+  import Menu from '../../components/Menu/Menu.svelte';
   import MachineSwitcher from '../../components/MachineSwitcher/MachineSwitcher.svelte';
   import ProjectIcon from '../../components/ProjectIcon/ProjectIcon.svelte';
   import ProjectRow from '../../components/ProjectRow/ProjectRow.svelte';
@@ -23,7 +24,7 @@
   import UsageMeters from '../../components/UsageMeters/UsageMeters.svelte';
   import { api } from '../../stores/api.ts';
   import { flip } from 'svelte/animate';
-  import { slide } from 'svelte/transition';
+  import { crossfade, slide } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { isFolded, setFolded } from '../../stores/folded.svelte.ts';
   import { go, href } from '../../stores/router.svelte.ts';
@@ -71,6 +72,7 @@
 
   const globalSession = $derived(app.sessions.find((s) => s.kind === 'global') ?? null);
   const needsYou = $derived(needsYouCount() > 0);
+  let helpAt = $state<{ x: number; y: number } | null>(null);
   const pendingApprovals = $derived(app.approvals.filter((a) => a.state === 'pending').length);
 
   const groups = $derived.by(() => {
@@ -116,6 +118,8 @@
   const glide = reduced ? 0 : 500;
   const FOLD_MS = reduced ? 0 : 280;
   const LAND_MS = 700;
+  // A project folding into the Minimized strip (and back) flies between its row and its tile.
+  const [send, receive] = crossfade({ duration: glide });
   const sinks = (p: ProjectView) => isFolded(p.id) && !sessionsOf(p.id).some(blocksYou);
   let sunkIds = $state<Record<string, boolean>>({});
   let landed = $state<Record<string, boolean>>({});
@@ -185,6 +189,20 @@
           .sort((a, b) => sunk(a) - sunk(b) || a.order - b.order || a.name.localeCompare(b.name))
       : [],
   );
+  // A new session (Alt N, buttons, resume) or a jump into a minimized project unfolds it, so it flies back up into the
+  // Active group instead of staying a tile (the folded ProjectRow, which did this, no longer exists for a tile).
+  const seenCounts: Record<string, number> = {};
+  let seenProject: string | undefined;
+  $effect(() => {
+    const entered = project?.id !== seenProject;
+    seenProject = project?.id;
+    for (const p of app.projects) {
+      const n = sessionsOf(p.id).length;
+      const grew = p.id in seenCounts && n > seenCounts[p.id];
+      seenCounts[p.id] = n;
+      if ((grew || (entered && p.id === project?.id)) && isFolded(p.id)) setFolded(p.id, false);
+    }
+  });
   // Open projects get rows; minimized and counting-down ones shrink to the tile strip below them.
   const openProjects = $derived(activeProjects.filter((p) => sunk(p) === 0));
   const minimizedProjects = $derived(activeProjects.filter((p) => sunk(p) > 0));
@@ -447,12 +465,14 @@
         {#if globalSession}<span class="rail-dot"><StatusDot status={globalSession.status} /></span>{/if}
       </button>
     </div>
-    <MachineSwitcher />
-    <button type="button" class="search" onclick={() => (ui.search = true)}>
-      <Icon name="search" />
-      <span class="grow">Search or add project</span>
-      <Kbd keys="Alt K" />
-    </button>
+    <div class="find">
+      <MachineSwitcher compact />
+      <button type="button" class="search" title="Search or add project (Alt K)" onclick={() => (ui.search = true)}>
+        <Icon name="search" />
+        <span class="grow">Search or add project</span>
+        <Kbd keys="Alt K" />
+      </button>
+    </div>
     <nav class="nav" aria-label="Views">
       <a
         class="nav-item"
@@ -493,6 +513,7 @@
 
   {#each pluginSections as section (section.plugin + section.id)}
     <SidebarSection
+      flat
       title={section.title}
       defaultCollapsed
       badge={section.content.badge}
@@ -513,7 +534,7 @@
     >
       {#each openProjects as p (p.id)}
         {@const list = placeRolled(sessionsOf(p.id))}
-        <div animate:flip={{ duration: glide, easing: cubicOut }}>
+        <div animate:flip={{ duration: glide, easing: cubicOut }} in:receive={{ key: p.id }} out:send={{ key: p.id }}>
           <div>
             <ProjectRow
               dimmed={!!sunkIds[p.id]}
@@ -546,9 +567,12 @@
             {@const list = sessionsOf(p.id)}
             {@const g = grace(p.id)}
             {@const badge = projectBadge(list.map(rolledUp))}
+            {@const count = (status: string) => list.filter((x) => rolledUp(x).status === status).length}
             <a
               class="tile"
               class:selected={p.id === project?.id}
+              in:receive={{ key: p.id }}
+              out:send={{ key: p.id }}
               href={href('p', p.id)}
               aria-label={[
                 p.name,
@@ -565,10 +589,14 @@
               oncontextmenu={(e) => (e.preventDefault(), onprojectmenu({ project: p, x: e.clientX, y: e.clientY }))}
             >
               <ProjectIcon icon={p.resolvedIcon} name={p.name} />
-              {#if g}<span class="tile-tag">{g.text}</span>{:else if list.length}<span class="tile-tag"
-                  >{list.length}</span
-                >{/if}
-              {#if badge}<span class="rail-dot"><StatusDot status={badge.tone} /></span>{/if}
+              {#if g}
+                <span class="tile-tag">{g.text}</span>
+              {:else if badge}
+                <!-- Number and colour say what the open sessions do: orange need you, blue are working. -->
+                <span class="tile-tag {badge.tone}">{count(badge.tone === 'working' ? 'working' : 'needs-you')}</span>
+              {:else if list.length}
+                <span class="tile-tag">{list.length}</span>
+              {/if}
             </a>
           {/each}
         </div>
@@ -696,15 +724,16 @@
       </div>
     {/if}
     {#if app.usage.fiveHour || app.usage.sevenDay}
-      <div class="usage-wrap"><UsageMeters /></div>
+      <div class="usage-wrap"><UsageMeters stacked /></div>
     {/if}
     <div class="footbar">
       <div class="user">
         <span class="avatar" aria-hidden="true">{(app.me?.name ?? 'You').slice(0, 1).toUpperCase()}</span>
         <span class="grow user-text">
           <span class="user-name">{app.me?.name ?? 'You'}</span>
-          <span class="user-sub">{app.connected ? 'Connected' : 'Offline, reconnecting'}</span>
-          <span class="user-sub">v{app.update?.current ?? __APP_VERSION__}</span>
+          <span class="user-sub"
+            >{app.connected ? 'Connected' : 'Offline, reconnecting'} · v{app.update?.current ?? __APP_VERSION__}</span
+          >
         </span>
       </div>
       <a class="rail-item" href={href('settings')} title="Settings"
@@ -712,13 +741,31 @@
             >Update available</span
           >{/if}<span class="visually-hidden">Settings</span></a
       >
-      <button type="button" class="rail-item" title="What the status marks mean" onclick={() => (ui.legend = true)}
-        ><Icon name="info" /><span class="visually-hidden">Status legend</span></button
-      >
-      <button type="button" class="rail-item" title="Shortcuts (Alt ?)" onclick={() => (ui.shortcuts = true)}
-        >?<span class="visually-hidden">Shortcuts</span></button
+      <button
+        type="button"
+        class="rail-item"
+        title="Help: shortcuts and what the status marks mean"
+        aria-haspopup="menu"
+        aria-expanded={!!helpAt}
+        onclick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          helpAt = { x: r.left, y: r.top - 8 };
+        }}>?<span class="visually-hidden">Help</span></button
       >
     </div>
+    {#if helpAt}
+      <Menu
+        label="Help"
+        items={[
+          { id: 'shortcuts', label: 'Shortcuts', hint: 'Alt ?' },
+          { id: 'legend', label: 'What the status marks mean' },
+        ]}
+        x={helpAt.x}
+        y={helpAt.y - 80}
+        onselect={(id) => (id === 'shortcuts' ? (ui.shortcuts = true) : (ui.legend = true))}
+        onclose={() => (helpAt = null)}
+      />
+    {/if}
   {/snippet}
 </Sidebar>
 
@@ -768,6 +815,16 @@
     text-align: left;
     text-decoration: none;
     cursor: pointer;
+  }
+
+  .find {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .find .search {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .filter {
@@ -887,6 +944,18 @@
     color: var(--muted);
     font-size: var(--text-xs);
     line-height: 1.3;
+  }
+
+  .tile-tag.working {
+    border-color: var(--status-working);
+    background: var(--status-working);
+    color: var(--on-accent);
+  }
+
+  .tile-tag.needs-you {
+    border-color: var(--status-needs-you);
+    background: var(--status-needs-you);
+    color: var(--on-accent);
   }
 
   .rail-dot {
