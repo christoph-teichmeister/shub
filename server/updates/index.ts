@@ -298,6 +298,9 @@ export function create(ctx: Context, services: Services, env: NodeJS.ProcessEnv 
           managed();
           const { version = status().latest } = await req.json<{ version?: string }>();
           if (!version || !VERSION.test(version)) throw new HttpError(400, 'version must be a release version');
+          // Older releases carry fixed bugs; going back is Roll back's job, never a typed version (the CLI has --allow-downgrade).
+          if (byVersion(version, current) < 0)
+            throw new HttpError(400, `${version} is older than the running ${current}`);
           launch(['update', '--to', version]);
           services.permissions.log({ actor: req.caller.id, action: 'updates.install', detail: version });
           return { ok: true, version };

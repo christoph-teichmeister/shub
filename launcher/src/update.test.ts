@@ -112,6 +112,17 @@ test('a healthy fake server lets the update through', async () => {
   assert.equal(currentVersion(home), '2026.10.1');
 });
 
+test('--to below the installed version is refused unless the downgrade is explicit', async () => {
+  const { home, deps } = setup();
+  await update(deps, { to: '2026.10.1', channel: 'stable' });
+  await assert.rejects(update(deps, { to: '2026.10.0', channel: 'stable' }), /older than the installed 2026\.10\.1/);
+  assert.equal(currentVersion(home), '2026.10.1');
+  assert.ok(!existsSync(join(home, 'update.lock')), 'lock released');
+  const result = await update(deps, { to: '2026.10.0', channel: 'stable', downgrade: true });
+  assert.equal(result?.ok, true);
+  assert.equal(currentVersion(home), '2026.10.0');
+});
+
 test('a tampered archive is never installed', async () => {
   const { f, home, deps } = setup();
   await update(deps, { to: '2026.10.0', channel: 'stable' });
