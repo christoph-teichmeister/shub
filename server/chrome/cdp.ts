@@ -31,6 +31,9 @@ export class Cdp extends EventEmitter {
       for (const m of f.messages) this.dispatch(m);
     });
     input.on('close', () => this.close(new Error('chrome closed')));
+    // Chrome dying breaks the pipes (EPIPE); an unhandled 'error' would kill the whole server.
+    input.on('error', (e) => this.close(e));
+    out.on('error', (e) => this.close(e));
   }
 
   private dispatch(text: string) {

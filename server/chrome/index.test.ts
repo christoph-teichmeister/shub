@@ -55,3 +55,17 @@ test('deliver builds a paste or a drop script', () => {
   assert.match(deliver(f), /ClipboardEvent\('paste'/);
   assert.match(deliver(f, { x: 3, y: 4 }), /'drop'/);
 });
+
+test('Cdp: a pipe error closes the client instead of going unhandled', async () => {
+  const { PassThrough } = await import('node:stream');
+  const { Cdp } = await import('./cdp.ts');
+  const out = new PassThrough();
+  const input = new PassThrough();
+  const cdp = new Cdp(out, input);
+  let closed = false;
+  cdp.on('close', () => (closed = true));
+  const pending = cdp.send('X');
+  out.emit('error', new Error('EPIPE'));
+  await assert.rejects(pending, /EPIPE/);
+  assert.equal(closed, true);
+});
