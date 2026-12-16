@@ -217,7 +217,8 @@ test('app shell, wordmark and projects render', async ({ page }) => {
 test('status legend lists the five states', async ({ page }) => {
   const { errors } = await mockApi(page);
   await page.goto('/#/');
-  await page.getByRole('button', { name: 'Status legend' }).click();
+  await page.getByRole('button', { name: 'Help' }).click();
+  await page.getByRole('menuitem', { name: 'What the status marks mean' }).click();
   const dialog = page.getByRole('dialog', { name: 'Status legend' });
   for (const state of ['needs you', 'your turn', 'working', 'waiting', 'paused'])
     await expect(dialog.locator('dt').filter({ hasText: state })).toBeVisible();
@@ -371,8 +372,11 @@ test('the machine chips come from the group: one pairing signs the browser in on
   const reloaded = page.waitForEvent('load');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await reloaded;
-  const chips = page.getByRole('navigation', { name: 'Machines' });
-  await expect(chips.getByRole('button', { name: /Laptop/ })).toBeVisible();
+  // The machine chip opens the other machines as a menu.
+  const machine = page.getByRole('button', { name: /^Machine / });
+  await machine.click();
+  await expect(page.getByRole('menuitem', { name: /Laptop/ })).toBeVisible();
+  await page.keyboard.press('Escape');
   // It signs in on the Laptop as the same device, with no pairing there.
   await expect
     .poll(() => calls.find((c) => c.origin === 'https://laptop.tail.ts.net' && c.path === '/api/auth/challenge')?.body)
@@ -384,10 +388,10 @@ test('the machine chips come from the group: one pairing signs the browser in on
   // hidden after a reload although the group still lists it.
   await page.goto('/#/settings/devices');
   await page.getByRole('listitem').filter({ hasText: 'Laptop' }).getByRole('button', { name: 'Remove' }).click();
-  await expect(chips.getByRole('button', { name: /Laptop/ })).toHaveCount(0);
+  await expect(machine).toHaveCount(0); // one machine left: no switcher
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
-  await expect(chips.getByRole('button', { name: /Laptop/ })).toHaveCount(0);
+  await expect(machine).toHaveCount(0);
   expect(calls.some((c) => c.path === '/api/auth/logout')).toBe(false);
   expect(calls.filter((c) => c.path === '/api/group/peers').length).toBeGreaterThan(1);
 });
@@ -446,9 +450,9 @@ test('machines that do not answer show offline after the timeout, and their poll
   await expect.poll(() => asked).toBe(3);
   await page.waitForTimeout(300);
   expect(asked).toBe(3);
-  const chips = page.getByRole('navigation', { name: 'Machines' });
-  await expect(chips.getByRole('button', { name: /Laptop/ })).toHaveAccessibleName(/offline/);
-  await expect(chips.getByRole('button', { name: /Mini/ })).toHaveAccessibleName(/offline/);
+  await page.getByRole('button', { name: /^Machine / }).click();
+  await expect(page.getByRole('menuitem', { name: /Laptop/ })).toHaveAccessibleName(/offline/);
+  await expect(page.getByRole('menuitem', { name: /Mini/ })).toHaveAccessibleName(/offline/);
   expect(errors.filter((e) => !e.includes('401'))).toEqual([]);
 });
 
@@ -1582,7 +1586,7 @@ test('a desktop browser pairs, adds a host, switches between hosts and starts ov
   await page.getByLabel('Access token').fill('secret');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('link', { name: 'ai-portal' }).first()).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Machines' })).toHaveCount(0); // one host: no switcher
+  await expect(page.getByRole('button', { name: /^Machine / })).toHaveCount(0); // one host: no switcher
 
   // A second host: pair by address and code from Settings > Devices; it approves at once in this mock.
   await page.route('https://pc.example.ts.net/api/health', (r) =>
@@ -1605,10 +1609,11 @@ test('a desktop browser pairs, adds a host, switches between hosts and starts ov
   await expect
     .poll(() => calls.some((c) => c.origin === 'https://pc.example.ts.net' && c.path === '/api/sessions'))
     .toBe(true);
-  const chips = page.getByRole('navigation', { name: 'Machines' });
-  await expect(chips.getByRole('button', { name: /pc/ })).toHaveAttribute('aria-current', 'true');
-  await chips.getByRole('button', { name: /laptop/ }).click();
-  await expect(chips.getByRole('button', { name: /laptop/ })).toHaveAttribute('aria-current', 'true');
+  const machine = page.getByRole('button', { name: /^Machine / });
+  await expect(machine).toHaveAccessibleName(/pc.*shown/);
+  await machine.click();
+  await page.getByRole('menuitem', { name: /laptop/ }).click();
+  await expect(machine).toHaveAccessibleName(/laptop.*shown/);
 
   // Site data cleared: the host forgot the key (404), the app drops it and offers the sign-in again.
   await page.route('**/api/auth/challenge', (r) =>

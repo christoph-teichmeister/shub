@@ -4,7 +4,7 @@
   import { toastError } from '../../stores/toasts.svelte.ts';
   import Button from '../Button/Button.svelte';
   import Dialog from '../Dialog/Dialog.svelte';
-  import StatusBadge from '../StatusBadge/StatusBadge.svelte';
+  import Icon from '../Icon/Icon.svelte';
 
   /** `list` draws the open conflicts as rows (Settings > Sync); otherwise just the header badge. */
   let { list = false }: { list?: boolean } = $props();
@@ -44,8 +44,10 @@
       {/each}
     </ul>
   {:else}
-    <button type="button" class="badge" onclick={() => (key = app.conflicts[0].key)}>
-      <StatusBadge text="{app.conflicts.length} sync conflict{app.conflicts.length > 1 ? 's' : ''}" tone="needs-you" />
+    <button type="button" class="bar" onclick={() => (key = app.conflicts[0].key)}>
+      <Icon name="warning" size="sm" />
+      <span class="grow">{app.conflicts.length} sync conflict{app.conflicts.length > 1 ? 's' : ''}</span>
+      <span class="review">Review</span>
     </button>
   {/if}
 {:else if list}
@@ -82,9 +84,34 @@
 </Dialog>
 
 <style>
-  .badge {
-    all: unset;
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: var(--size-control);
+    padding: 0 var(--space-2-5);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--status-needs-you-bg);
+    color: var(--status-needs-you-fg);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
     cursor: pointer;
+  }
+
+  .bar :global(svg) {
+    color: var(--status-needs-you);
+  }
+
+  .grow {
+    flex: 1 1 auto;
+    text-align: left;
+  }
+
+  .review {
+    text-decoration: underline;
   }
 
   .grid {

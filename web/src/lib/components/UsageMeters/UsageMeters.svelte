@@ -8,6 +8,7 @@
 
   const MODES = ['7d', 'work', 'both'] as const;
   const MODE_LABEL = { '7d': '7d', work: 'Mo–Fr', both: '7d+Fr' };
+  let { stacked = false }: { stacked?: boolean } = $props();
   let mode = $state<(typeof MODES)[number]>(MODES.find((m) => m === stored('shub.usage7dPace')) ?? '7d');
   const cycle = () => {
     mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
@@ -16,7 +17,7 @@
 </script>
 
 {#if app.usage.fiveHour || app.usage.sevenDay}
-  <div class="usage">
+  <div class="usage" class:stacked>
     {#each [['5h', app.usage.fiveHour, 5 * 3600], ['7d', app.usage.sevenDay, 7 * 86400]] as const as [label, l, win] (label)}
       {#if l}
         {@const seven = label === '7d'}
@@ -81,7 +82,21 @@
   }
 
   .meter-label {
+    min-width: var(--label-w, 0);
     white-space: nowrap;
+  }
+
+  /* The sidebar footer: one full-width bar per limit, the percentages lined up, the pace only in the tooltip. */
+
+  /* The sidebar footer: one full-width bar per limit, the percentages lined up, the pace only in the tooltip. */
+  .stacked {
+    --label-w: var(--space-6);
+    --bar-h: var(--space-1-5);
+    --pct-w: var(--space-8);
+    --pace-display: none;
+
+    flex-direction: column;
+    gap: var(--space-2-5);
   }
 
   .clickable .meter-label {
@@ -96,7 +111,7 @@
   .meter-bar {
     flex: 1 1 auto;
     min-width: var(--space-8);
-    height: var(--space-1);
+    height: var(--bar-h, var(--space-1));
     border-radius: var(--radius-pill);
     background: var(--raised);
     overflow: hidden;
@@ -113,6 +128,7 @@
   }
 
   .meter-pace {
+    display: var(--pace-display, inline);
     color: color-mix(in srgb, var(--status-your-turn) 70%, var(--muted));
   }
 
@@ -127,6 +143,11 @@
 
   .meter.danger .meter-bar > .used {
     background: var(--pink);
+  }
+
+  .meter-pct {
+    min-width: var(--pct-w, 0);
+    text-align: right;
   }
 
   .meter.warn .meter-pct {
