@@ -264,6 +264,24 @@ test('wrong pairing codes are counted per caller: a stranger locks only himself'
   h.close();
 });
 
+test('an app origin joins the allow-list only after approval, and only as an http(s) origin', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const h = host();
+  const jwk = () => generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+  const redeem = async (origin: string | null) =>
+    h.auth.redeemPairing((await h.auth.startPairing()).code, 'x', jwk(), origin);
+  const evil = await redeem('https://Evil.example');
+  assert.deepEqual(h.auth.appOrigins(), []); // pending: not trusted yet
+  h.auth.approve(evil.id);
+  assert.deepEqual(h.auth.appOrigins(), ['https://evil.example']);
+  for (const bad of ['null', 'javascript:alert(1)', 'not a url', 'file:///etc/passwd']) {
+    const d = await redeem(bad);
+    h.auth.approve(d.id);
+  }
+  assert.deepEqual(h.auth.appOrigins(), ['https://evil.example']); // junk is stored as no origin
+  h.close();
+});
+
 test('a second host refuses a pending or revoked device, and a nonce relayed from the first host', async () => {
   const { generateKeyPairSync, sign } = await import('node:crypto');
   const { challengeMessage } = await import('../../shared/api.ts');

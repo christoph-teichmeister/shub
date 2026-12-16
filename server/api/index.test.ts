@@ -525,8 +525,16 @@ test("another machine's app pairs cross-origin with a short code and may call th
   });
   assert.equal(redeem.status, 200);
   assert.equal(redeem.headers.get('access-control-allow-origin'), app);
+  const { device } = await redeem.json();
 
-  // Now the app's origin is known: CORS answers, a third origin still does not.
+  // Pending: the origin is not trusted yet, but the app can poll the challenge and sees 409.
+  assert.equal((await foreign('GET', '/api/devices', app)).status, 403);
+  const polled = await foreign('POST', '/api/auth/challenge', app, { deviceId: device.id });
+  assert.equal(polled.status, 409);
+  assert.equal(polled.headers.get('access-control-allow-origin'), app);
+
+  // Approved: the app's origin is known: CORS answers, a third origin still does not.
+  (services.auth as unknown as auth.AuthService).approve(device.id);
   const health = await foreign('GET', '/api/health', app);
   assert.equal(health.headers.get('access-control-allow-origin'), app);
   assert.equal(typeof (await health.json()).machine, 'string');
