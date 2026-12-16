@@ -86,19 +86,31 @@
     document.addEventListener('visibilitychange', onShow);
     return () => document.removeEventListener('visibilitychange', onShow);
   });
+  let fetchedAt = 0;
+  let fetchedIds = '';
+  let fetchGen = 0; // a skipped refetch must not cancel the run in flight, so no effect cleanup
   $effect(() => {
-    void visibleTick; // refetch when the phone comes back from the background
+    void visibleTick; // refetch when the phone comes back from the background, at most once a minute
+    const now = Date.now();
+    if (projectIds === fetchedIds && now - fetchedAt < 60_000) return;
+    fetchedAt = now;
+    fetchedIds = projectIds;
     const ids = projectIds ? projectIds.split(',') : [];
-    let stale = false;
-    void Promise.all(ids.map((id) => api<OldSession[]>('oldSessions', { params: { id } }).catch(() => []))).then(
-      (lists) =>
-        stale ||
+    const gen = ++fetchGen;
+    const lists: OldSession[][] = [];
+    // A few requests at a time: 30 projects must not mean 30 parallel GETs.
+    const next = async () => {
+      for (let id; (id = ids.shift()) !== undefined;)
+        lists.push(await api<OldSession[]>('oldSessions', { params: { id } }).catch(() => []));
+    };
+    void Promise.all([next(), next(), next(), next()]).then(
+      () =>
+        gen !== fetchGen ||
         (others = lists
           .flat()
           .filter((o) => o.host && o.resumable !== false)
           .slice(0, 20)),
     );
-    return () => (stale = true);
   });
   async function resumeOther(o: OldSession) {
     const s = await startSession({
