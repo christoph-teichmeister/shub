@@ -42,7 +42,18 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
     throw new CliError(unreachable(baseUrl()));
   }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // a proxy's HTML error page, not our API
+    const snippet = text
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 200);
+    throw new CliError(`${method} ${path} failed (${res.status}): ${snippet || 'response is not JSON'}`);
+  }
   if (!res.ok) throw new CliError(`${method} ${path} failed (${res.status}): ${data?.error ?? text}`);
   return data as T;
 }
