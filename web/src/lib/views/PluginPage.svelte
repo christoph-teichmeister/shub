@@ -1,7 +1,6 @@
 <script lang="ts">
   // A plugin's sidebar entry with `embed` and a loopback url, shown as a full tab through the preview proxy
   // (same iframe rules as BrowserPanel, but no address bar or tabs).
-  import { onMount } from 'svelte';
   import EmptyState from '../components/EmptyState/EmptyState.svelte';
   import { parsePreviewTarget, previewOrigin } from '../preview.ts';
   import { api } from '../stores/api.ts';
@@ -10,12 +9,6 @@
   let { plugin, entryId }: { plugin: string; entryId: string } = $props();
 
   let token = $state('');
-  onMount(() => {
-    api<{ token: string }>('previewToken').then(
-      (r) => (token = r.token),
-      () => {},
-    );
-  });
 
   const entry = $derived(
     app.plugins
@@ -24,6 +17,14 @@
       .find((e) => e.id === entryId),
   );
   const target = $derived(entry?.url ? parsePreviewTarget(entry.url) : null);
+  $effect(() => {
+    token = '';
+    if (!target) return;
+    api<{ token: string }>('previewToken', { params: { port: String(target.port) } }).then(
+      (r) => (token = r.token),
+      () => {},
+    );
+  });
 </script>
 
 {#if !entry || !target}

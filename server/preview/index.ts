@@ -1,18 +1,22 @@
 // Session browser backend: a request for p<port>-<token>.localhost:<shubPort> is proxied to 127.0.0.1:<port>, so the web
 // app can frame a session's dev server (and pop it out) on its own origin. Handled before the Host/Origin guard and
-// auth: shub's credentials never reach these origins. The token (per process, handed to the user by
-// GET /api/preview/token) in the host is a capability: loopback alone is not enough, any local program or website
+// auth: shub's credentials never reach these origins. The token (hmac of the port under a per-process secret, handed
+// to the user by GET /api/preview/token/:port, so a framed app cannot reach other ports) in the host is a capability: loopback alone is not enough, any local program or website
 // could otherwise use the proxy. A preview-shaped host with a wrong or missing token gets 403.
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { request, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { ROUTES } from '../../shared/api.ts';
-import { requireUser } from '../api/router.ts';
+import { HttpError, requireUser } from '../api/router.ts';
 import type { ShubModule } from '../module.ts';
 
 const HOST = /^p(\d{4,5})(?:-([0-9a-f]+))?\.localhost(?::(\d+))?$/;
-export const previewToken = randomBytes(12).toString('hex');
+/** The per-process secret; the host carries only portToken(secret, port). */
+export const previewToken = randomBytes(24).toString('hex');
+
+export const portToken = (secret: string, port: number) =>
+  createHmac('sha256', secret).update(String(port)).digest('hex').slice(0, 24);
 
 export function create(): { module: ShubModule } {
   return {
@@ -21,16 +25,18 @@ export function create(): { module: ShubModule } {
       routes(router) {
         router.add(ROUTES.previewToken, (req) => {
           requireUser(req.caller);
-          return { token: previewToken };
+          const port = Number(req.params.port);
+          if (!validPort(port, 0)) throw new HttpError(400, 'Not a previewable port');
+          return { token: portToken(previewToken, port) };
         });
       },
     },
   };
 }
 
-function tokenOk(given: string | undefined, token: string): boolean {
+function tokenOk(given: string | undefined, secret: string, port: number): boolean {
   const a = Buffer.from(given ?? '');
-  const b = Buffer.from(token);
+  const b = Buffer.from(portToken(secret, port));
   return a.length === b.length && timingSafeEqual(a, b);
 }
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -49,9 +55,9 @@ export function validPort(port: number, shubPort: number): boolean {
 /** The upstream port when `host` is a preview host for this shub, else null (also for a refused port). */
 export function previewPort(host: string | undefined, shubPort: number, token: string): number | null {
   const m = HOST.exec((host ?? '').toLowerCase());
-  if (!m || !tokenOk(m[2], token) || (m[3] !== undefined && Number(m[3]) !== shubPort)) return null;
+  if (!m || (m[3] !== undefined && Number(m[3]) !== shubPort)) return null;
   const port = Number(m[1]);
-  return validPort(port, shubPort) ? port : null;
+  return validPort(port, shubPort) && tokenOk(m[2], token, port) ? port : null;
 }
 
 /** Drops x-frame-options and frame-ancestors so shub can frame the app; a CSP left empty goes away. */
@@ -71,7 +77,7 @@ export function frameable(headers: IncomingMessage['headers']): IncomingMessage[
 export function rewriteLocation(location: string, shubPort: number, token: string): string {
   const m = /^https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)(?=[/?#]|$)/i.exec(location);
   if (!m || !validPort(Number(m[1]), shubPort)) return location;
-  return `http://p${m[1]}-${token}.localhost:${shubPort}` + location.slice(m[0].length);
+  return `http://p${m[1]}-${portToken(token, Number(m[1]))}.localhost:${shubPort}` + location.slice(m[0].length);
 }
 
 /** The frame is cross-site to shub's top page, so cookies need SameSite=None; Secure. Domain is dropped (host-only). */

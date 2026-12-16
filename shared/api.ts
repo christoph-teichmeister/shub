@@ -901,7 +901,7 @@ export const ROUTES = {
   serviceInspect: 'GET /api/services/:containerId/inspect',
   sessionBrowser: 'POST /api/sessions/:id/browser', // { url } shows an http(s) page in the Chrome pane next to that session (desktop)
   chromeResync: 'POST /api/chrome/resync', // user only: next Chrome pane start copies the real Chrome profile again
-  previewToken: 'GET /api/preview/token', // -> { token } for the session browser's p<port>-<token>.localhost hosts, user only
+  previewToken: 'GET /api/preview/token/:port', // -> { token } valid for that port only, for the session browser's p<port>-<token>.localhost hosts, user only
 
   hook: 'POST /api/hooks/:event', // Claude Code hooks, auth by per-session token
   guard: 'POST /api/guard', // PreToolUse hook: deny changes to a protected main checkout, per-session token
