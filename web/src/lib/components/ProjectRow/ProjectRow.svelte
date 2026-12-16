@@ -65,6 +65,8 @@
   const foldable = $derived(!!children && sessions.length > 0);
   // Folded rows hide the sessions, so the meta line tells how many there are.
   const folded = $derived(foldable && (collapsed || hold));
+  // Unfolded, the session rows below already show each state; the badge is only for the folded row.
+  const showBadge = $derived(badge && !(foldable && !folded));
   const nActions = $derived(1 + (project.remoteUrl ? 1 : 0) + (project.missing ? 0 : 1));
   function toggle() {
     setFolded(project.id, !collapsed);
@@ -103,11 +105,11 @@
       <ProjectIcon icon={project.resolvedIcon} name={project.name} />
       <span class="text">
         <span class="name">{project.name}</span>
-        {#if countdown || badge || folded}
+        {#if countdown || showBadge || folded}
           <span class="meta">
             {#if countdown}
               <span title="Leaves the Active group in {countdown}">Leaves in {countdown}</span>
-            {:else if badge}
+            {:else if showBadge && badge}
               <span class="state {badge.tone}"><i></i>{badge.text}</span>
             {/if}
             {#if folded}
