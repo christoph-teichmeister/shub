@@ -124,7 +124,8 @@ export class AuthService implements Auth {
   #tokenHash = '';
   #clients = new Map<string, { kind: ClientKind; id: string }>();
   #pairings = new Map<string, { expires: number; host: string }>(); // code -> expiry (ms) and the host that made it
-  #pairingMisses = 0;
+  /** Wrong pairing codes per caller (remote address + Origin): one stranger cannot lock pairing for everybody. */
+  #pairingMisses = new Map<string, number>();
   #challenges = new Map<string, { deviceId: string; expires: number }>(); // nonce -> device
   #deviceTokens = new Map<string, { deviceId: string; expires: number }>(); // token hash -> device
 
@@ -376,7 +377,7 @@ export class AuthService implements Auth {
     const code = newCode();
     const expires = now + PAIRING_TTL_MS;
     this.#pairings.set(code, { expires, host: machineName() });
-    this.#pairingMisses = 0;
+    this.#pairingMisses.clear();
     const base = publicUrl(this.#services.config.get()) ?? `http://127.0.0.1:${this.#ctx.port}`;
     const url = `${base}/pair/${code}`;
     const qrSvg = await QRCode.toString(url, { type: 'svg', margin: 1 });
@@ -390,13 +391,17 @@ export class AuthService implements Auth {
     publicKey: unknown,
     appOrigin: string | null = null,
     kind: unknown = 'phone',
+    remote = '',
   ): Device {
     const key = parsePublicKey(publicKey);
-    if (this.#pairingMisses >= MAX_PAIRING_MISSES) throw new HttpError(429, 'too many wrong codes; make a new one');
+    // shortcut: behind `tailscale serve` every peer shares 127.0.0.1; the Origin part still separates web pages.
+    const caller = `${remote}|${appOrigin ?? ''}`.slice(0, 300);
+    if ((this.#pairingMisses.get(caller) ?? 0) >= MAX_PAIRING_MISSES)
+      throw new HttpError(429, 'too many wrong codes; make a new one');
     const normalized = typeof code === 'string' ? normalizeCode(code) : '';
     const pairing = this.#pairings.get(normalized);
     if (!pairing) {
-      this.#pairingMisses++;
+      this.#pairingMisses.set(caller, (this.#pairingMisses.get(caller) ?? 0) + 1);
       throw new HttpError(401, 'unknown or used pairing code');
     }
     this.#pairings.delete(normalized);

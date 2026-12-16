@@ -70,7 +70,16 @@ export function routes(auth: AuthService, router: Router): void {
       const body = await req.json<{ code?: unknown; deviceName?: unknown; publicKey?: unknown; kind?: unknown }>();
       // Another machine's app pairs cross-origin; remember its origin so it may call this machine later.
       const origin = req.raw.headers.origin?.toLowerCase() ?? null;
-      return { device: auth.redeemPairing(body.code, deviceName(body, req.raw), body.publicKey, origin, body.kind) };
+      return {
+        device: auth.redeemPairing(
+          body.code,
+          deviceName(body, req.raw),
+          body.publicKey,
+          origin,
+          body.kind,
+          req.raw.socket.remoteAddress,
+        ),
+      };
     },
     { public: true },
   );
