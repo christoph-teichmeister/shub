@@ -25,7 +25,7 @@
   import { flip } from 'svelte/animate';
   import { slide } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
-  import { isFolded } from '../../stores/folded.svelte.ts';
+  import { isFolded, setFolded } from '../../stores/folded.svelte.ts';
   import { go, href } from '../../stores/router.svelte.ts';
   import {
     app,
@@ -185,8 +185,9 @@
           .sort((a, b) => sunk(a) - sunk(b) || a.order - b.order || a.name.localeCompare(b.name))
       : [],
   );
-  // The label row opens in front of the first minimized project.
-  const firstSunkId = $derived(activeProjects.find((p) => sunk(p) === 1)?.id);
+  // Open projects get rows; minimized and counting-down ones shrink to the tile strip below them.
+  const openProjects = $derived(activeProjects.filter((p) => sunk(p) === 0));
+  const minimizedProjects = $derived(activeProjects.filter((p) => sunk(p) > 0));
   async function toggleActiveGroup() {
     if (!app.config) return;
     const activeGroup = !app.config.activeGroup;
@@ -433,8 +434,6 @@
     <div class="brand">
       <Wordmark accent={project?.accent} {needsYou} />
       <span class="grow"></span>
-      {@render overviewButton()}
-      {@render statsButton()}
       {@render gameButton()}
       <button
         type="button"
@@ -454,6 +453,18 @@
       <span class="grow">Search or add project</span>
       <Kbd keys="Alt K" />
     </button>
+    <nav class="nav" aria-label="Views">
+      <a
+        class="nav-item"
+        href={href('overview')}
+        title="All running sessions as live terminals, normally up to 6 (Alt O)"
+      >
+        <Icon name="grid" /><span>Overview</span>
+      </a>
+      <a class="nav-item" href={href('stats')} title="Time, tokens, limits, tools">
+        <Icon name="chart" /><span>Stats</span>
+      </a>
+    </nav>
     <div class="filter">
       <div class="segments" role="group" aria-label="Show projects">
         <button
@@ -500,16 +511,10 @@
       entries={activeProjects.length ? undefined : []}
       ondrop={() => dropActive(null)}
     >
-      {#each activeProjects as p (p.id)}
+      {#each openProjects as p (p.id)}
         {@const list = placeRolled(sessionsOf(p.id))}
-        {@const g = grace(p.id)}
         <div animate:flip={{ duration: glide, easing: cubicOut }}>
-          {#if p.id === firstSunkId}
-            <div class="minimized" transition:slide={{ duration: glide ? 250 : 0 }}>
-              <span>Minimized</span><span class="rule"></span>
-            </div>
-          {/if}
-          <div style:opacity={g?.opacity}>
+          <div>
             <ProjectRow
               dimmed={!!sunkIds[p.id]}
               pulse={!!landed[p.id]}
@@ -519,7 +524,6 @@
               href={href('p', p.id)}
               settingsHref={href('settings', 'project', p.id)}
               selected={p.id === project?.id}
-              countdown={g?.text}
               ondragstart={(e) => {
                 dragId = p.id;
                 e.dataTransfer?.setData('text/plain', p.name);
@@ -533,6 +537,42 @@
           </div>
         </div>
       {/each}
+      {#if minimizedProjects.length}
+        <div class="minimized" transition:slide={{ duration: glide ? 250 : 0 }}>
+          <span>Minimized</span><span class="count">{minimizedProjects.length}</span><span class="rule"></span>
+        </div>
+        <div class="strip">
+          {#each minimizedProjects as p (p.id)}
+            {@const list = sessionsOf(p.id)}
+            {@const g = grace(p.id)}
+            {@const badge = projectBadge(list.map(rolledUp))}
+            <a
+              class="tile"
+              class:selected={p.id === project?.id}
+              href={href('p', p.id)}
+              aria-label={[
+                p.name,
+                list.length ? plural(list.length, 'session') : 'closing',
+                g && `Leaves the Active group in ${g.text}`,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+              title={[p.name, ...list.map((s) => `${s.name}: ${s.status}`), g && `Leaves the Active group in ${g.text}`]
+                .filter(Boolean)
+                .join('\n')}
+              style:opacity={g?.opacity}
+              onclick={() => isFolded(p.id) && setFolded(p.id, false)}
+              oncontextmenu={(e) => (e.preventDefault(), onprojectmenu({ project: p, x: e.clientX, y: e.clientY }))}
+            >
+              <ProjectIcon icon={p.resolvedIcon} name={p.name} />
+              {#if g}<span class="tile-tag">{g.text}</span>{:else if list.length}<span class="tile-tag"
+                  >{list.length}</span
+                >{/if}
+              {#if badge}<span class="rail-dot"><StatusDot status={badge.tone} /></span>{/if}
+            </a>
+          {/each}
+        </div>
+      {/if}
     </SidebarSection>
   {:else}
     {#each groups as group (group.name)}
@@ -793,6 +833,60 @@
 
   .rail-item.selected {
     background: var(--raised);
+  }
+
+  .nav {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0-5);
+  }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    min-height: var(--size-control);
+    padding: 0 var(--space-2-5);
+    border-radius: var(--radius-md);
+    color: var(--fg-2);
+    text-decoration: none;
+  }
+
+  .nav-item:hover {
+    background: var(--raised);
+    color: var(--fg);
+  }
+
+  .strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    padding: var(--space-1) var(--space-2-5) var(--space-2);
+  }
+
+  .tile {
+    position: relative;
+    display: flex;
+    color: var(--fg-2);
+    border-radius: var(--radius-md);
+  }
+
+  .tile:hover,
+  .tile.selected {
+    background: var(--raised);
+  }
+
+  .tile-tag {
+    position: absolute;
+    right: calc(-1 * var(--space-1-5));
+    bottom: calc(-1 * var(--space-1));
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-xs);
+    border: var(--hairline) solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    line-height: 1.3;
   }
 
   .rail-dot {

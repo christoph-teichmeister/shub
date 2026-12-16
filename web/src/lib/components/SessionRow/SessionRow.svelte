@@ -51,6 +51,17 @@
   }
   let over = $state<'before' | 'after' | null>(null);
   const fill = $derived(contextFill(session));
+  // What the row says beyond its status: the open question, what it waits for, or the work running in the background.
+  const detail = $derived.by(() => {
+    const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+    if (session.pendingPermission) return session.pendingPermission.summary;
+    if (session.waitingFor) return `Waiting for ${session.waitingFor}`;
+    const parts = [
+      session.agents?.length && n(session.agents.length, 'subagent'),
+      session.shells && n(session.shells, 'shell'),
+    ];
+    return parts.filter(Boolean).join(' · ') || null;
+  });
   const half = (e: DragEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     return e.clientY > r.top + r.height / 2 ? 'after' : 'before';
@@ -107,7 +118,10 @@
         .join('\n') || undefined}
     >
       <StatusDot status={session.status} idle={idleWithAgents(session)} />
-      <span class="name">{session.name}</span>
+      <span class="text">
+        <span class="name">{session.name}</span>
+        {#if detail && !closing}<span class="detail">{detail}</span>{/if}
+      </span>
       {#if session.automated}<span class="auto" title="Automated: does not count toward your break limits">auto</span
         >{/if}
       <span class="status"
@@ -243,8 +257,26 @@
     color: var(--fg);
   }
 
-  .name {
+  .text {
     flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+
+  .needs-you .detail {
+    color: var(--status-needs-you-fg);
+  }
+
+  .name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -273,7 +305,7 @@
   }
 
   /* muted on raised is below 4.5:1 */
-  :where(.row:hover, .row:focus-within, .selected) .status {
+  :where(.row:hover, .row:focus-within, .selected) :is(.status, .detail) {
     color: var(--fg-2);
   }
 
@@ -290,12 +322,13 @@
     color: var(--status-needs-you-fg);
   }
 
-  .working .status {
-    color: var(--status-working);
-  }
-
   .your-turn .status {
     color: var(--status-your-turn);
+  }
+
+  /* Working is the common case: the dot says it, the word would repeat on every row. */
+  .working:not(.booting) .status {
+    display: none;
   }
 
   .row:has(.actions):hover .status,
