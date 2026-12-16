@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, statSync } from 'node:fs';
+import { chmodSync, mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openState } from './index.ts';
@@ -22,4 +22,14 @@ test('migrate runs each statement once, also across reopen', () => {
       .map((r) => r.a),
     [1, 2],
   );
+});
+
+test('openState tightens the modes of an existing state dir and db', () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'shub-state-')), 'state');
+  openState(dir).db.close();
+  chmodSync(dir, 0o755);
+  chmodSync(join(dir, 'shub.db'), 0o644);
+  openState(dir).db.close();
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  assert.equal(statSync(join(dir, 'shub.db')).mode & 0o777, 0o600);
 });
