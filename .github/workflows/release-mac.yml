@@ -1,0 +1,104 @@
+name: release-mac
+# Adds the Mac archives to a release after the `release` run is done. Split from release.yml because GitHub's macOS
+# runners are scarce (a job can wait 15+ minutes or be given up, 2026-11-18 beta.69, 2026-12-16): inside release.yml the
+# waiting run held the per-branch concurrency group and delayed every following release. Until this finishes, a Mac
+# reports "no build for this platform" (launcher/src/update.ts); a failed build means it gets the next release.
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-mac-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      # The tag the release run created on this commit. None (no release) or Mac archives already there: nothing to do.
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tag=$(git tag --points-at "$SHA" 'v*' | head -1)
+          if [ -z "$tag" ]; then echo "no release tag on $SHA"; exit 0; fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -q darwin; then echo "$tag has Mac archives"; exit 0; fi
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+  build-mac:
+    needs: version
+    if: needs.version.outputs.version != ''
+    strategy:
+      matrix:
+        include:
+          - target: darwin-arm64
+            os: macos-15
+          - target: darwin-x64
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCHIVE: release/shub-${{ needs.version.outputs.version }}-${{ matrix.target }}.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: ./.github/actions/build-archive
+        with:
+          target: ${{ matrix.target }}
+
+  # Adds the Mac archives to the published release and signs SHA256SUMS again over all of them (one upload, so the
+  # sums and their signature change together). Nothing to do when no Mac build finished.
+  publish-mac:
+    needs: [version, build-mac]
+    if: ${{ !cancelled() && needs.version.outputs.version != '' }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: archive-*
+          path: release
+          merge-multiple: true
+      # The Linux archives and bundle manifests are already on the release; sign needs them next to the Mac ones.
+      - name: Linux archives from the release
+        run: gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir release --skip-existing --pattern '*.tar.gz' --pattern '*.bundle.json'
+      - name: Sign SHA256SUMS over everything
+        id: sign
+        env:
+          SHUB_RELEASE_SIGNING_KEY: ${{ secrets.SHUB_RELEASE_SIGNING_KEY }}
+        run: |
+          if ! ls release/*darwin*.tar.gz >/dev/null 2>&1; then echo "no Mac archive, nothing to add"; exit 0; fi
+          node --no-warnings scripts/release/release.ts sign release
+          echo "added=true" >> "$GITHUB_OUTPUT"
+      - name: Upload
+        if: steps.sign.outputs.added == 'true'
+        run: gh release upload "v$VERSION" release/*darwin* release/SHA256SUMS release/SHA256SUMS.sig --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Notify installs
+        if: steps.sign.outputs.added == 'true'
+        run: curl -fsS -m 10 -d "$VERSION" https://ntfy.sh/christoph-teichmeister-shub-releases || true

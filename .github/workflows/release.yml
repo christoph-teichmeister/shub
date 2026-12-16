@@ -1,4 +1,5 @@
 name: release
+# Mac archives follow in release-mac.yml, after this run ends, so scarce macOS runners never hold the queue below.
 # Merge into develop = beta, merge into main = stable. Fully automatic once the checks pass; see docs/RELEASING.md.
 # The version is computed from the existing v* tags (scripts/release/release.ts version), never committed.
 on:
@@ -57,32 +58,6 @@ jobs:
         with:
           target: ${{ matrix.target }}
 
-  # The two macOS builds never delay the release: GitHub's macOS runners are scarce (a job can wait 15+ minutes for one,
-  # or be given up with "not acquired by Runner", 2026-11-18 beta.69). publish-mac adds whatever finished to the
-  # already published release; until then the updater on that Mac reports "no build for this platform"
-  # (launcher/src/update.ts), and a failed build means it gets the next release.
-  build-mac:
-    needs: version
-    if: needs.version.outputs.version != ''
-    strategy:
-      matrix:
-        include:
-          - target: darwin-arm64
-            os: macos-15
-          - target: darwin-x64
-            os: macos-15-intel
-    runs-on: ${{ matrix.os }}
-    continue-on-error: true
-    timeout-minutes: 20
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-      ARCHIVE: release/shub-${{ needs.version.outputs.version }}-${{ matrix.target }}.tar.gz
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/build-archive
-        with:
-          target: ${{ matrix.target }}
-
   publish:
     needs: [version, build]
     runs-on: ubuntu-24.04
@@ -123,42 +98,4 @@ jobs:
             --title "shub $VERSION" --notes-file notes.md $prerelease
       # Running installs listen on this ntfy topic and check for updates at once (server/updates); best effort.
       - name: Notify installs
-        run: curl -fsS -m 10 -d "$VERSION" https://ntfy.sh/christoph-teichmeister-shub-releases || true
-
-  # Adds the Mac archives to the published release and signs SHA256SUMS again over all of them (one upload, so the
-  # sums and their signature change together). Nothing to do when no Mac build finished.
-  publish-mac:
-    needs: [version, publish, build-mac]
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
-    runs-on: ubuntu-24.04
-    environment: release
-    permissions:
-      contents: write
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: archive-*
-          path: release
-          merge-multiple: true
-      - name: Sign SHA256SUMS over everything
-        id: sign
-        env:
-          SHUB_RELEASE_SIGNING_KEY: ${{ secrets.SHUB_RELEASE_SIGNING_KEY }}
-        run: |
-          if ! ls release/*darwin*.tar.gz >/dev/null 2>&1; then echo "no Mac archive, nothing to add"; exit 0; fi
-          node --no-warnings scripts/release/release.ts sign release
-          echo "added=true" >> "$GITHUB_OUTPUT"
-      - name: Upload
-        if: steps.sign.outputs.added == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "v$VERSION" release/*darwin* release/SHA256SUMS release/SHA256SUMS.sig --clobber --repo "$GITHUB_REPOSITORY"
-      - name: Notify installs
-        if: steps.sign.outputs.added == 'true'
         run: curl -fsS -m 10 -d "$VERSION" https://ntfy.sh/christoph-teichmeister-shub-releases || true
