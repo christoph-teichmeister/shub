@@ -5,7 +5,6 @@
   import { projectBadge } from '../../status.ts';
   import IconButton from '../IconButton/IconButton.svelte';
   import ProjectIcon from '../ProjectIcon/ProjectIcon.svelte';
-  import StatusBadge from '../StatusBadge/StatusBadge.svelte';
   import { isFolded, setFolded } from '../../stores/folded.svelte.ts';
 
   interface Props {
@@ -64,10 +63,9 @@
     }
   });
   const foldable = $derived(!!children && sessions.length > 0);
-  // Folded rows hide the sessions, so a count pill tells how many there are; unlike the badge it stays on hover.
+  // Folded rows hide the sessions, so the meta line tells how many there are.
   const folded = $derived(foldable && (collapsed || hold));
-  // Folded rows must not hide live work: sessions that are neither paused, waiting nor exited tint the pill.
-  const active = $derived(sessions.filter((s) => !['paused', 'waiting', 'exited'].includes(s.status)).length);
+  const nActions = $derived(1 + (project.remoteUrl ? 1 : 0) + (project.missing ? 0 : 1));
   function toggle() {
     setFolded(project.id, !collapsed);
   }
@@ -90,36 +88,44 @@
     ondragleave={() => (over = false)}
     ondrop={ondrop ? (e) => (e.stopPropagation(), (over = false), ondrop(e)) : undefined}
   >
-    <a class="link" class:dimmed {href} aria-current={selected ? 'page' : undefined}>
+    <span class="fold">
+      {#if foldable}
+        <IconButton
+          label="{collapsed ? 'Show' : 'Hide'} sessions of {project.name}"
+          icon={collapsed ? 'chevron-right' : 'chevron-down'}
+          size="xs"
+          tone="muted"
+          onclick={toggle}
+        />
+      {/if}
+    </span>
+    <a class="link" class:dimmed {href} style:--actions={nActions} aria-current={selected ? 'page' : undefined}>
       <ProjectIcon icon={project.resolvedIcon} name={project.name} />
-      <span class="name">{project.name}</span>
-    </a>
-    <!-- The number stays rightmost; the actions fade in to its left, over the end of the name. -->
-    <span class="tail">
-      <span class="actions">
-        {#if foldable}
-          <IconButton
-            label="{collapsed ? 'Show' : 'Hide'} sessions of {project.name}"
-            icon={collapsed ? 'chevron-right' : 'chevron-down'}
-            onclick={toggle}
-          />
+      <span class="text">
+        <span class="name">{project.name}</span>
+        {#if countdown || badge || folded}
+          <span class="meta">
+            {#if countdown}
+              <span title="Leaves the Active group in {countdown}">Leaves in {countdown}</span>
+            {:else if badge}
+              <span class="state {badge.tone}"><i></i>{badge.text}</span>
+            {/if}
+            {#if folded}
+              <span class="count">{sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}</span>
+            {/if}
+          </span>
         {/if}
-        {#if project.remoteUrl}
-          <IconButton label="Open {project.name} remote" icon="link" href={project.remoteUrl} external />
-        {/if}
-        {#if !project.missing}
-          <IconButton label="New session in {project.name}" icon="plus" onclick={onnewsession} />
-        {/if}
-        <IconButton label="Project settings for {project.name}" icon="gear" href={settingsHref} variant="filled" />
       </span>
-      {#if folded}<span class="count" title="{sessions.length} sessions{active ? `, ${active} active` : ''}"
-          ><StatusBadge text={String(sessions.length)} tone={active ? 'working' : 'neutral'} /></span
-        >{/if}
-      {#if countdown}
-        <span class="badge" title="Leaves the Active group in {countdown}"
-          ><StatusBadge text={countdown} tone="neutral" /></span
-        >
-      {:else if badge}<span class="badge"><StatusBadge text={badge.text} tone={badge.tone} /></span>{/if}
+    </a>
+    <!-- The buttons sit on the right edge, out of the layout; on hover the link makes room and the count gives way. -->
+    <span class="actions">
+      {#if project.remoteUrl}
+        <IconButton label="Open {project.name} remote" icon="link" href={project.remoteUrl} external />
+      {/if}
+      {#if !project.missing}
+        <IconButton label="New session in {project.name}" icon="plus" onclick={onnewsession} />
+      {/if}
+      <IconButton label="Project settings for {project.name}" icon="gear" href={settingsHref} variant="filled" />
     </span>
   </div>
   {#if children && !(foldable && (collapsed || hold))}<div
@@ -143,8 +149,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    min-height: var(--size-control-lg);
-    padding: 0 var(--space-2-5);
+    min-height: calc(var(--size-control-lg) + var(--space-2));
+    padding: 0 var(--space-2-5) 0 var(--space-0-5);
     border-radius: var(--radius-md);
     color: var(--fg-2);
 
@@ -204,7 +210,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2-5);
-    padding: var(--space-1-5) 0;
+    padding: var(--space-1) 0;
     color: inherit;
     text-decoration: none;
   }
@@ -213,53 +219,89 @@
     opacity: 0.5;
   }
 
-  .count,
-  .badge {
+  .fold {
+    flex: none;
     display: flex;
+    width: var(--size-control-xs);
   }
 
-  .name {
+  .text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: var(--leading-tight);
+  }
+
+  .name,
+  .meta {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .tail {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
+  .meta {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-regular);
+    color: var(--muted);
+  }
+
+  .meta > :global(* + *)::before {
+    content: '·';
+    margin: 0 var(--space-1-5);
+  }
+
+  .state i {
+    display: inline-block;
+    width: var(--size-dot);
+    height: var(--size-dot);
+    margin-right: var(--space-1);
+    border-radius: var(--radius-round);
+    background: currentcolor;
+  }
+
+  .needs-you {
+    color: var(--status-needs-you);
+    font-weight: var(--weight-semibold);
+  }
+
+  .working {
+    color: var(--status-working);
   }
 
   .actions {
     position: absolute;
-    right: 100%;
-    padding-right: var(--space-2);
+    top: 50%;
+    right: var(--space-2);
+    transform: translateY(-50%);
     display: flex;
     gap: var(--space-1);
-    padding-left: var(--space-4);
-    background: linear-gradient(to right, transparent, var(--row-bg) var(--space-4));
     opacity: 0;
 
-    /* The fade-out padding must not swallow clicks meant for the name underneath; only the buttons catch them. */
+    /* Hidden buttons must not catch clicks, and stay out of the tab order and the a11y tree; visibility flips after the fade-out. */
     pointer-events: none;
-
-    /* visibility keeps the hidden buttons out of the tab order and the a11y tree; it flips after the fade-out. */
     visibility: hidden;
     transition:
       opacity var(--duration-base) var(--ease-standard),
       visibility 0s linear var(--duration-base);
   }
 
-  .actions > :global(*) {
-    pointer-events: auto;
-  }
-
   .row:hover .actions,
   .row:focus-within .actions {
     opacity: 1;
+    pointer-events: auto;
     visibility: visible;
     transition-delay: 0s;
+  }
+
+  .row:hover .link,
+  .row:focus-within .link {
+    padding-right: calc(var(--actions) * (var(--size-control-sm) + var(--space-1)) + var(--space-1));
+  }
+
+  /* The count gives way to the buttons; its separator goes with it. */
+  .row:hover .count,
+  .row:focus-within .count {
+    display: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
