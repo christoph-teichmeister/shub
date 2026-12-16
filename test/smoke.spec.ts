@@ -481,8 +481,9 @@ test('the approval wait stops when the sign-in page closes', async ({ page }) =>
   // Back later: the sign-in page waits again, then the user leaves it.
   await page.goto('/#/login');
   await expect(page.getByText(/Now approve .* in Settings > Devices/)).toBeVisible();
-  await page.evaluate(() => (location.hash = '#/stats'));
-  await expect(page.getByRole('heading', { name: 'Stats', exact: true })).toBeVisible();
+  // Settings, not Stats: every call it makes is mocked, so no unmocked 404 lands in the error log at a random moment.
+  await page.evaluate(() => (location.hash = '#/settings/appearance'));
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   const asked = () => calls.filter((c) => c.path === '/api/auth/challenge').length;
   const before = asked();
   await page.clock.fastForward(10_000);
