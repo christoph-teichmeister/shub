@@ -108,6 +108,8 @@
     >
       <StatusDot status={session.status} idle={idleWithAgents(session)} />
       <span class="name">{session.name}</span>
+      {#if session.automated}<span class="auto" title="Automated: does not count toward your break limits">auto</span
+        >{/if}
       <span class="status"
         >{closing
           ? 'Closing'
@@ -247,6 +249,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .auto {
+    flex: none;
+    font-size: var(--text-xs);
+    color: var(--muted);
   }
 
   .status {

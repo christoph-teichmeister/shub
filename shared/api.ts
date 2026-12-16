@@ -317,6 +317,8 @@ export interface Session {
   permissionMode: LaunchPermissionMode;
   /** "chris" or "session:<id>" or "plugin:<name>". */
   startedBy: string;
+  /** Runs on its own (e.g. a plugin shows its work): never counts toward the break lock's sessions or decisions. */
+  automated: boolean;
   /** The session this one is a pane of in the control center (a second Claude or a terminal). */
   parentId: string | null;
   links: SessionLink[];
@@ -483,6 +485,8 @@ export interface StartSessionRequest {
   takeOver?: boolean;
   /** The terminal it was started from ("Start Claude here", `shub claude`): a tab showing it jumps to the new one. */
   from?: string;
+  /** Mark the session automated (see Session.automated). Only the user or a plugin may; a session may not. */
+  automated?: boolean;
 }
 
 /** GET /api/projects/clone: where a clone can go and, for ?source=github|gitlab, the repos that login can see. */
@@ -860,7 +864,7 @@ export const ROUTES = {
 
   sessions: 'GET /api/sessions',
   sessionStart: 'POST /api/sessions', // StartSessionRequest -> Session | { approval: Approval }
-  sessionUpdate: 'PATCH /api/sessions/:id', // { name } rename, { waitingFor: string | null, waitCheck?, waitEveryMinutes?, waitOnDone? } wait / stop
+  sessionUpdate: 'PATCH /api/sessions/:id', // { name } rename, { automated: boolean } (user only), { waitingFor: string | null, waitCheck?, waitEveryMinutes?, waitOnDone? } wait / stop
   sessionsReorder: 'POST /api/sessions/reorder', // { positions: { [id]: number | null }, tabs?: true } -> Session[], user only
   sessionClose: 'DELETE /api/sessions/:id',
   sessionClaudeHere: 'POST /api/sessions/:id/claude-here', // shell id, { prompt? } -> Session | { approval }: Claude in the shell's current folder

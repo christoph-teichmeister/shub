@@ -291,8 +291,8 @@ export class SessionsService implements Sessions {
     this.#db
       .prepare(
         `INSERT INTO sessions (id, kind, project_id, name, cwd, status, claude_session_id, permission_mode, started_by,
-         parent_id, links, created_at, last_activity_at, status_since, pending_permission, token)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         parent_id, links, created_at, last_activity_at, status_since, pending_permission, token, automated)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -318,6 +318,7 @@ export class SessionsService implements Sessions {
         at,
         null,
         null,
+        request.automated ? 1 : 0,
       );
     try {
       this.#launch(this.#row(id)!, { prompt, resume: !!resumeId, fork: fork });
@@ -439,6 +440,13 @@ export class SessionsService implements Sessions {
     if (!clean) throw new HttpError(400, 'name must not be empty');
     this.#db.prepare('UPDATE sessions SET name = ? WHERE id = ?').run(clean, id);
     this.#services.permissions.log({ actor, action: 'session.rename', detail: `${id}: ${before.name} -> ${clean}` });
+    return this.#emitUpdated(id);
+  }
+
+  setAutomated(id: string, automated: boolean, actor: string): Session {
+    this.require(id);
+    this.#db.prepare('UPDATE sessions SET automated = ? WHERE id = ?').run(automated ? 1 : 0, id);
+    this.#services.permissions.log({ actor, action: 'session.automated', detail: `${id}: ${automated}` });
     return this.#emitUpdated(id);
   }
 

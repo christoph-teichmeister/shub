@@ -24,9 +24,12 @@ export function reasons(load: Load, s: BreaksSettings): string[] {
   return out;
 }
 
-/** A session you carry: Claude, busy or asking. Sessions shub started itself (worktree-close) need nothing from you. */
-export const carriesLoad = (s: { kind: string; status: string; startedBy: string }): boolean =>
-  s.kind === 'claude' && s.startedBy !== 'system' && (s.status === 'working' || s.status === 'needs-you');
+/** A session you carry: Claude, busy or asking. Sessions shub started itself (worktree-close) and automated ones need nothing from you. */
+export const carriesLoad = (s: { kind: string; status: string; startedBy: string; automated?: boolean }): boolean =>
+  s.kind === 'claude' &&
+  s.startedBy !== 'system' &&
+  !s.automated &&
+  (s.status === 'working' || s.status === 'needs-you');
 
 export const isNear = (load: Load, s: BreaksSettings): boolean =>
   load.sessions >= s.sessions * NEAR ||
@@ -83,7 +86,10 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
     sessions: services.sessions.list().filter(carriesLoad).length,
     decisions: (
       db
-        .prepare("SELECT COUNT(*) AS n FROM stats_events WHERE kind = 'asked' AND ts >= ?")
+        .prepare(
+          `SELECT COUNT(*) AS n FROM stats_events WHERE kind = 'asked' AND ts >= ?
+           AND session NOT IN (SELECT id FROM sessions WHERE automated = 1)`,
+        )
         .get(Math.max(now - 3600_000, decisionsSince)) as {
         n: number;
       }

@@ -4,7 +4,7 @@ import { findProject } from './lib/projects.ts';
 
 export const summary = 'List, start, rename, park or inspect sessions.';
 export const usage = `shub session list [--project <id|name>]
-shub session start <project|global> [--prompt <text>] [--button <id> [--input <text>]] [--name <name>] [--shell]
+shub session start <project|global> [--prompt <text>] [--button <id> [--input <text>]] [--name <name>] [--shell] [--automated]
 shub session status [<session id>]   (defaults to $SHUB_SESSION_ID inside a session)
 shub session rename <name> [--id <session id>]   (defaults to $SHUB_SESSION_ID; a session may only rename itself)
 shub session wait <what for> [--check <what to look at>] [--every <minutes>] [--then <prompt>] [--id <session id>]
@@ -75,6 +75,7 @@ async function start(ref: string | undefined, flags: Record<string, string | tru
   if (typeof flags.prompt === 'string') request.prompt = flags.prompt;
   if (typeof flags.button === 'string') request.buttonId = flags.button;
   if (typeof flags.input === 'string') request.input = flags.input;
+  if (flags.automated) request.automated = true;
   if (request.prompt && request.buttonId) throw new CliError('use either --prompt or --button, not both');
   const result = await api<Session | { approval: Approval }>('POST', '/api/sessions', request);
   output(result, json, () =>

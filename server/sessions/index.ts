@@ -32,7 +32,7 @@ function parseStart(body: Partial<StartSessionRequest>): StartSessionRequest {
   if (!KINDS.includes(body.kind as SessionKind) || !fields.every(optionalString)) {
     throw new HttpError(400, 'invalid session request');
   }
-  if (![body.fork, body.takeOver].every((v) => v === undefined || typeof v === 'boolean'))
+  if (![body.fork, body.takeOver, body.automated].every((v) => v === undefined || typeof v === 'boolean'))
     throw new HttpError(400, 'invalid session request');
   if (body.buttonId && body.prompt) throw new HttpError(400, 'give either buttonId or prompt');
   if (body.kind === 'shell' && !body.parentId && !body.cwd && !body.projectId) {
@@ -54,6 +54,8 @@ async function startRoute(
   res: ServerResponse,
 ) {
   const request = parseStart(body as Partial<StartSessionRequest>);
+  if (request.automated && !isUser(caller) && !caller.id.startsWith('plugin:'))
+    throw new HttpError(403, 'only the user or a plugin starts automated sessions');
   if (request.takeOver && !isUser(caller)) throw new HttpError(403, 'only the user takes a conversation over');
   const project = request.projectId ? services.config.project(request.projectId) : undefined;
   const button = request.buttonId ? project?.buttons.find((b) => b.id === request.buttonId) : undefined;
@@ -121,12 +123,18 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     // The user, or a session changing itself.
     if (!isUser(req.caller) && req.caller.id !== `session:${req.params.id}`) throw new HttpError(403, 'not yours');
     const body = await req.json<{
+      automated?: unknown;
       name?: unknown;
       waitingFor?: unknown;
       waitCheck?: unknown;
       waitEveryMinutes?: unknown;
       waitOnDone?: unknown;
     }>();
+    if ('automated' in body) {
+      requireUser(req.caller);
+      if (typeof body.automated !== 'boolean') throw new HttpError(400, 'automated: boolean');
+      return sessions.setAutomated(req.params.id, body.automated, req.caller.id);
+    }
     if ('waitingFor' in body) {
       const { waitingFor, waitCheck, waitEveryMinutes, waitOnDone } = body;
       if (waitingFor !== null && typeof waitingFor !== 'string') throw new HttpError(400, 'waitingFor: string | null');

@@ -14,6 +14,7 @@ export function session(id: string, name: string, status: SessionStatus, extra: 
     claudeSessionId: null,
     permissionMode: 'default',
     startedBy: 'chris',
+    automated: false,
     parentId: null,
     links: [],
     createdAt: now,
