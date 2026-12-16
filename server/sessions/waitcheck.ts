@@ -146,10 +146,12 @@ export function userBashDenies(cwd: string, home = homedir()): string[] {
   return [...new Set(rules.filter((r) => !READ_BASH.includes(r)))];
 }
 
-const DENY = [
+export const DENY = [
   'Edit',
   'Write',
   'NotebookEdit',
+  // `git log --output=<file>` writes a file; git takes any unique prefix of a long option, so `--ou` covers them.
+  ...['log', 'show'].map((c) => `Bash(git ${c} *--ou*)`),
   ...[
     'create',
     'update',
