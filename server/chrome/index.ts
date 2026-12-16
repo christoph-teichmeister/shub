@@ -146,6 +146,12 @@ export const SELECTION = `(() => {
   return e && typeof e.selectionStart === 'number' ? e.value.slice(e.selectionStart, e.selectionEnd) : getSelection().toString();
 })()`;
 
+/** Frames only flow when the page changes; this ping lets the pane tell a still page from a dead socket. */
+export function heartbeat(ws: WebSocket, every = 10_000): void {
+  const timer = setInterval(() => ws.readyState === ws.OPEN && ws.send(JSON.stringify({ t: 'ping' })), every);
+  ws.on('close', () => clearInterval(timer));
+}
+
 export const DOWNLOADS = join(homedir(), 'Downloads');
 const ZOOMS = [0.25, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
 /** The next step of Chrome's zoom ladder; `reset` (or anything unknown) goes back to 100%. */
@@ -671,6 +677,7 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
           }
           wss.handleUpgrade(req, socket, head, (ws) => {
             keepAlive(ws);
+            heartbeat(ws);
             const id = new URL(req.url ?? '/', 'http://x').searchParams.get('session');
             if (!id || !services.sessions.get(id)) return ws.close(1008, 'session required');
             serve(ws, host, id);

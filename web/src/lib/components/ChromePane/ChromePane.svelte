@@ -70,6 +70,7 @@
     let drawn = 0;
     const ctx = () => canvas?.getContext('2d');
     let restored = false;
+    let watchdog: ReturnType<typeof setTimeout> | undefined; // armed by the first server ping (older servers send none)
 
     const connect = async () => {
       const mine = ++gen;
@@ -98,6 +99,11 @@
           try {
             msg = JSON.parse(m.data);
           } catch {
+            return;
+          }
+          if (msg.t === 'ping') {
+            clearTimeout(watchdog);
+            watchdog = setTimeout(() => sock.close(), 25_000); // silent socket = dead path, reconnect
             return;
           }
           if (msg.t === 'cursor' && canvas) canvas.style.cursor = msg.cursor;
@@ -139,6 +145,7 @@
         bmp.close();
       };
       sock.onclose = () => {
+        clearTimeout(watchdog);
         if (ws === sock) ws = undefined;
         if (closed) return;
         status = 'Chrome not reachable (desktop only). Retrying...';
@@ -148,9 +155,9 @@
     };
     void connect();
     // Back from sleep: a socket can look open and be dead, so reconnect now instead of waiting for the backoff.
-    // (No silence watchdog: the server only sends frames when the page changes, a still page is not a dead socket.)
     const off = onResume(() => {
       clearTimeout(retry);
+      clearTimeout(watchdog);
       if (ws) ws.onclose = null;
       ws?.close();
       ws = undefined;
@@ -173,6 +180,7 @@
       off();
       clearTimeout(retry);
       clearTimeout(timer);
+      clearTimeout(watchdog);
       ro.disconnect();
       ws?.close();
     };
