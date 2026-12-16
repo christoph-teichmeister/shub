@@ -50,8 +50,16 @@ export class Tmux {
   sessions(): Set<string> {
     try {
       return new Set(this.run(['list-sessions', '-F', '#{session_name}']).split('\n').filter(Boolean));
-    } catch {
-      return new Set(); // no server running
+    } catch (err) {
+      // Only "no server" means no sessions; any other failure (timeout, overload) must not look like all sessions died.
+      if (
+        /no server running|error connecting to|failed to connect to server|server exited unexpectedly/i.test(
+          String((err as { stderr?: unknown }).stderr ?? ''),
+        )
+      ) {
+        return new Set();
+      }
+      throw err;
     }
   }
 
