@@ -56,7 +56,7 @@ function requireBrowserUser(caller: Caller): void {
   if (caller.kind !== 'user') throw new HttpError(403, 'only you can change updates, in the browser');
 }
 
-/** Installing and rolling back run code: only the machine itself (its own browser on loopback), never a phone. */
+/** Installing, rolling back, the channel and mode `auto` (which installs by itself) run code: only the machine itself (its own browser on loopback), never a phone. */
 function requireMachine(services: Services, req: { raw: IncomingMessage; caller: Caller }): void {
   requireBrowserUser(req.caller);
   if (!services.auth.isMachine(req.raw, req.caller)) {
@@ -315,7 +315,7 @@ export function create(ctx: Context, services: Services, env: NodeJS.ProcessEnv 
           return { ok: true, version: previous };
         });
         router.add(ROUTES.updateChannel, async (req) => {
-          requireBrowserUser(req.caller);
+          requireMachine(services, req);
           managed();
           const { channel: next } = await req.json<{ channel?: string }>();
           if (next !== 'stable' && next !== 'beta') throw new HttpError(400, 'channel must be stable or beta');
@@ -324,7 +324,7 @@ export function create(ctx: Context, services: Services, env: NodeJS.ProcessEnv 
           return status();
         });
         router.add(ROUTES.updateMode, async (req) => {
-          requireBrowserUser(req.caller);
+          requireMachine(services, req);
           managed();
           const { mode: next } = await req.json<{ mode?: string }>();
           if (next !== 'auto' && next !== 'ask' && next !== 'off')

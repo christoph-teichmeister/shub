@@ -926,11 +926,11 @@ export const ROUTES = {
   phoneSetupServe: 'POST /api/phone-setup/serve', // runs `tailscale serve` and stores publicUrl -> PhoneSetup, user only
 
   updates: 'GET /api/updates', // -> UpdateStatus
-  updateCheck: 'POST /api/updates/check', // -> UpdateStatus, user only
+  updateCheck: 'POST /api/updates/check', // -> UpdateStatus, the machine itself only
   updateInstall: 'POST /api/updates/install', // { version? } -> { ok, version }; the launcher restarts shub. The machine itself only (desktop browser on loopback)
   updateRollback: 'POST /api/updates/rollback', // -> { ok, version }, the machine itself only
-  updateChannel: 'PATCH /api/updates/channel', // { channel } -> UpdateStatus, user only
-  updateMode: 'PATCH /api/updates/mode', // { mode } -> UpdateStatus, user only
+  updateChannel: 'PATCH /api/updates/channel', // { channel } -> UpdateStatus, the machine itself only
+  updateMode: 'PATCH /api/updates/mode', // { mode } -> UpdateStatus, the machine itself only
   changelog: 'GET /api/updates/changelog', // -> ReleaseNotes[], newest first, up to the running version
 } as const;
 
