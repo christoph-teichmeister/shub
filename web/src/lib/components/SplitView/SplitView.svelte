@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Session } from '../../../../../shared/api.ts';
+  import type { ResolvedIcon, Session } from '../../../../../shared/api.ts';
   import {
     dropZone,
     equalize,
@@ -13,6 +13,7 @@
     type Rect,
   } from '../../overview.ts';
   import { idleWithAgents, STATUS_LABEL } from '../../status.ts';
+  import ProjectIcon from '../ProjectIcon/ProjectIcon.svelte';
   import IconButton from '../IconButton/IconButton.svelte';
   import Menu, { type MenuItem } from '../Menu/Menu.svelte';
   import StatusDot from '../StatusDot/StatusDot.svelte';
@@ -29,7 +30,7 @@
     /** Adds a minimize button to each header: the pane closes, the session keeps running. */
     onminimize?: (id: string) => void;
     /** Project name and accent colour of a session: shown as a chip and a colour strip in its header. */
-    projectOf?: (s: Session) => { name: string; accent?: string } | undefined;
+    projectOf?: (s: Session) => { name: string; accent?: string; resolvedIcon?: ResolvedIcon } | undefined;
     /** Extra header content per pane (e.g. Allow/Deny), shown before the minimize button. */
     actions?: Snippet<[Session]>;
     /** Adds an Open link (to the session's normal view) to each header. */
@@ -206,6 +207,7 @@
         ondblclick={() => maximizable && !wasDrag && toggleMax(session.id)}
       >
         <StatusDot status={session.status} idle={idleWithAgents(session)} />
+        {#if proj?.resolvedIcon}<ProjectIcon icon={proj.resolvedIcon} name={proj.name} size="sm" />{/if}
         <span class="name">{session.name}</span>
         {#if proj}<span class="chip">{proj.name}</span>{/if}
         <span class="status">{STATUS_LABEL[session.status]}</span>
