@@ -90,16 +90,33 @@ function running(pid: number): boolean {
   }
 }
 
-/** One update at a time; a lock left by a dead process is taken over. */
+/** When the process started (clock ticks since boot, /proc only; '' elsewhere): tells a reused PID from the original. */
+function startOf(pid: number): string {
+  try {
+    return (
+      readFileSync(`/proc/${pid}/stat`, 'utf8')
+        .replace(/^.*\) /, '')
+        .split(' ')[19] ?? ''
+    );
+  } catch {
+    return '';
+  }
+}
+
+/** One update at a time; a lock left by a dead process, or whose PID another process took over, is taken over. */
 export function lock(home: string): () => void {
   mkdirSync(home, { recursive: true });
   const file = join(home, 'update.lock');
+  const mine = `${process.pid} ${startOf(process.pid)}`;
   try {
-    writeFileSync(file, String(process.pid), { flag: 'wx' });
+    writeFileSync(file, mine, { flag: 'wx' });
   } catch {
-    const pid = Number(readFileSync(file, 'utf8'));
-    if (pid > 0 && pid !== process.pid && running(pid)) throw new Error(`another update is running (pid ${pid})`);
-    writeFileSync(file, String(process.pid));
+    const [pidText, start] = readFileSync(file, 'utf8').trim().split(' ');
+    const pid = Number(pidText);
+    const same = !start || startOf(pid) === start;
+    if (pid > 0 && pid !== process.pid && running(pid) && same)
+      throw new Error(`another update is running (pid ${pid})`);
+    writeFileSync(file, mine);
   }
   return () => rmSync(file, { force: true });
 }
