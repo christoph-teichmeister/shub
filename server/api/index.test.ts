@@ -819,6 +819,23 @@ test('rotate signs out other devices but keeps the caller', async () => {
   const other = await bootstrapBrowser('other');
   const { device } = await other.res.json();
   const otherToken = await signInWith(device.id, other.privateKey);
+  // A paired phone never rotates, and the refusal changes nothing.
+  const keys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { code } = await (await asUser('POST', '/api/auth/pairing')).json();
+  const paired = await call('POST', '/api/auth/pairing/redeem', {
+    code,
+    deviceName: 'phone',
+    publicKey: keys.publicKey.export({ format: 'jwk' }),
+  });
+  const phone = (await paired.json()).device;
+  assert.equal((await asUser('POST', `/api/devices/${phone.id}/approve`)).status, 200);
+  assert.equal((await asUser('PATCH', `/api/devices/${phone.id}`, { level: 'control' })).status, 200);
+  const phoneToken = await signInWith(phone.id, keys.privateKey);
+  assert.equal(
+    (await call('POST', '/api/auth/rotate', undefined, { authorization: `Bearer ${phoneToken}` })).status,
+    403,
+  );
+  assert.equal((await call('GET', '/api/auth/me', undefined, { authorization: `Bearer ${otherToken}` })).status, 200);
   const rotated = await asUser('POST', '/api/auth/rotate');
   assert.equal(rotated.status, 200);
   assert.equal(rotated.headers.get('cache-control'), 'no-store');
