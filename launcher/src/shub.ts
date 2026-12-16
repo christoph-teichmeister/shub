@@ -32,8 +32,9 @@ Usage: shub [command]
                                 for update channel, port and phone address);
                                 --yes (or no terminal) only downloads and installs the latest release
   token                         print the access token to log in with
-  update [--to <version>] [--channel stable|beta] [--check] [--stage] [--json]
-                                install a newer release and restart shub
+  update [--to <version>] [--allow-downgrade] [--channel stable|beta] [--check] [--stage] [--json]
+                                install a newer release and restart shub (--to below the installed
+                                version needs --allow-downgrade)
   rollback                      switch back to the previous version
   service install|uninstall     run shub as a systemd user unit (Linux) or launchd agent (macOS)
   doctor                        check Node, tmux, Claude Code, Docker and the port
@@ -197,7 +198,7 @@ async function main(argv: string[]): Promise<void> {
       if (service().refresh({ node: process.execPath, launcher: self, home, env })) {
         console.log(`Pointed ${service().file} at ${process.execPath}.`);
       }
-      const result = await update(deps(home), { to: str(f.to), channel });
+      const result = await update(deps(home), { to: str(f.to), channel, downgrade: !!f['allow-downgrade'] });
       if (result && !result.ok) process.exitCode = 1;
       return;
     }

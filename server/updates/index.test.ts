@@ -212,6 +212,10 @@ test('install and rollback start the launcher, only for the browser user', async
   const proxied = { socket: { remoteAddress: '127.0.0.1' }, headers: { host: '127.0.0.1', 'x-forwarded-host': 'x' } };
   await assert.rejects(call('POST /api/updates/install', desktop, {}, proxied), /on the machine itself/);
   await assert.rejects(call('POST /api/updates/install', desktop, { version: '../../x' }), /release version/);
+  await assert.rejects(
+    call('POST /api/updates/install', desktop, { version: '2026.9.0' }),
+    /older than the running 2026\.10\.0/,
+  );
   assert.deepEqual(await call('POST /api/updates/install', desktop), { ok: true, version: '2026.10.1' });
   // the click's install waits for the check's stage (it holds the launcher lock), so the order is fixed
   assert.deepEqual(

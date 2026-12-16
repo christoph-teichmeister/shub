@@ -124,14 +124,21 @@ async function activate(deps: Deps, to: string, verb: string): Promise<Result> {
   );
 }
 
-/** Install `to` (or the newest release on the channel) and switch to it. */
-export async function update(deps: Deps, opts: { to?: string; channel: Channel }): Promise<Result | null> {
+/** Install `to` (or the newest release on the channel) and switch to it. A version below the installed one needs
+ * `downgrade`: older releases carry fixed bugs, so going back is never a side effect of a plain `--to`. */
+export async function update(
+  deps: Deps,
+  opts: { to?: string; channel: Channel; downgrade?: boolean },
+): Promise<Result | null> {
   if (opts.to !== undefined && !isVersion(opts.to)) throw new Error(`not a version: ${opts.to}`);
   const unlock = lock(deps.home);
   try {
     const current = currentVersion(deps.home);
     const target = opts.to ?? (await check(deps, opts.channel)).latest;
     if (!target && !current) throw new Error(`there is no ${opts.channel} release yet`);
+    if (target && current && !opts.downgrade && compareVersions(target, current) < 0) {
+      throw new Error(`${target} is older than the installed ${current}; pass --allow-downgrade to install it anyway`);
+    }
     if (!target || target === current) {
       deps.log(`shub ${current} is up to date (${opts.channel}).`);
       return null;
