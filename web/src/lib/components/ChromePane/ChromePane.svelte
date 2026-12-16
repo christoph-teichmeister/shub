@@ -32,6 +32,14 @@
   let menu = $state<Ctx | null>(null);
   let menuAt: { x: number; y: number } | null = null;
   // A page's alert/confirm/prompt/beforeunload blocks the page until answered here.
+  // A page's <select> (headless Chrome draws no popup) as a menu at its bottom edge.
+  let dropdown = $state<{
+    x: number;
+    y: number;
+    options: { id: string; label: string; disabled: boolean; on: boolean }[];
+  } | null>(null);
+  let fileInput = $state<HTMLInputElement>();
+  let chooseMany = $state(false);
   type Popup = { kind: string; message: string; value: string };
   let popup = $state<Popup | null>(null);
   let ws: WebSocket | undefined;
@@ -98,6 +106,14 @@
           if (msg.t === 'found') missed = !msg.ok;
           if (msg.t === 'dialog') popup = { kind: msg.kind, message: msg.message, value: msg.value ?? '' };
           if (msg.t === 'dialog-closed') popup = null;
+          if (msg.t === 'select' && canvas) {
+            const r = canvas.getBoundingClientRect();
+            dropdown = { x: r.left + msg.fx * r.width, y: r.top + msg.fy * r.height, options: msg.options };
+          }
+          if (msg.t === 'chooser') {
+            chooseMany = msg.multiple;
+            queueMicrotask(() => fileInput?.click());
+          }
           if (msg.t === 'ctx' && menuAt) menu = { ...menuAt, ...msg };
           if (msg.t !== 'tabs') return;
           tabs = msg.tabs;
@@ -362,6 +378,18 @@
     });
   }
 
+  async function chosen() {
+    const list = [...(fileInput?.files ?? [])];
+    if (fileInput) fileInput.value = '';
+    if (list.length) send({ t: 'chosen', files: await Promise.all(list.map(encode)) });
+  }
+
+  function pickOption(id: string) {
+    send({ t: 'pick', index: Number(id) });
+    dropdown = null;
+    canvas?.focus();
+  }
+
   function answer(accept: boolean) {
     send({ t: 'dialog', accept, text: popup?.value });
     popup = null;
@@ -481,6 +509,27 @@
   </Dialog>
 {/if}
 
+<input
+  class="files"
+  type="file"
+  multiple={chooseMany}
+  bind:this={fileInput}
+  onchange={chosen}
+  tabindex="-1"
+  aria-hidden="true"
+/>
+
+{#if dropdown}
+  <Menu
+    label="Options"
+    items={dropdown.options.map((o) => ({ id: o.id, label: (o.on ? '\u2713 ' : '') + o.label, disabled: o.disabled }))}
+    x={dropdown.x}
+    y={dropdown.y}
+    onselect={pickOption}
+    onclose={() => (dropdown = null)}
+  />
+{/if}
+
 {#if menu}
   <Menu label="Page menu" items={menuItems(menu)} x={menu.x} y={menu.y} onselect={pick} onclose={() => (menu = null)} />
 {/if}
@@ -568,6 +617,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     padding: var(--space-1) var(--space-1-5, var(--space-1));
+  }
+
+  .files {
+    display: none;
   }
 
   .view {

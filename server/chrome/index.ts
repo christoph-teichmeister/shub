@@ -3,10 +3,10 @@
 // DevTools pipe (no debugging port). Desktop only: the profile carries real logins, so the socket must come from
 // 127.0.0.1 without proxy headers (same test as the session browser); phone and tailnet callers get 403.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { ROUTES } from '../../shared/api.ts';
 import { HttpError, isUser, requireUser } from '../api/router.ts';
@@ -189,6 +189,49 @@ export function deliver(files: { name: string; type: string; data: string }[], a
   })()`;
 }
 
+/**
+ * Headless Chrome draws no <select> popup: a click on a plain dropdown is caught here and its options go to the pane,
+ * which shows a menu and sends the index back. Shortcut: only selects of the top frame can be answered; a select in an iframe stays shut.
+ */
+export const SELECT_HOOK = `(() => {
+  if (window.__shubSelect) return; window.__shubSelect = true;
+  addEventListener('mousedown', (e) => {
+    const s = e.target.closest && e.target.closest('select');
+    if (!s || s.multiple || s.size > 1 || s.disabled || e.button !== 0) return;
+    e.preventDefault(); s.focus(); window.__shubEl = s;
+    const r = s.getBoundingClientRect();
+    try { shubSelect(JSON.stringify({ x: r.left, y: r.bottom, w: innerWidth, h: innerHeight,
+      options: [...s.options].map((o, i) => ({ id: String(i), label: o.label || o.text, disabled: o.disabled, on: o.selected })) })); } catch {}
+  }, true);
+})()`;
+
+/** A select menu from the page as the pane gets it (positions as shares of the viewport); null if it is not one. */
+export function selectOf(
+  payload: unknown,
+): { fx: number; fy: number; options: { id: string; label: string; disabled: boolean; on: boolean }[] } | null {
+  try {
+    const v = JSON.parse(String(payload));
+    if (!Array.isArray(v.options) || !(v.w > 0) || !(v.h > 0)) return null;
+    return {
+      fx: Math.max(0, Math.min(1, num(v.x) / v.w)),
+      fy: Math.max(0, Math.min(1, num(v.y) / v.h)),
+      options: v.options.slice(0, 500).map((o: any) => ({
+        id: String(o.id),
+        label: String(o.label ?? '').slice(0, 200),
+        disabled: o.disabled === true,
+        on: o.on === true,
+      })),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Page script: pick option `index` of the select that was opened, with the events a real pick fires. */
+export const pickScript = (index: number): string =>
+  `(() => { const s = window.__shubEl; if (!s || !s.options[${index}]) return; s.selectedIndex = ${index};
+    s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); s.blur(); })()`;
+
 /** What the context menu needs from the element under (x, y): its link, image and the page's selection. */
 export const contextProbe = (x: number, y: number): string =>
   `(() => { const e = document.elementFromPoint(${Math.round(x)}, ${Math.round(y)});
@@ -336,6 +379,8 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
   let session: string | null = null;
   let view = { w: 1000, h: 700 };
   let zoom = 1;
+  let chooser: number | undefined;
+  let uploadDir: string | undefined;
   /** The page's viewport in CSS px: the pane's size divided by the zoom. */
   const css = () => ({ w: view.w / zoom, h: view.h / zoom });
   let cdp: Cdp;
@@ -353,8 +398,13 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
     await call('Page.enable');
     await call('Runtime.enable');
     await call('Runtime.addBinding', { name: 'shubCopy' });
-    await call('Page.addScriptToEvaluateOnNewDocument', { source: COPY_HOOK });
-    await call('Runtime.evaluate', { expression: COPY_HOOK });
+    await call('Runtime.addBinding', { name: 'shubSelect' });
+    for (const source of [COPY_HOOK, SELECT_HOOK]) {
+      await call('Page.addScriptToEvaluateOnNewDocument', { source });
+      await call('Runtime.evaluate', { expression: source });
+    }
+    // Headless shows no file dialog: Chrome reports the click instead and the pane asks for the files.
+    await call('Page.setInterceptFileChooserDialog', { enabled: true });
     // Headless announces itself as "HeadlessChrome", which some sites answer with a bot check; this is the user's own browser.
     const { userAgent } = await cdp.send('Browser.getVersion');
     await call('Emulation.setUserAgentOverride', { userAgent: userAgent.replace('HeadlessChrome', 'Chrome') });
@@ -428,6 +478,12 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
         t: 'note',
         text: e.params.state === 'completed' ? `Saved ${name} to Downloads` : `Download of ${name} failed`,
       });
+    } else if (e.method === 'Page.fileChooserOpened' && e.sessionId === session) {
+      chooser = e.params.backendNodeId;
+      json({ t: 'chooser', multiple: e.params.mode === 'selectMultiple' });
+    } else if (e.method === 'Runtime.bindingCalled' && e.sessionId === session && e.params.name === 'shubSelect') {
+      const menu = selectOf(e.params.payload);
+      if (menu) json({ t: 'select', ...menu });
     } else if (e.method === 'Runtime.bindingCalled' && e.sessionId === session && e.params.name === 'shubCopy') {
       json({ t: 'copy', text: String(e.params.payload).slice(0, 100_000) });
     } else if (e.method === 'Page.screencastFrame' && e.sessionId === session) {
@@ -444,6 +500,7 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
     if (session) void cdp?.send('Page.handleJavaScriptDialog', { accept: false }, session).catch(() => {});
     cdp?.off('event', onEvent);
     cdp?.off('close', onClose);
+    if (uploadDir) rmSync(uploadDir, { recursive: true, force: true });
   });
   host
     .cdp()
@@ -530,6 +587,24 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
           promptText: typeof msg.text === 'string' ? msg.text.slice(0, 2000) : undefined,
         });
         return;
+      case 'pick':
+        if (Number.isInteger(msg.index) && msg.index >= 0 && msg.index < 10_000) void evaluate(pickScript(msg.index));
+        return;
+      case 'chosen': {
+        const files = uploads(msg.files);
+        if (!files.length || chooser === undefined) return;
+        uploadDir ??= mkdtempSync(join(tmpdir(), 'shub-chrome-'));
+        const paths = files.map((f, i) => {
+          const dir = join(uploadDir!, String(i)); // same names stay apart
+          mkdirSync(dir, { recursive: true });
+          const path = join(dir, basename(f.name) || 'file');
+          writeFileSync(path, Buffer.from(f.data, 'base64'));
+          return path;
+        });
+        void call('DOM.setFileInputFiles', { files: paths, backendNodeId: chooser });
+        chooser = undefined;
+        return;
+      }
       case 'nav': {
         const url = navigable(msg.url);
         if (url) void call('Page.navigate', { url });
