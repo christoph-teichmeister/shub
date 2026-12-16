@@ -108,6 +108,7 @@ export class SessionsService implements Sessions {
   #afterStart = new Map<string, { type: () => void; at: number }>();
   /** Sessions being compacted before they park -> whether they pause once the fill drops. */
   #compacting = new Map<string, boolean>();
+  #compactCaps = new Map<string, NodeJS.Timeout>();
   #turnChecker: TurnChecker;
   #liveShells: (id: string) => number;
   /** Per session: since when a due background fallback sees nothing running. */
@@ -429,7 +430,7 @@ export class SessionsService implements Sessions {
     this.#booting.delete(row.id);
     this.#bootSlow.delete(row.id);
     this.#afterStart.delete(row.id);
-    this.#compacting.delete(row.id);
+    this.#endCompact(row.id);
     this.#naming.forget(row.id);
     this.#ctx.bus.emit({ type: 'session.closed', sessionId: row.id });
   }
@@ -537,7 +538,7 @@ export class SessionsService implements Sessions {
       ['waiting', 'your-turn'].includes(status) &&
       (session.context?.tokens ?? 0) < COMPACT_AT
     ) {
-      this.#compacting.delete(id);
+      this.#endCompact(id);
       this.pause(id, 'shub:auto-compact');
     }
   }
@@ -608,13 +609,20 @@ export class SessionsService implements Sessions {
       (context?.tokens ?? 0) < COMPACT_AT &&
       !(wasPaused && session.status === 'working')
     ) {
-      this.#compacting.delete(id);
+      this.#endCompact(id);
       // The user may have taken the session over meanwhile.
       if (wasPaused && ['waiting', 'your-turn'].includes(session.status)) this.pause(id, 'shub:auto-compact');
       else if (wasPaused) this.#emitUpdated(id);
     }
     // A wait set mid-turn parks on the Stop hook; its fill arrives here a moment later.
     else if (session.status === 'waiting' && session.kind === 'claude') this.#compactParking(id, false);
+  }
+
+  /** Ends a compact and cancels its pause cap, so the cap cannot fire into a later compact of the same session. */
+  #endCompact(id: string): boolean {
+    clearTimeout(this.#compactCaps.get(id));
+    this.#compactCaps.delete(id);
+    return this.#compacting.delete(id);
   }
 
   /** An idle, full session is compacted as it parks (pause, wait); `thenPause` pauses once the fill dropped. */
@@ -628,9 +636,10 @@ export class SessionsService implements Sessions {
     this.sendKeys(id, ['/compact', 'Enter']);
     // ponytail: fixed 5 min cap; a /compact that never reports back pauses anyway
     if (thenPause) {
-      setTimeout(() => {
-        if (this.#compacting.delete(id) && this.get(id)?.status !== 'paused') this.pause(id, 'shub:auto-compact');
-      }, COMPACT_PAUSE_CAP_MS).unref();
+      const cap = setTimeout(() => {
+        if (this.#endCompact(id) && this.get(id)?.status !== 'paused') this.pause(id, 'shub:auto-compact');
+      }, COMPACT_PAUSE_CAP_MS);
+      this.#compactCaps.set(id, cap.unref());
     }
     return true;
   }
@@ -654,7 +663,7 @@ export class SessionsService implements Sessions {
     if (session.kind === 'shell') throw new HttpError(400, 'shells cannot be paused');
     // Full and idle: compact first, so the resume later does not carry 160k+ tokens; the pause follows.
     if (compact && session.kind === 'claude' && this.#compactParking(id, true)) return session;
-    this.#compacting.delete(id);
+    this.#endCompact(id);
     this.#tmux.kill(tmuxName(id));
     this.#restorable.delete(id);
     this.setStatus(id, 'paused', null);
