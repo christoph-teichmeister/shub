@@ -248,6 +248,22 @@ test('the group hosts may call this host cross-origin; a revoked host may not', 
   h.close();
 });
 
+test('wrong pairing codes are counted per caller: a stranger locks only himself', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const h = host();
+  const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+  const miss = (origin: string | null, remote: string) => () =>
+    h.auth.redeemPairing('AAAAAAAA', 'x', jwk, origin, 'phone', remote);
+  for (let i = 0; i < 20; i++) assert.throws(miss('https://evil.example', '127.0.0.1'), /unknown or used/);
+  assert.throws(miss('https://evil.example', '127.0.0.1'), /too many wrong codes/);
+  assert.throws(miss('https://evil.example', '100.64.0.7'), /unknown or used/); // another address
+  assert.throws(miss(null, '127.0.0.1'), /unknown or used/); // same address, own page
+  const { code } = await h.auth.startPairing(); // a new code resets every budget
+  assert.throws(miss('https://evil.example', '127.0.0.1'), /unknown or used/);
+  assert.equal(h.auth.redeemPairing(code, 'phone', jwk, null, 'phone', '127.0.0.1').state, 'pending');
+  h.close();
+});
+
 test('a second host refuses a pending or revoked device, and a nonce relayed from the first host', async () => {
   const { generateKeyPairSync, sign } = await import('node:crypto');
   const { challengeMessage } = await import('../../shared/api.ts');
