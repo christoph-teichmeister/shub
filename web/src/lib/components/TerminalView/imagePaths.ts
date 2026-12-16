@@ -27,7 +27,7 @@ interface Pos {
   x: number;
   y: number;
 }
-export interface ImagePath {
+interface ImagePath {
   path: string;
   start: Pos;
   end: Pos;

@@ -291,7 +291,7 @@ export async function loadConfig(): Promise<void> {
 }
 export const loadBreaks = async () => (app.breaks = (await guard(api<BreaksState>('breaks'))) ?? app.breaks);
 export const loadProjects = async () => (app.projects = (await guard(api<ProjectView[]>('projects'))) ?? app.projects);
-export const loadSessions = async () => (app.sessions = (await guard(api<Session[]>('sessions'))) ?? app.sessions);
+const loadSessions = async () => (app.sessions = (await guard(api<Session[]>('sessions'))) ?? app.sessions);
 export async function loadChildren(fetch = false): Promise<void> {
   const list = await guard(api<ChildWorktree[]>('worktreeChildren', { query: fetch ? { fetch: '1' } : undefined }));
   if (!list) return;
@@ -378,7 +378,7 @@ function setStatus(sessionId: string, status: SessionStatus, statusSince?: strin
   s.statusSince = statusSince ?? new Date().toISOString();
 }
 
-export function handleEvent(e: ServerEvent): void {
+function handleEvent(e: ServerEvent): void {
   switch (e.type) {
     case 'session.started':
       if (e.from) app.jump = { from: e.from, to: e.session };

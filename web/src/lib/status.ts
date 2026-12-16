@@ -85,12 +85,6 @@ export function placeSessions<S extends { status: SessionStatus; position?: numb
   return [...pinned, ...free];
 }
 
-/** Tab order: dragged tabs (`tabPosition`) in that order, then the rest oldest first. */
-export function placeTabs<S extends { tabPosition?: number | null }>(list: S[]): S[] {
-  const at = (s: S) => s.tabPosition ?? Number.MAX_SAFE_INTEGER;
-  return [...list].sort((a, b) => at(a) - at(b));
-}
-
 /**
  * Positions to save after dragging `id` before `beforeId` (null: to the end) in the shown `list`:
  * the moved session and every pinned one (`position` set), or with `all` every session (tab order).
@@ -99,21 +93,18 @@ export function dropPositions<S extends { id: string; position?: number | null }
   list: S[],
   id: string,
   beforeId: string | null,
-  all = false,
 ): Record<string, number> {
   const moving = list.find((s) => s.id === id);
   if (!moving || id === beforeId) return {};
   const rest = list.filter((s) => s !== moving);
   const at = beforeId ? rest.findIndex((s) => s.id === beforeId) : -1;
   rest.splice(at < 0 ? rest.length : at, 0, moving);
-  return Object.fromEntries(
-    rest.flatMap((s, i) => (all || s === moving || s.position != null ? [[s.id, i] as const] : [])),
-  );
+  return Object.fromEntries(rest.flatMap((s, i) => (s === moving || s.position != null ? [[s.id, i] as const] : [])));
 }
 
 // Colour by tokens, not percent: a 1M window would stay quiet far past the point where a session gets slow and
 // expensive. These are 60 % and 80 % of a 200k window.
-export const WARN_AT = 120_000;
+const WARN_AT = 120_000;
 
 const tokensLabel = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}k`);
 

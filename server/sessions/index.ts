@@ -159,13 +159,13 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
   });
   router.add(ROUTES.sessionsReorder, async (req) => {
     requireUser(req.caller);
-    const { positions, tabs } = await req.json<{ positions?: unknown; tabs?: unknown }>();
+    const { positions } = await req.json<{ positions?: unknown }>();
     const ok =
       positions &&
       typeof positions === 'object' &&
       Object.values(positions).every((v) => v === null || (Number.isInteger(v) && (v as number) >= 0));
     if (!ok) throw new HttpError(400, 'positions: { [id]: number | null }');
-    return sessions.reorder(positions as Record<string, number | null>, tabs === true);
+    return sessions.reorder(positions as Record<string, number | null>);
   });
   router.add(ROUTES.sessionClose, (req, res) => {
     // You close any session; a session closes itself directly and another one after your OK.

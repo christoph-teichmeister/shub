@@ -58,7 +58,7 @@ type TerminalToken = keyof typeof TERMINAL_DEFAULTS;
 export const TOKEN_NAMES = [...UI_TOKEN_NAMES, ...(Object.keys(TERMINAL_DEFAULTS) as TerminalToken[])];
 
 export type TokenName = (typeof TOKEN_NAMES)[number];
-export type ThemeTokens = Record<TokenName, string>;
+type ThemeTokens = Record<TokenName, string>;
 
 const ansi = (bright: boolean) =>
   ['Black', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White'].map((c) => ({
@@ -211,7 +211,7 @@ export const BUILT_IN_THEMES: ThemeDef[] = [
   { id: 'neutral-dark', name: 'Neutral dark', builtIn: true, tokens: neutralDark },
 ];
 
-export const DEFAULT_THEME_ID = 'monokai';
+const DEFAULT_THEME_ID = 'monokai';
 
 /** Colours offered for project symbols (stored as hex in the project). Never orange: that means "needs you". */
 export const PROJECT_COLORS = [

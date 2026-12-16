@@ -291,8 +291,6 @@ export function dropZone(fx: number, fy: number): 'top' | 'bottom' | 'left' | 'r
   return d[edge] < 0.25 ? edge : 'center';
 }
 
-export const serializeLayout = (t: Layout): string => JSON.stringify(t);
-
 /** The tree in `raw` (a localStorage value), or null when it is missing or not a sound tree: bad JSON, wrong shapes,
  *  a split with fewer than two children, mismatched or non-positive sizes, a repeated id. Sizes are renormalised. */
 export function parseLayout(raw: string | null): Layout | null {

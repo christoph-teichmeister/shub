@@ -73,7 +73,6 @@ export const toSession = (r: Row): Session => ({
   waitingFor: r.waiting_for,
   waitCheck: r.wait_check ? JSON.parse(r.wait_check) : null,
   position: r.position,
-  tabPosition: r.tab_position,
   // Rows from before targets stored plain strings.
   pendingCommands: r.pending_commands
     ? (JSON.parse(r.pending_commands) as (string | HandedCommand)[]).map((c) =>

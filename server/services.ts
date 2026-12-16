@@ -117,7 +117,7 @@ export interface Sessions {
   /** End the session for good (marked exited). */
   close(id: string, actor: string): void;
   rename(id: string, name: string, actor: string): Session;
-  reorder(positions: Record<string, number | null>, tabs?: boolean): Session[];
+  reorder(positions: Record<string, number | null>): Session[];
   /** Name a session after its first prompt: its first words now, a model-written title a moment later. */
   nameFromPrompt(id: string, prompt: string): void;
   /** A prompt with an MR/PR link pins it on the tab and names a session shub named after the MR/PR. */
