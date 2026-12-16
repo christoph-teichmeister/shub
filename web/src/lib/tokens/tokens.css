@@ -1,30 +1,30 @@
 /* Sizes, spacing, radii, type, motion, layers and fixed brand colours.
-   Theme colours are set on :root by applyTheme() in tokens.ts; Monokai values below are the pre-JS fallback. */
+   Theme colours are set on :root by applyTheme() in tokens.ts; Portal Ambient values below are the pre-JS fallback. */
 :root {
-  /* Monokai fallback (kept in sync with tokens.ts) */
-  --bg: #272822;
-  --panel: #1e1f1c;
-  --raised: #3e3d32;
-  --line: #3b3a32;
-  --line-strong: #49483e;
-  --fg: #f8f8f2;
-  --fg-2: #d6d6c8;
-  --muted: #a8a28a;
-  --primary: #ae81ff;
-  --primary-fg: #1e1f1c;
-  --on-accent: #1e1f1c;
-  --term-bg: #272822;
-  --selection: #49483e;
-  --link: #66d9ef;
-  --danger: #f92672;
-  --yellow: #e6db74;
-  --pink: #f92672;
-  --purple: #ae81ff;
-  --status-needs-you: #fd971f;
-  --status-needs-you-bg: #3a2f1c;
-  --status-needs-you-fg: #ffd9a8;
-  --status-working: #66d9ef;
-  --status-your-turn: #a6e22e;
+  /* Portal Ambient fallback (kept in sync with tokens.ts) */
+  --bg: #25252c;
+  --panel: #2e2e35;
+  --raised: #39393f;
+  --line: #39393f;
+  --line-strong: #4e4e53;
+  --fg: #f4f4f4;
+  --fg-2: #d9d9dd;
+  --muted: #a1a1a3;
+  --primary: #a5e4dd;
+  --primary-fg: #25252c;
+  --on-accent: #25252c;
+  --term-bg: #25252c;
+  --selection: #2d4e4a;
+  --link: #a5e4dd;
+  --danger: #ff5959;
+  --yellow: #e2c08d;
+  --pink: #ff5959;
+  --purple: #92fff2;
+  --status-needs-you: #f0a050;
+  --status-needs-you-bg: #2a1f12;
+  --status-needs-you-fg: #f5d0a6;
+  --status-working: #92fff2;
+  --status-your-turn: #7fb89a;
   --shadow: rgb(0 0 0 / 50%);
 
   /* Fixed brand colours (same in every theme) */

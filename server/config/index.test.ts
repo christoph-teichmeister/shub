@@ -29,11 +29,11 @@ test('fresh install gets defaults', () => {
   const config = store.get();
   assert.deepEqual(config.projects, []);
   assert.deepEqual(config.groups, []);
-  assert.equal(config.activeTheme, 'monokai');
+  assert.equal(config.activeTheme, 'portal-ambient');
   assert.equal(config.defaultPermissionMode, 'default');
   assert.deepEqual(
     config.themes.map((t) => t.id),
-    ['monokai', 'dracula', 'neutral-dark'],
+    ['portal-ambient', 'monokai', 'dracula', 'neutral-dark'],
   );
 });
 
@@ -213,9 +213,9 @@ test('first start imports config.json once; local.json stays machine-only', () =
   assert.equal(config.projects[0].path, '/home/u/a');
   assert.ok(config.themes.some((t) => t.id === 'mine'));
   // The old global terminal block moved into a copy of the active (built-in) theme.
-  assert.equal(config.activeTheme, 'monokai-custom');
-  const copy = config.themes.find((t) => t.id === 'monokai-custom');
-  assert.deepEqual([copy?.base, copy?.builtIn, copy?.terminal], ['monokai', false, { fontSize: 15 }]);
+  assert.equal(config.activeTheme, 'portal-ambient-custom');
+  const copy = config.themes.find((t) => t.id === 'portal-ambient-custom');
+  assert.deepEqual([copy?.base, copy?.builtIn, copy?.terminal], ['portal-ambient', false, { fontSize: 15 }]);
   assert.equal('terminal' in config, false);
   assert.equal(config.plugins[0].env?.KEY, 'v');
   assert.equal(config.defaultPermissionMode, 'plan');

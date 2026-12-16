@@ -18,6 +18,7 @@ const STATUS_ORANGE = '#fd971f';
 
 // Colours of built-in themes live in web/src/lib/tokens; config only names them.
 export const BUILT_IN_THEMES: ThemeDef[] = [
+  { id: 'portal-ambient', name: 'Portal Ambient', builtIn: true, tokens: {} },
   { id: 'monokai', name: 'Monokai', builtIn: true, tokens: {} },
   { id: 'dracula', name: 'Dracula', builtIn: true, tokens: {} },
   { id: 'neutral-dark', name: 'Neutral dark', builtIn: true, tokens: {} },
@@ -29,7 +30,7 @@ export function defaultConfig(): Config {
     groups: [],
     projects: [],
     themes: structuredClone(BUILT_IN_THEMES),
-    activeTheme: 'monokai',
+    activeTheme: 'portal-ambient',
     notifications: { desktopNeedsYou: true, pushNeedsYou: true, pushYourTurn: false, noPushWhileDesktopFocused: true },
     breaks: { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 },
     plugins: [],
@@ -65,7 +66,7 @@ export function migrateTerminal<T extends Partial<Config>>(shared: T & { termina
   if (!terminal || typeof terminal !== 'object') return rest as unknown as T;
   const c = {
     themes: [...structuredClone(BUILT_IN_THEMES), ...(rest.themes ?? [])],
-    activeTheme: rest.activeTheme ?? 'monokai',
+    activeTheme: rest.activeTheme ?? 'portal-ambient',
   };
   const own = c.themes.find((t) => t.id === c.activeTheme);
   setThemeTerminal(c, { ...terminal, ...(own?.builtIn ? {} : own?.terminal) });
