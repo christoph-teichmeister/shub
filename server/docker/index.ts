@@ -2,7 +2,7 @@
 import { request as httpRequest } from 'node:http';
 import type { ServiceContainer } from '../../shared/api.ts';
 import { ROUTES } from '../../shared/api.ts';
-import { HttpError, requireRight, requireUser } from '../api/router.ts';
+import { HttpError, requireRight, requireUser, type Caller } from '../api/router.ts';
 import type { Context } from '../context.ts';
 import type { ShubModule } from '../module.ts';
 import type { Docker, Services } from '../services.ts';
@@ -87,11 +87,20 @@ export function createClient(socketPath = process.env.DOCKER_SOCKET ?? '/var/run
       );
       return mine.sort((a, b) => a.name.localeCompare(b.name));
     },
-    async logs(id: string, tail = 200) {
+    /** With `cwd` (a session's folder) only a container of that compose project is served; others look nonexistent. */
+    async logs(id: string, tail = 200, cwd?: string) {
+      if (cwd !== undefined) await this.inspectRaw(id, cwd);
       return parseLogs(await call('GET', `/containers/${id}/logs?stdout=1&stderr=1&tail=${tail}&timestamps=1`));
     },
-    async inspect(id: string) {
-      return toInspect(await json<EngineInspect>(`/containers/${id}/json`));
+    async inspectRaw(id: string, cwd?: string) {
+      const i = await json<EngineInspect>(`/containers/${id}/json`);
+      if (cwd !== undefined && !belongsTo({ Labels: i.Config?.Labels } as EngineContainer, cwd)) {
+        throw new HttpError(404, 'no such container');
+      }
+      return i;
+    },
+    async inspect(id: string, cwd?: string) {
+      return toInspect(await this.inspectRaw(id, cwd));
     },
     async action(id: string, action: string) {
       await call('POST', `/containers/${id}/${action}`, 60_000);
@@ -106,6 +115,13 @@ function containerId(value: string): string {
 
 export function create(_ctx: Context, services: Services): { module: ShubModule; service: Docker } {
   const client = createClient();
+  /** A session's token reads only its own compose project's containers; the user and plugins read any. */
+  const ownCwd = (caller: Caller): string | undefined => {
+    if (caller.kind !== 'session') return undefined;
+    const session = services.sessions.get(caller.id.slice('session:'.length));
+    if (!session) throw new HttpError(404, 'no such container');
+    return session.cwd;
+  };
 
   const module: ShubModule = {
     name: 'docker',
@@ -119,11 +135,11 @@ export function create(_ctx: Context, services: Services): { module: ShubModule;
       router.add(ROUTES.serviceLogs, async (req) => {
         requireRight(req.caller, 'read');
         const tail = Math.min(Math.max(1, Number(req.query.get('tail')) || 200), 2000);
-        return { lines: await client.logs(containerId(req.params.containerId), tail) };
+        return { lines: await client.logs(containerId(req.params.containerId), tail, ownCwd(req.caller)) };
       });
       router.add(ROUTES.serviceInspect, (req) => {
         requireRight(req.caller, 'read');
-        return client.inspect(containerId(req.params.containerId));
+        return client.inspect(containerId(req.params.containerId), ownCwd(req.caller));
       });
       router.add(ROUTES.serviceAction, async (req) => {
         requireUser(req.caller);
