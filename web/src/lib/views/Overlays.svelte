@@ -18,7 +18,9 @@
   let query = $state('');
   let cursor = $state(0);
   let oldByProject = $state<Record<string, OldSession[]>>({});
-  let oldLoading = false;
+  // Requests in flight and a generation that closing search bumps, so late answers are dropped.
+  const oldPending = new Set<string>();
+  let oldGen = 0;
   // Old sessions stay folded until asked for: the header toggles them.
   let oldOpen = $state(false);
 
@@ -63,14 +65,17 @@
 
   // Old sessions are only fetched once a query is typed, one request per project, cached while open.
   $effect(() => {
-    if (!ui.search || q.length < 2 || oldLoading) return;
-    oldLoading = true;
-    for (const p of app.projects)
-      if (!(p.id in oldByProject))
-        api<OldSession[]>('oldSessions', { params: { id: p.id } }).then(
-          (list) => (oldByProject[p.id] = list),
-          () => (oldByProject[p.id] = []),
-        );
+    if (!ui.search || q.length < 2) return;
+    const gen = oldGen;
+    for (const p of app.projects) {
+      if (p.id in oldByProject || oldPending.has(p.id)) continue;
+      oldPending.add(p.id);
+      const done = (list: OldSession[]) => {
+        oldPending.delete(p.id);
+        if (gen === oldGen) oldByProject[p.id] = list;
+      };
+      api<OldSession[]>('oldSessions', { params: { id: p.id } }).then(done, () => done([]));
+    }
   });
 
   $effect(() => {
@@ -78,7 +83,8 @@
       query = '';
       oldOpen = false;
       oldByProject = {};
-      oldLoading = false;
+      oldGen++;
+      oldPending.clear();
     }
   });
 
