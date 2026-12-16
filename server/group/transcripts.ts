@@ -236,9 +236,12 @@ export class Transcripts {
 
   /** Both directions; one run at a time, a call during a run goes once more after it. */
   sync(): Promise<void> {
-    if (this.#busy) return this.#busy.then(() => this.#run());
-    this.#busy = this.#run().finally(() => (this.#busy = undefined));
-    return this.#busy;
+    // Every call chains behind the previous one; the last link clears #busy.
+    const run: Promise<void> = (this.#busy ?? Promise.resolve()).catch(() => {}).then(() => this.#run());
+    const link: Promise<void> = run.finally(() => {
+      if (this.#busy === link) this.#busy = undefined;
+    });
+    return (this.#busy = link);
   }
 
   async #run(): Promise<void> {
