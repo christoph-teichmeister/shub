@@ -1112,7 +1112,7 @@ test("a session's terminal and second Claude are panes in its control center, no
   await expect(page.getByRole('tab', { name: 'Second Claude' })).toBeVisible();
   await expect(nav.getByRole('link', { name: /Second Claude/ })).toHaveCount(0);
   // The pane that works shows on the session's row.
-  await expect(nav.getByRole('link', { name: /MR 2136 review/ })).toContainText('working');
+  await expect(nav.getByRole('link', { name: /MR 2136 review/ })).toHaveAttribute('title', /working/);
 
   // Closing the session asks first, because its panes end with it; closing a pane does not.
   await page.getByRole('button', { name: 'Close MR 2136 review' }).click();
@@ -2204,4 +2204,36 @@ test('the notes panel stays open after a reload and after opening another sessio
   await expect(editor).toBeVisible();
   await page.reload();
   await expect(editor).toBeVisible();
+});
+
+test('a minimized project flies back up when Alt+N starts a session in it', async ({ page }) => {
+  const other: ProjectView = {
+    ...project,
+    id: 'dotfiles',
+    name: 'dotfiles',
+    path: '~/dotfiles',
+    resolvedIcon: { kind: 'auto' } as never,
+  };
+  const mine: Session = { ...session, id: 's2', name: 'Fresh', status: 'working', projectId: 'dotfiles' };
+  const mocks: Record<string, unknown> = {
+    '/api/config': { ...config, activeGroup: true, projects: [project, other] },
+    '/api/projects': [project, other],
+    '/api/sessions': [
+      { ...session, status: 'working' },
+      { ...mine, id: 's3', name: 'Old' },
+    ],
+    '/api/sessions/s3/services': [],
+    '/api/sessions/s2/services': [],
+    'POST /api/sessions': { status: 200, json: mine },
+  };
+  const { errors } = await mockApi(page, mocks);
+  await page.goto('/#/p/dotfiles/s3');
+  await page.getByRole('button', { name: 'Hide sessions of dotfiles' }).click();
+  const tile = page.getByRole('link', { name: /^dotfiles, 1 session/ });
+  await expect(tile).toBeVisible();
+  mocks['/api/sessions'] = [{ ...session, status: 'working' }, { ...mine, id: 's3', name: 'Old' }, mine];
+  await page.keyboard.press('Alt+KeyN');
+  await expect(tile).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'dotfiles' })).toBeVisible();
+  expect(errors).toEqual([]);
 });

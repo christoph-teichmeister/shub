@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Session } from '../../../../../shared/api.ts';
+  import { elapsed } from '../../format.ts';
+  import { clock } from '../../stores/clock.svelte.ts';
   import { contextFill, idleWithAgents, STATUS_HELP, statusLabel, waitTitle } from '../../status.ts';
   import IconButton from '../IconButton/IconButton.svelte';
   import StatusDot from '../StatusDot/StatusDot.svelte';
@@ -131,7 +133,9 @@
             ? 'starting…'
             : session.bootSlow
               ? 'no response'
-              : statusLabel(session)}</span
+              : session.status === 'working'
+                ? elapsed(session.statusSince, clock.now)
+                : statusLabel(session)}</span
       >
     </a>
     <span id="status-help-{session.id}" class="visually-hidden">{STATUS_HELP[session.status]}</span>
@@ -326,9 +330,10 @@
     color: var(--status-your-turn);
   }
 
-  /* Working is the common case: the dot says it, the word would repeat on every row. */
-  .working:not(.booting) .status {
-    display: none;
+  /* Working is the common case: the dot says it, so the row shows how long it has been at it instead of the word. */
+  .working .status {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
 
   .row:has(.actions):hover .status,

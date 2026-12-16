@@ -1,3 +1,3 @@
 # UsageMeters
 
-The 5h and 7d usage limits as two bars with the used % and the even-pace %. Clicking the 7d meter cycles its pace between until the reset, until Friday 16:00 (work week, `usagePace.ts`) and both; the choice is kept in localStorage. Reads `app.usage`; renders nothing until a limit is known. No props.
+The 5h and 7d usage limits as two bars: the fill is the used %, a light tick marks the even pace (where usage would stand if the limit were used evenly up to its reset; the numbers are in the tooltip, and beside the bar unless `stacked`). Clicking the 7d meter cycles its pace between until the reset, until Friday 16:00 (work week, `usagePace.ts`) and both; the choice is kept in localStorage. Reads `app.usage`; renders nothing until a limit is known. `stacked` (boolean): one full-width bar per row with the percentages lined up and the pace number hidden (the sidebar footer); otherwise the bars sit side by side.

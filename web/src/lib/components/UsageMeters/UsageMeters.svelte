@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The 5h and 7d limits as two small bars: real usage, plus the muted-green pace (where usage would stand if the
+  // The 5h and 7d limits as two small bars: real usage, plus a pace marker (a light tick where usage would stand if the
   // limit were used evenly up to its reset). Clicking the 7d meter cycles its pace: until the reset, until Friday 16:00
   // (end of the work week), or both. Renders nothing until a limit is known.
   import { stored, store } from '../../stored.ts';
@@ -37,10 +37,10 @@
         >
           <span class="meter-label">{seven ? MODE_LABEL[m] : label}</span>
           <span class="meter-bar"
-            >{#if m === 'both'}<span class="pace" style:width={`${work}%`}></span>{/if}<span
-              class="pace"
-              style:width={`${pace}%`}
-            ></span><span class="used" style:width={`${Math.min(100, l.used)}%`}></span></span
+            ><span class="used" style:width={`${Math.min(100, l.used)}%`}></span>{#if m === 'both'}<span
+                class="mark"
+                style:left={`${work}%`}
+              ></span>{/if}<span class="mark" style:left={`${pace}%`}></span></span
           >
           <span class="meter-pct">{Math.round(l.used)}%</span>
           {#if l.resetsAt}<span class="meter-pace"
@@ -114,7 +114,6 @@
     height: var(--bar-h, var(--space-1));
     border-radius: var(--radius-pill);
     background: var(--raised);
-    overflow: hidden;
     position: relative;
   }
 
@@ -123,8 +122,13 @@
     inset: 0 auto 0 0;
   }
 
-  .meter-bar > .pace {
-    background: color-mix(in srgb, var(--status-your-turn) 30%, transparent);
+  /* The pace marker: where usage would stand if the limit were used evenly up to its reset. */
+  .meter-bar > .mark {
+    inset: calc(-1 * var(--space-1)) auto calc(-1 * var(--space-1)) 0;
+    width: calc(var(--space-1) - var(--hairline));
+    margin-left: calc(-0.5 * (var(--space-1) - var(--hairline)));
+    border-radius: var(--radius-xs);
+    background: var(--fg-2);
   }
 
   .meter-pace {
@@ -133,6 +137,7 @@
   }
 
   .meter-bar > .used {
+    border-radius: inherit;
     background: var(--status-your-turn);
   }
 

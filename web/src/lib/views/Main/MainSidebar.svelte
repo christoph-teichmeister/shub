@@ -485,26 +485,6 @@
         <Icon name="chart" /><span>Stats</span>
       </a>
     </nav>
-    <div class="filter">
-      <div class="segments" role="group" aria-label="Show projects">
-        <button
-          type="button"
-          aria-pressed={!app.config?.activeGroup}
-          onclick={() => app.config?.activeGroup && toggleActiveGroup()}>All</button
-        >
-        <button
-          type="button"
-          aria-pressed={!!app.config?.activeGroup}
-          title="Only projects with a session (kept 10 minutes after the last one closes)"
-          onclick={() => app.config?.activeGroup || toggleActiveGroup()}>Active</button
-        >
-      </div>
-      {#if dormantCount}
-        <button type="button" class="dormant" title="Find them with Alt K" onclick={() => (ui.search = true)}
-          >{dormantCount} dormant</button
-        >
-      {/if}
-    </div>
     <Conflicts />
     {#if pendingApprovals > 1}
       <span class="approvals"><StatusBadge text="{pendingApprovals} approvals waiting" tone="needs-you" /></span>
@@ -524,6 +504,28 @@
           : pluginEntry(section.plugin, entry.action, entry.id)}
     />
   {/each}
+
+  <div class="filter">
+    <span class="projects-label">Projects</span>
+    {#if dormantCount}
+      <button type="button" class="dormant" title="Find them with Alt K" onclick={() => (ui.search = true)}
+        >{dormantCount} dormant</button
+      >
+    {/if}
+    <div class="segments" role="group" aria-label="Show projects">
+      <button
+        type="button"
+        aria-pressed={!app.config?.activeGroup}
+        onclick={() => app.config?.activeGroup && toggleActiveGroup()}>All</button
+      >
+      <button
+        type="button"
+        aria-pressed={!!app.config?.activeGroup}
+        title="Only projects with a session (kept 10 minutes after the last one closes)"
+        onclick={() => app.config?.activeGroup || toggleActiveGroup()}>Active</button
+      >
+    </div>
+  </div>
 
   {#if app.config?.activeGroup}
     <SidebarSection
@@ -600,6 +602,7 @@
             </a>
           {/each}
         </div>
+        <p class="strip-names">{minimizedProjects.map((p) => p.name).join(', ')}</p>
       {/if}
     </SidebarSection>
   {:else}
@@ -919,6 +922,26 @@
     flex-wrap: wrap;
     gap: var(--space-3);
     padding: var(--space-1) var(--space-2-5) var(--space-2);
+  }
+
+  .strip-names {
+    margin: 0;
+    padding: 0 var(--space-2-5) var(--space-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
+  .projects-label {
+    flex: 1 1 auto;
+    padding-left: var(--space-1-5);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
   }
 
   .tile {

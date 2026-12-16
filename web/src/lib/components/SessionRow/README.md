@@ -1,6 +1,6 @@
 # SessionRow
 
-One session under its project in the sidebar: status mark, name, status text, a link to `#/p/<project>/<session>`. With `onmenu`, hover or focus swaps the status text for a menu button (`⋯`), and right-click opens the same session menu.
+One session under its project in the sidebar: status mark, name, a second line when there is something to say (the open permission question, what it waits for, running subagents and shells), status text (for a working session the time it has been working, e.g. `4m`), a link to `#/p/<project>/<session>`. With `onmenu`, hover or focus swaps the status text for a menu button (`⋯`), and right-click opens the same session menu.
 
 | Prop          | Type                       | Default                                                |
 | ------------- | -------------------------- | ------------------------------------------------------ |
