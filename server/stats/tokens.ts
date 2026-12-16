@@ -42,17 +42,19 @@ export function sumUsage(text: string, seen = new Set<string>()): TokenRow[] {
   return out;
 }
 
-/** The text from byte `from` to the last newline, and the offset after it. */
-export function readFrom(file: string, from: number): { text: string; offset: number } {
+/** At most `max` bytes (more only when one line is longer) from byte `from`, cut at the last newline: the text and the offset after it. */
+export function readFrom(file: string, from: number, max = 4 * 1024 * 1024): { text: string; offset: number } {
   const size = statSync(file).size;
   if (size <= from) return { text: '', offset: size < from ? 0 : from };
-  const buf = Buffer.alloc(size - from);
   const fd = openSync(file, 'r');
   try {
-    readSync(fd, buf, 0, buf.length, from);
+    for (let len = Math.min(size - from, max); ; len = Math.min(size - from, len * 2)) {
+      const buf = Buffer.alloc(len);
+      readSync(fd, buf, 0, len, from);
+      const end = buf.lastIndexOf(10) + 1;
+      if (end > 0 || from + len >= size) return { text: buf.subarray(0, end).toString('utf8'), offset: from + end };
+    }
   } finally {
     closeSync(fd);
   }
-  const end = buf.lastIndexOf(10) + 1;
-  return { text: buf.subarray(0, end).toString('utf8'), offset: from + end };
 }
