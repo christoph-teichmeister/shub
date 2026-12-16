@@ -175,9 +175,9 @@
 <style>
   .machines {
     display: flex;
-    gap: var(--space-2);
-    overflow-x: auto;
-    padding: 0 var(--space-1) var(--space-3);
+    flex-wrap: wrap;
+    gap: var(--space-1-5);
+    padding: 0 var(--space-1) var(--space-2);
   }
 
   .chip {
@@ -185,8 +185,8 @@
     align-items: center;
     gap: var(--space-2);
     flex: 0 0 auto;
-    min-height: var(--size-control-lg);
-    padding: 0 var(--space-3);
+    min-height: var(--size-control);
+    padding: 0 var(--space-2-5);
     border: var(--hairline) solid var(--line-strong);
     border-radius: var(--radius-pill);
     background: var(--panel);
