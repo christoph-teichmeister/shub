@@ -85,6 +85,12 @@
     else void loadConfig();
   }
 
+  async function setStartLimit(autoStartLimit: number) {
+    const config = await api<Config>('settings', { body: { autoStartLimit } }).catch(toastError);
+    if (config) app.config = config;
+    else void loadConfig();
+  }
+
   async function turnOnPush() {
     await subscribePush().then(() => {
       push = true;
@@ -137,10 +143,29 @@
     </div>
   </Section>
 </div>
+<div class="card">
+  <Section
+    title="Automatic session starts"
+    description="Starts from the CLI, global Claude, plugins or sessions that need no approval count here. Past the limit, each further start asks you first. Stays on this machine."
+  >
+    <TextField
+      label="Starts per hour"
+      hint="Default 5."
+      type="number"
+      min="1"
+      value={app.config?.autoStartLimit ?? 5}
+      onchange={(e) => {
+        const n = Number(e.currentTarget.value);
+        if (Number.isInteger(n) && n >= 1) void setStartLimit(n);
+        else e.currentTarget.value = String(app.config?.autoStartLimit ?? 5);
+      }}
+    />
+  </Section>
+</div>
 <div class="card danger-zone">
   <Section
     title="Sessions may act without asking"
-    description="A project session can start sessions and change projects, Quick actions and links without an approval. Sessions they start run with bypass permissions on. Still one level deep and limited to 5 starts an hour. Stays on this machine."
+    description="A project session can start sessions and change projects, Quick actions and links without an approval. Sessions they start run with bypass permissions on. Still one level deep and limited by the starts-an-hour limit below. Stays on this machine."
   >
     <Checkbox
       label="Skip the approval"

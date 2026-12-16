@@ -151,6 +151,12 @@ test('cli: like user, but buttons.write asks and starts are rate limited', () =>
   assert.equal(outcome(c, freePrompt, { ...env, recentAutoStarts: AUTO_START_LIMIT }), 'ask');
 });
 
+test('autoStartLimit overrides the default limit', () => {
+  const c = caller('cli');
+  assert.equal(outcome(c, freePrompt, { ...env, autoStartLimit: 20, recentAutoStarts: AUTO_START_LIMIT }), 'allow');
+  assert.equal(outcome(c, freePrompt, { ...env, autoStartLimit: 20, recentAutoStarts: 20 }), 'ask');
+});
+
 test('rate limit downgrades allow to ask with a reason, never upgrades', () => {
   const g = caller('global-claude');
   assert.equal(outcome(g, viaButton, { ...env, recentAutoStarts: AUTO_START_LIMIT - 1 }), 'allow');
