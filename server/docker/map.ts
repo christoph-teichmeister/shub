@@ -127,7 +127,7 @@ export function maskEnv(env: string[]): { key: string; value: string; masked: bo
 }
 
 export interface EngineInspect {
-  Config?: { Env?: string[] };
+  Config?: { Env?: string[]; Labels?: Record<string, string> };
   Mounts?: { Type?: string; Source?: string; Destination?: string; RW?: boolean }[];
   NetworkSettings?: { Ports?: Record<string, { HostIp?: string; HostPort?: string }[] | null> };
 }
