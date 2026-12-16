@@ -39,7 +39,7 @@ import {
   type ChildRow,
 } from './children.ts';
 import { KEEP, listWorktrees, pruneWorktrees, removeWorktree, worktreeOverview } from './worktrees.ts';
-import { isLaunchPermissionMode } from '../sessions/launch.ts';
+import { isLaunchPermissionMode, isPermissionMode } from '../sessions/launch.ts';
 
 const VISIBILITIES: Visibility[] = ['pinned', 'dormant'];
 const ASKS: ButtonDef['ask'][] = ['nothing', 'text', 'number', 'pick-worktree'];
@@ -75,12 +75,32 @@ function icon(value: unknown): ProjectIcon {
   bad('icon.kind must be auto, symbol or image');
 }
 
-function buttons(value: unknown): ButtonDef[] {
+/** Whitelists the known keys: nothing else reaches the config, the launch argv or buttonPrompt. */
+export function buttons(value: unknown): ButtonDef[] {
   if (!Array.isArray(value)) bad('buttons must be an array');
   return value.map((b: ButtonDef, i) => {
     if (!ASKS.includes(b?.ask)) bad(`buttons[${i}].ask is invalid`);
     if (typeof b.confirm !== 'boolean') bad(`buttons[${i}].confirm must be a boolean`);
-    return { ...b, id: str(b.id, `buttons[${i}].id`, 64), label: str(b.label, `buttons[${i}].label`, 80) };
+    const out: ButtonDef = {
+      id: str(b.id, `buttons[${i}].id`, 64),
+      label: str(b.label, `buttons[${i}].label`, 80),
+      ask: b.ask,
+      confirm: b.confirm,
+    };
+    for (const key of ['skill', 'prompt'] as const) {
+      if (b[key] === undefined) continue;
+      if (typeof b[key] !== 'string') bad(`buttons[${i}].${key} must be a string`);
+      out[key] = b[key];
+    }
+    if (b.permissionMode !== undefined) {
+      if (!isPermissionMode(b.permissionMode)) bad(`buttons[${i}].permissionMode is invalid`);
+      out.permissionMode = b.permissionMode;
+    }
+    if (b.lockDefaultMode !== undefined) {
+      if (typeof b.lockDefaultMode !== 'boolean') bad(`buttons[${i}].lockDefaultMode must be a boolean`);
+      out.lockDefaultMode = b.lockDefaultMode;
+    }
+    return out;
   });
 }
 
