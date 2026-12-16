@@ -23,7 +23,7 @@
   import UsageMeters from '../../components/UsageMeters/UsageMeters.svelte';
   import { api } from '../../stores/api.ts';
   import { flip } from 'svelte/animate';
-  import { slide } from 'svelte/transition';
+  import { crossfade, slide } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { isFolded, setFolded } from '../../stores/folded.svelte.ts';
   import { go, href } from '../../stores/router.svelte.ts';
@@ -116,6 +116,8 @@
   const glide = reduced ? 0 : 500;
   const FOLD_MS = reduced ? 0 : 280;
   const LAND_MS = 700;
+  // A project folding into the Minimized strip (and back) flies between its row and its tile.
+  const [send, receive] = crossfade({ duration: glide });
   const sinks = (p: ProjectView) => isFolded(p.id) && !sessionsOf(p.id).some(blocksYou);
   let sunkIds = $state<Record<string, boolean>>({});
   let landed = $state<Record<string, boolean>>({});
@@ -513,7 +515,7 @@
     >
       {#each openProjects as p (p.id)}
         {@const list = placeRolled(sessionsOf(p.id))}
-        <div animate:flip={{ duration: glide, easing: cubicOut }}>
+        <div animate:flip={{ duration: glide, easing: cubicOut }} in:receive={{ key: p.id }} out:send={{ key: p.id }}>
           <div>
             <ProjectRow
               dimmed={!!sunkIds[p.id]}
@@ -546,9 +548,12 @@
             {@const list = sessionsOf(p.id)}
             {@const g = grace(p.id)}
             {@const badge = projectBadge(list.map(rolledUp))}
+            {@const count = (status: string) => list.filter((x) => rolledUp(x).status === status).length}
             <a
               class="tile"
               class:selected={p.id === project?.id}
+              in:receive={{ key: p.id }}
+              out:send={{ key: p.id }}
               href={href('p', p.id)}
               aria-label={[
                 p.name,
@@ -565,10 +570,14 @@
               oncontextmenu={(e) => (e.preventDefault(), onprojectmenu({ project: p, x: e.clientX, y: e.clientY }))}
             >
               <ProjectIcon icon={p.resolvedIcon} name={p.name} />
-              {#if g}<span class="tile-tag">{g.text}</span>{:else if list.length}<span class="tile-tag"
-                  >{list.length}</span
-                >{/if}
-              {#if badge}<span class="rail-dot"><StatusDot status={badge.tone} /></span>{/if}
+              {#if g}
+                <span class="tile-tag">{g.text}</span>
+              {:else if badge}
+                <!-- Number and colour say what the open sessions do: orange need you, blue are working. -->
+                <span class="tile-tag {badge.tone}">{count(badge.tone === 'working' ? 'working' : 'needs-you')}</span>
+              {:else if list.length}
+                <span class="tile-tag">{list.length}</span>
+              {/if}
             </a>
           {/each}
         </div>
@@ -887,6 +896,18 @@
     color: var(--muted);
     font-size: var(--text-xs);
     line-height: 1.3;
+  }
+
+  .tile-tag.working {
+    border-color: var(--status-working);
+    background: var(--status-working);
+    color: var(--on-accent);
+  }
+
+  .tile-tag.needs-you {
+    border-color: var(--status-needs-you);
+    background: var(--status-needs-you);
+    color: var(--on-accent);
   }
 
   .rail-dot {
