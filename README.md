@@ -8,6 +8,10 @@ session's worktree next to it, and a phone view to answer permission questions o
 
 > Status: early. Version scheme: CalVer `YYYY.M.MICRO`.
 
+<p align="center"><img src="docs/screenshots/desktop.png" alt="shub on the desktop: sessions grouped by project in the sidebar, Claude Code in the control center" width="900"></p>
+
+<p align="center"><img src="docs/screenshots/phone.png" alt="shub on a phone: sessions sorted by who is waiting, a permission question with Yes and No" width="280"></p>
+
 ## Requirements
 
 Linux or macOS, Node 24+, tmux 3.3+, Claude Code, optionally Docker and Tailscale. Windows only inside WSL2: install
@@ -106,6 +110,7 @@ npm run dev          # server with --watch
 npm run web:dev      # Vite dev server, proxies /api to :4780
 npm test             # node:test, including launcher/ and scripts/release/
 npm run test:smoke   # Playwright
+npm run screenshots  # redo docs/screenshots/*.png from demo data (after npm run build)
 npm run release:dry-run   # pack, sign and install a release locally (after npm run build)
 npm run typecheck && npm run lint
 prek install --install-hooks   # pre-commit hooks (prek or pre-commit), tests on push

@@ -12,6 +12,7 @@
     "lint": "prettier --check . && stylelint \"web/src/**/*.{css,svelte}\"",
     "format": "prettier --write .",
     "test:smoke": "playwright test",
+    "screenshots": "playwright test -c playwright.screenshots.config.ts",
     "release:dry-run": "node scripts/release/dry-run.ts"
   },
   "license": "MIT",
