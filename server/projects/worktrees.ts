@@ -141,6 +141,23 @@ export function classify(f: Facts): WorktreeState {
   return 'open';
 }
 
+/** Ignored paths that are safe to lose: dependencies, build output, caches, logs. */
+const DISPOSABLE =
+  /(^|\/)(node_modules|dist|build|out|coverage|target|\.next|\.nuxt|\.turbo|\.cache|\.venv|venv|__pycache__|\.pytest_cache|\.DS_Store)\/?$|\.(log|tsbuildinfo)$/;
+
+/**
+ * Uncommitted changes, or git-ignored files worth keeping (.env.local, a local DB, uploads): `git worktree remove`
+ * deletes those without a word. A git error counts as dirty, because then nobody knows.
+ */
+export async function isDirty(path: string): Promise<boolean> {
+  try {
+    const lines = (await git(path, 'status', '--porcelain', '--ignored')).split('\n').filter(Boolean);
+    return lines.some((l) => !l.startsWith('!! ') || !DISPOSABLE.test(l.slice(3)));
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Every worktree of the repo at `dir` except the main checkout, with its state.
  * `fetch` runs `git fetch --prune` first so squash-merged branches show as remote gone.
@@ -181,16 +198,12 @@ export async function worktreeOverview(
       const live = !e.prunable;
       const first = tracked.get(e.path);
       const [dirty, unpushed, lastCommitAt, mergedInto, fresh] = await Promise.all([
-        live
-          ? git(e.path, 'status', '--porcelain').then(
-              (s) => s !== '',
-              () => false,
-            )
-          : false,
+        live ? isDirty(e.path) : false,
+        // A git error (timeout, index.lock) leaves the state unknown: treat it as unpushed so nothing is lost.
         live
           ? git(e.path, 'rev-list', '--count', 'HEAD', '--not', '--remotes').then(
               (n) => n !== '0',
-              () => false,
+              () => true,
             )
           : false,
         git(dir, 'log', '-1', '--format=%cI', e.head).catch(() => ''),

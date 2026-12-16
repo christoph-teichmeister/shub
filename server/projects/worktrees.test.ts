@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import {
   deadClaudeLock,
   insideWorktree,
+  isDirty,
   listWorktrees,
   parseWorktrees,
   pruneWorktrees,
@@ -119,4 +120,29 @@ test('parseWorktrees: a lock from a dead Claude pid is not locked, a live one is
   assert.equal(deadClaudeLock(entry(`claude session s (pid ${process.pid} start 1)`)), false);
   assert.equal(deadClaudeLock(entry('claude session s (pid 2147483646 start 1)')), true);
   assert.equal(deadClaudeLock(entry('by hand')), false);
+});
+
+test('isDirty: ignored .env.local keeps the worktree, ignored node_modules does not, a git error counts as dirty', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'shub-wt-')));
+  const repo = join(root, 'repo');
+  execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+  writeFileSync(join(repo, '.gitignore'), 'node_modules\n.env.local\ndist\n');
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+  git('add', '.gitignore');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+  assert.equal(await isDirty(repo), false);
+  mkdirSync(join(repo, 'node_modules'));
+  writeFileSync(join(repo, 'node_modules', 'x.js'), '');
+  mkdirSync(join(repo, 'dist'));
+  writeFileSync(join(repo, 'dist', 'a.js'), '');
+  assert.equal(await isDirty(repo), false, 'dependencies and build output are disposable');
+  writeFileSync(join(repo, '.env.local'), 'SECRET=1');
+  assert.equal(await isDirty(repo), true, 'an ignored env file is not');
+  rmSync(join(repo, '.env.local'));
+  assert.equal(await isDirty(repo), false);
+  writeFileSync(join(repo, 'new.txt'), '');
+  assert.equal(await isDirty(repo), true, 'untracked');
+  rmSync(join(repo, 'new.txt'));
+  assert.equal(await isDirty(join(root, 'missing')), true, 'a git error is not clean');
+  rmSync(root, { recursive: true, force: true });
 });
