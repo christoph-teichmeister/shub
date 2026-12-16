@@ -1039,13 +1039,13 @@ test('theme editor blinks the colour you point at in the preview', async ({ page
   await page.goto('/#/settings/theme/new');
   const side = page.locator('.p-side');
   const bg = () => side.evaluate((el) => getComputedStyle(el).backgroundColor);
-  await expect.poll(bg).toBe('rgb(30, 31, 28)');
+  await expect.poll(bg).toBe('rgb(46, 46, 53)');
   await page.getByLabel('Pick Sidebar and menus', { exact: true }).hover();
-  // Monokai panel #1e1f1c pulses towards its inverse, so it leaves the real colour.
-  await expect.poll(bg).not.toBe('rgb(30, 31, 28)');
+  // Portal Ambient panel #2e2e35 pulses towards its inverse, so it leaves the real colour.
+  await expect.poll(bg).not.toBe('rgb(46, 46, 53)');
   await page.mouse.move(0, 0);
   await expect(page.locator('.preview')).not.toHaveClass(/flashing/);
-  await expect.poll(bg).toBe('rgb(30, 31, 28)');
+  await expect.poll(bg).toBe('rgb(46, 46, 53)');
   // Terminal colours are their own tokens and blink in the preview's terminal too.
   const red = () =>
     page

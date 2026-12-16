@@ -61,7 +61,7 @@ const config = {
   groups: ['Work', 'Private'],
   projects,
   themes: [],
-  activeTheme: 'monokai',
+  activeTheme: 'portal-ambient',
   notifications: { desktopNeedsYou: true, pushNeedsYou: true, pushYourTurn: false, noPushWhileDesktopFocused: true },
   plugins: [],
 };

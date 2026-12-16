@@ -205,13 +205,38 @@ const neutralDark: UiTokens = {
   shadow: 'rgb(0 0 0 / 55%)',
 };
 
+const portalAmbient: UiTokens = {
+  ...neutralDark,
+  bg: '#25252c',
+  panel: '#2e2e35',
+  raised: '#39393f',
+  line: '#39393f',
+  'line-strong': '#4e4e53',
+  fg: '#f4f4f4',
+  'fg-2': '#d9d9dd',
+  muted: '#a1a1a3',
+  primary: '#a5e4dd',
+  'primary-fg': '#25252c',
+  'on-accent': '#25252c',
+  'term-bg': '#25252c',
+  selection: '#2d4e4a',
+  link: '#a5e4dd',
+  danger: '#ff5959',
+  pink: '#ff5959',
+  purple: '#92fff2',
+  'status-working': '#92fff2',
+  'status-your-turn': '#7fb89a',
+  shadow: 'rgb(0 0 0 / 50%)',
+};
+
 export const BUILT_IN_THEMES: ThemeDef[] = [
+  { id: 'portal-ambient', name: 'Portal Ambient', builtIn: true, tokens: portalAmbient },
   { id: 'monokai', name: 'Monokai', builtIn: true, tokens: monokai },
   { id: 'dracula', name: 'Dracula', builtIn: true, tokens: dracula },
   { id: 'neutral-dark', name: 'Neutral dark', builtIn: true, tokens: neutralDark },
 ];
 
-const DEFAULT_THEME_ID = 'monokai';
+const DEFAULT_THEME_ID = 'portal-ambient';
 
 /** Colours offered for project symbols (stored as hex in the project). Never orange: that means "needs you". */
 export const PROJECT_COLORS = [
@@ -229,7 +254,7 @@ export const PROJECT_COLORS = [
 
 const isToken = (name: string): name is TokenName => (TOKEN_NAMES as readonly string[]).includes(name);
 
-/** Full token set for a theme: built-in base (or Monokai), then the theme's own tokens, then overrides.
+/** Full token set for a theme: built-in base (or the default theme), then the theme's own tokens, then overrides.
  *  Terminal tokens nobody set follow their UI token (TERMINAL_DEFAULTS). */
 export function resolveTokens(theme: ThemeDef, overrides: Record<string, string> = {}): ThemeTokens {
   const base = BUILT_IN_THEMES.find((t) => t.id === (theme.base ?? theme.id)) ?? BUILT_IN_THEMES[0];
