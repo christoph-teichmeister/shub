@@ -140,6 +140,8 @@ export interface Config {
   /** Project sessions may start sessions and change projects/buttons/links without asking (still one level deep,
    *  still rate limited); local.json. Absent: false. */
   trustSessions?: boolean;
+  /** Automatic session starts per rolling hour before an approval is needed; local.json. Absent: 5. */
+  autoStartLimit?: number;
   /** https address the phone reaches shub at (the `tailscale serve` name); local.json. SHUB_PUBLIC_URL wins. */
   publicUrl?: string;
   /** Folder new projects are cloned into (its subfolders, e.g. private / work, are the choices); local.json. */

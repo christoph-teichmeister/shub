@@ -21,7 +21,7 @@ export function isRight(value: unknown): value is Right {
   return typeof value === 'string' && Object.hasOwn(RIGHT_SET, value);
 }
 
-/** Automatically allowed session starts per rolling hour across all non-user callers. */
+/** Default for automatically allowed session starts per rolling hour across all non-user callers. */
 export const AUTO_START_LIMIT = 5;
 export const AUTO_START_WINDOW_MS = 60 * 60 * 1000;
 
@@ -32,6 +32,8 @@ export interface DecideEnv {
   button?: ButtonDef;
   /** Settings > "Sessions may act without asking": a project session's `ask` becomes `allow` (and its starts run in bypassPermissions). */
   trustSessions?: boolean;
+  /** Settings > "Automatic session starts per hour"; absent: AUTO_START_LIMIT. */
+  autoStartLimit?: number;
 }
 
 const allow: Decision = { outcome: 'allow' };
@@ -145,8 +147,9 @@ function decideStart(
 
 function limitAutoStarts(caller: Caller, decision: Decision, env: DecideEnv): Decision {
   if (decision.outcome !== 'allow' || caller.kind === 'user') return decision;
-  if (env.recentAutoStarts < AUTO_START_LIMIT) return decision;
-  return ask(`more than ${AUTO_START_LIMIT} automatic session starts within the last hour`);
+  const limit = env.autoStartLimit ?? AUTO_START_LIMIT;
+  if (env.recentAutoStarts < limit) return decision;
+  return ask(`more than ${limit} automatic session starts within the last hour`);
 }
 
 /** Readable diff of button prompts for the buttons.write approval card. */

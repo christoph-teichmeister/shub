@@ -93,6 +93,7 @@ export function create(
         recentAutoStarts: n,
         button,
         trustSessions: services.config.get().trustSessions,
+        autoStartLimit: services.config.get().autoStartLimit,
       });
       if (action.kind === 'session.start' && decision.outcome === 'allow' && caller.kind !== 'user') {
         db().prepare('INSERT INTO auto_starts (at) VALUES (?)').run(now);

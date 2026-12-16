@@ -413,6 +413,7 @@ function settingsRoutes(services: Services, router: Router): void {
             | 'syncFolder'
             | 'projectsRoot'
             | 'trustSessions'
+            | 'autoStartLimit'
           > & { terminal: Partial<TerminalSettings> }
         >
       >();
@@ -426,6 +427,8 @@ function settingsRoutes(services: Services, router: Router): void {
     }
     if (body.trustSessions !== undefined && typeof body.trustSessions !== 'boolean')
       bad('trustSessions must be true or false');
+    if (body.autoStartLimit !== undefined && !(Number.isInteger(body.autoStartLimit) && body.autoStartLimit >= 1))
+      bad('autoStartLimit must be a whole number, 1 or more');
     if (body.syncFolder !== undefined) {
       if (typeof body.syncFolder !== 'string') bad('syncFolder must be a string');
       const path = body.syncFolder.trim() && expandHome(body.syncFolder.trim(), homedir());
@@ -475,6 +478,7 @@ function settingsRoutes(services: Services, router: Router): void {
       if (body.defaultPermissionMode !== undefined) c.defaultPermissionMode = body.defaultPermissionMode;
       if (body.activeGroup !== undefined) c.activeGroup = body.activeGroup;
       if (body.trustSessions !== undefined) c.trustSessions = body.trustSessions;
+      if (body.autoStartLimit !== undefined) c.autoStartLimit = body.autoStartLimit;
       if (body.sync !== undefined) c.sync = { ...c.sync, ...body.sync };
       if (body.syncFolder !== undefined) c.syncFolder = body.syncFolder.trim() || undefined;
       if (body.projectsRoot !== undefined) c.projectsRoot = body.projectsRoot.trim() || undefined;
