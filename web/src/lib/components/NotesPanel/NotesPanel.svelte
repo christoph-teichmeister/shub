@@ -130,9 +130,12 @@
     void fetchNotes()
       .then((n) => ({ path, text, rev } = n))
       .catch(toastError);
-    const poller = setInterval(() => void poll().catch(() => {}), POLL_MS);
+    const tick = () => document.hidden || void poll().catch(() => {});
+    const poller = setInterval(tick, POLL_MS);
+    document.addEventListener('visibilitychange', tick);
     return () => {
       clearInterval(poller);
+      document.removeEventListener('visibilitychange', tick);
       void save();
     };
   });

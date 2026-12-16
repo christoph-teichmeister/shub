@@ -72,9 +72,12 @@
     void loadMachines().then(checkApp);
     const appTimer = setInterval(() => void checkApp(), 30 * 60_000);
     // Child worktrees: busy ends when a headless run goes quiet, merged needs a fetch now and then.
-    // ponytail: polls even when no child exists; skip when app.children is empty if it ever costs.
+    // Skipped while the tab is hidden or no child exists; coming back to the tab ticks at once.
     let ticks = 0;
-    const childTimer = setInterval(() => void loadChildren(++ticks % 20 === 0), 30_000);
+    const tickChildren = () => app.children.length && void loadChildren(++ticks % 20 === 0);
+    const childTimer = setInterval(() => document.hidden || tickChildren(), 30_000);
+    const onShown = () => document.hidden || tickChildren();
+    document.addEventListener('visibilitychange', onShown);
     void loadAll().then(() => {
       const s = session ? app.sessions.find((x) => x.id === session) : undefined;
       if (s) go(...(s.projectId ? ['p', s.projectId, s.id] : ['g']));
@@ -97,6 +100,7 @@
       events.forEach((e) => removeEventListener(e, onInput)),
       clearInterval(appTimer),
       clearInterval(childTimer),
+      document.removeEventListener('visibilitychange', onShown),
       stopEvents(),
       navigator.serviceWorker?.removeEventListener('message', onLoader)
     );
