@@ -86,14 +86,14 @@
     white-space: nowrap;
   }
 
-  /* The sidebar footer: one full-width bar per limit, the percentages lined up, the pace only in the tooltip. */
+  /* The sidebar footer: one full-width bar per limit, the percentages lined up, the target (pace) % beside the used %. */
 
-  /* The sidebar footer: one full-width bar per limit, the percentages lined up, the pace only in the tooltip. */
+  /* The sidebar footer: one full-width bar per limit, the percentages lined up, the target (pace) % beside the used %. */
   .stacked {
     --label-w: var(--space-6);
     --bar-h: var(--space-1-5);
     --pct-w: var(--space-8);
-    --pace-display: none;
+    --pace-w: var(--space-8);
 
     flex-direction: column;
     gap: var(--space-2-5);
@@ -132,7 +132,8 @@
   }
 
   .meter-pace {
-    display: var(--pace-display, inline);
+    min-width: var(--pace-w, 0);
+    text-align: right;
     color: color-mix(in srgb, var(--status-your-turn) 70%, var(--muted));
   }
 
