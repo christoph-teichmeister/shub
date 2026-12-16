@@ -229,3 +229,25 @@ test('a later device item with another key for a known id is refused, a revoke i
   assert.equal(a.group.merge({ ...swapped, body: body('one'), version: { ...seen, other: 99 } }), 'older');
   assert.equal(a.group.get('device:d1')!.deleted, true);
 });
+
+test('a member cannot add a host with a bad URL or key through a push; a well-formed one comes in', async () => {
+  const { a, b, c } = hosts('a', 'b', 'c');
+  const peer = await (async () => (
+    a.group.merge(b.group.get(`device:${b.group.hostId}`)!),
+    b.group.merge(a.group.get(`device:${a.group.hostId}`)!),
+    a.sync.peers()[0]
+  ))();
+  const item = c.group.get(`device:${c.group.hostId}`)!;
+  const withBody = (body: object) => ({ ...item, body: { ...(item.body as object), ...body } });
+  for (const bad of [
+    { url: 'ftp://c' },
+    { url: 'javascript:alert(1)' },
+    { publicKey: { ...c.sync.info().publicKey, d: 'x' } },
+    { publicKey: { ...c.sync.info().publicKey, crv: 'P-384' } },
+  ]) {
+    await assert.rejects(a.sync.call(peer, 'push', { items: [withBody(bad)] }), { status: 400 });
+  }
+  assert.equal(b.group.get(`device:${c.group.hostId}`), undefined);
+  await a.sync.call(peer, 'push', { items: [item] });
+  assert.ok(b.group.get(`device:${c.group.hostId}`), 'a host a member vouches for is accepted');
+});
