@@ -328,6 +328,8 @@ let loadedVersion: string | undefined;
 let announced: string | undefined;
 export async function loadUpdate(): Promise<void> {
   app.update = (await guard(api<UpdateStatus>('updates'))) ?? app.update;
+  // The restart toast below is for the machine itself only; loadAll fetches `me` in parallel, so make sure it is here.
+  app.me ??= (await guard(api<NonNullable<typeof app.me>>('me'))) ?? null;
   const current = app.update?.current;
   loadedVersion ??= current;
   if (current && current !== loadedVersion && current !== pendingVersion && !app.reloadingTo) {
