@@ -201,6 +201,16 @@ export const contextProbe = (x: number, y: number): string =>
 export const findScript = (text: string, back: boolean): string =>
   `window.find(${JSON.stringify(text.slice(0, 500))}, false, ${back}, true)`;
 
+/** A page's alert/confirm/prompt/beforeunload as the pane shows it; the type is Chrome's, anything unknown counts as an alert. */
+export function dialogOf(params: Record<string, any>): { kind: string; message: string; value: string } {
+  const known = ['alert', 'confirm', 'prompt', 'beforeunload'];
+  return {
+    kind: known.includes(params.type) ? params.type : 'alert',
+    message: String(params.message ?? '').slice(0, 2000),
+    value: String(params.defaultPrompt ?? '').slice(0, 2000),
+  };
+}
+
 const fileName = (s: string) =>
   s
     .replace(/[^\w.\- ]+/g, '_')
@@ -405,6 +415,10 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
         if (next) attach(next).catch(() => {});
       }
       sendTabs();
+    } else if (e.method === 'Page.javascriptDialogOpening' && e.sessionId === session) {
+      json({ t: 'dialog', ...dialogOf(e.params) });
+    } else if (e.method === 'Page.javascriptDialogClosed' && e.sessionId === session) {
+      json({ t: 'dialog-closed' });
     } else if (e.method === 'Browser.downloadWillBegin' && tabs.has(e.params.frameId)) {
       names.set(e.params.guid, e.params.suggestedFilename);
     } else if (e.method === 'Browser.downloadProgress' && names.has(e.params.guid) && e.params.state !== 'inProgress') {
@@ -426,6 +440,8 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
   // Registered before any await so a pane that closes while Chrome starts still detaches; one per pane, so removed again.
   const onClose = () => ws.close();
   ws.on('close', () => {
+    // A dialog nobody can answer would block the page for good.
+    if (session) void cdp?.send('Page.handleJavaScriptDialog', { accept: false }, session).catch(() => {});
     cdp?.off('event', onEvent);
     cdp?.off('close', onClose);
   });
@@ -506,6 +522,12 @@ function serve(ws: WebSocket, host: ChromeHost, owner: string): void {
           const file = `${fileName(tabs.get(active ?? '')?.title ?? '')}.pdf`;
           writeFileSync(join(DOWNLOADS, file), Buffer.from(r.data, 'base64'));
           json({ t: 'note', text: `Saved ${file} to Downloads` });
+        });
+        return;
+      case 'dialog':
+        void call('Page.handleJavaScriptDialog', {
+          accept: msg.accept === true,
+          promptText: typeof msg.text === 'string' ? msg.text.slice(0, 2000) : undefined,
         });
         return;
       case 'nav': {

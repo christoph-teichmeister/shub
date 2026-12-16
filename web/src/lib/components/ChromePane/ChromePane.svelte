@@ -1,11 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { addressUrl } from '../../address.ts';
   import { storedJson, store } from '../../stored.ts';
   import { wsTarget } from '../../stores/api.ts';
   import { onResume } from '../../stores/resume.ts';
   import { toast } from '../../stores/toasts.svelte.ts';
+  import Button from '../Button/Button.svelte';
+  import Dialog from '../Dialog/Dialog.svelte';
   import IconButton from '../IconButton/IconButton.svelte';
   import Menu, { type MenuItem } from '../Menu/Menu.svelte';
+  import TextField from '../TextField/TextField.svelte';
   import Resizer, { savedSize } from '../Resizer/Resizer.svelte';
 
   let { sessionId, onhide }: { sessionId: string; onhide: () => void } = $props();
@@ -27,21 +31,17 @@
   type Ctx = { x: number; y: number; href: string; src: string; text: string; editable: boolean };
   let menu = $state<Ctx | null>(null);
   let menuAt: { x: number; y: number } | null = null;
+  // A page's alert/confirm/prompt/beforeunload blocks the page until answered here.
+  type Popup = { kind: string; message: string; value: string };
+  let popup = $state<Popup | null>(null);
   let ws: WebSocket | undefined;
 
   const send = (o: object) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(o));
   const urlKey = $derived(`shub.chrome.${sessionId}`);
 
-  /** "gitlab.com/x" -> https, "localhost:8000" -> http. */
-  function normalize(text: string): string {
-    const t = text.trim();
-    if (/^https?:\/\//i.test(t)) return t;
-    return (/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(t) ? 'http://' : 'https://') + t;
-  }
-
   function go(e: SubmitEvent) {
     e.preventDefault();
-    if (address.trim()) send({ t: 'nav', url: normalize(address) });
+    if (address.trim()) send({ t: 'nav', url: addressUrl(address) });
     editing = false;
     canvas?.focus();
   }
@@ -96,6 +96,8 @@
           if (msg.t === 'copy') void navigator.clipboard?.writeText(msg.text).catch(() => {});
           if (msg.t === 'note') toast(msg.text, 'neutral', 2500);
           if (msg.t === 'found') missed = !msg.ok;
+          if (msg.t === 'dialog') popup = { kind: msg.kind, message: msg.message, value: msg.value ?? '' };
+          if (msg.t === 'dialog-closed') popup = null;
           if (msg.t === 'ctx' && menuAt) menu = { ...menuAt, ...msg };
           if (msg.t !== 'tabs') return;
           tabs = msg.tabs;
@@ -360,6 +362,12 @@
     });
   }
 
+  function answer(accept: boolean) {
+    send({ t: 'dialog', accept, text: popup?.value });
+    popup = null;
+    canvas?.focus();
+  }
+
   const title = (t: Tab) => t.title || t.url.replace(/^https?:\/\//, '') || 'New tab';
 </script>
 
@@ -455,6 +463,23 @@
     {#if status}<p class="note">{status}</p>{/if}
   </div>
 </section>
+
+{#if popup}
+  <Dialog
+    open
+    title={popup.kind === 'beforeunload' ? 'Leave this page?' : 'Page says'}
+    description={popup.message}
+    onclose={() => answer(false)}
+  >
+    {#if popup.kind === 'prompt'}
+      <TextField label="Answer" bind:value={popup.value} />
+    {/if}
+    {#snippet actions()}
+      {#if popup?.kind !== 'alert'}<Button onclick={() => answer(false)}>Cancel</Button>{/if}
+      <Button variant="primary" onclick={() => answer(true)}>OK</Button>
+    {/snippet}
+  </Dialog>
+{/if}
 
 {#if menu}
   <Menu label="Page menu" items={menuItems(menu)} x={menu.x} y={menu.y} onselect={pick} onclose={() => (menu = null)} />

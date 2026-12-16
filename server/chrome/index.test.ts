@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { frames } from './cdp.ts';
-import { deliver, navigable, toCdp, uploads, zoomStep } from './index.ts';
+import { deliver, dialogOf, navigable, toCdp, uploads, zoomStep } from './index.ts';
 
 test('frames keeps a partial tail for the next chunk', () => {
   const a = frames('', '{"id":1}\0{"id":2');
@@ -68,4 +68,14 @@ test('Cdp: a pipe error closes the client instead of going unhandled', async () 
   out.emit('error', new Error('EPIPE'));
   await assert.rejects(pending, /EPIPE/);
   assert.equal(closed, true);
+});
+
+test('dialogOf keeps Chrome dialog types and caps the text', () => {
+  assert.deepEqual(dialogOf({ type: 'prompt', message: 'Name?', defaultPrompt: 'x' }), {
+    kind: 'prompt',
+    message: 'Name?',
+    value: 'x',
+  });
+  assert.equal(dialogOf({ type: 'evil' }).kind, 'alert');
+  assert.equal(dialogOf({ type: 'alert', message: 'a'.repeat(5000) }).message.length, 2000);
 });
