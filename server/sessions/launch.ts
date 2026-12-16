@@ -133,6 +133,19 @@ export const defaultLauncher: Launcher = (spec) => {
   ];
 };
 
+/**
+ * Wraps argv so SHUB_TOKEN comes from a 0600 file (read, then deleted) instead of tmux's argv, where any local
+ * user could see it in `ps`. Works for every launcher: the token reaches the process and its children as before.
+ */
+export const withToken = (argv: string[], tokenFile: string): string[] => [
+  'sh',
+  '-c',
+  'f=$1; shift; SHUB_TOKEN=$(cat "$f"); rm -f "$f"; export SHUB_TOKEN; exec "$@"',
+  'sh',
+  tokenFile,
+  ...argv,
+];
+
 const execFileAsync = promisify(execFile);
 
 export const CLAUDE_MISSING =
