@@ -7,9 +7,11 @@ import { promisify } from 'node:util';
 import type { CloneOptions, CloneRequest } from '../../shared/api.ts';
 import { HttpError } from '../api/router.ts';
 import { expandHome } from '../config/index.ts';
+import { NO_PROMPT } from './main-checkout.ts';
 
 const run = promisify(execFile);
 const CLONE_TIMEOUT_MS = 10 * 60_000;
+let cloning = false;
 const NAME = /^[\w][\w.-]*$/;
 /** https, ssh or scp-style; never a leading "-" (git would read it as an option). */
 const URL_OK = /^(https:\/\/|ssh:\/\/|git@)[^\s]+$/;
@@ -69,6 +71,7 @@ export async function cloneRepo(setting: string | undefined, req: CloneRequest):
   const url = typeof req.url === 'string' ? req.url.trim() : '';
   if (!URL_OK.test(url)) bad('url must be an https://, ssh:// or git@ address');
   if (!subfolders(root).includes(req.folder)) bad('folder is not a subfolder of the projects folder');
+  if (req.name !== undefined && typeof req.name !== 'string') bad('name must be a string');
   const name =
     (req.name?.trim() ||
       url
@@ -80,11 +83,15 @@ export async function cloneRepo(setting: string | undefined, req: CloneRequest):
   if (!NAME.test(name)) bad('name may only hold letters, digits, ".", "_" and "-"');
   const path = join(root, req.folder, name);
   if (existsSync(path)) throw new HttpError(409, 'that folder already exists');
+  if (cloning) throw new HttpError(409, 'another clone is still running');
+  cloning = true;
   try {
-    await run('git', ['clone', '--', url, path], { timeout: CLONE_TIMEOUT_MS });
+    await run('git', ['clone', '--', url, path], { timeout: CLONE_TIMEOUT_MS, env: NO_PROMPT });
   } catch (err) {
     const stderr = (err as { stderr?: string }).stderr?.trim().split('\n').pop();
     throw new HttpError(502, `git clone failed: ${stderr || (err as Error).message}`);
+  } finally {
+    cloning = false;
   }
   return path;
 }
