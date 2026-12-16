@@ -140,9 +140,13 @@ async function serveStatic(distDir: string, path: string, res: ServerResponse): 
 
 /**
  * Callable from any origin: another machine's app reads the name (health) and redeems a pairing code before this
- * machine knows its origin. Health is public anyway; the redeem needs the code.
+ * machine knows its origin (its origin is allowed only once approved, so the challenge it polls while pending is open
+ * too: it answers 409/404 or a nonce that is useless without the device's key). Health is public anyway; the redeem
+ * needs the code.
  */
-const ANY_ORIGIN_PATHS = new Set([ROUTES.health, ROUTES.pairingRedeem].map((r) => r.split(' ')[1]));
+const ANY_ORIGIN_PATHS = new Set(
+  [ROUTES.health, ROUTES.pairingRedeem, ROUTES.authChallenge].map((r) => r.split(' ')[1]),
+);
 
 async function handle(
   router: Router,

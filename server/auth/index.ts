@@ -71,6 +71,16 @@ interface DeviceRow {
 }
 
 /** Pairing codes are short enough to type: 8 characters without look-alikes (40 bits), single use, 5 minutes. */
+/** The origin of an http(s) URL (browsers send "null" for opaque origins), else null. */
+export function cleanOrigin(value: unknown): string | null {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = (): string => Array.from(randomBytes(8), (b) => CODE_ALPHABET[b % 32]).join('');
 /** "abcd-efgh", "ABCD EFGH" and "ABCDEFGH" are the same code. */
@@ -256,7 +266,7 @@ export class AuthService implements Auth {
       last_seen_at: now,
       push: 0,
       public_key: key.publicKey,
-      app_origin: key.appOrigin ?? null,
+      app_origin: cleanOrigin(key.appOrigin),
       via: key.via ?? null,
       level: active ? 'control' : 'prompts',
       state: active ? 'active' : 'pending',
@@ -353,7 +363,7 @@ export class AuthService implements Auth {
         last_seen_at: new Date().toISOString(),
         push: 0,
         public_key: parsePublicKey(typeof b.publicKey === 'string' ? JSON.parse(b.publicKey) : b.publicKey),
-        app_origin: opt('appOrigin'),
+        app_origin: cleanOrigin(opt('appOrigin')),
         via: opt('via'),
         level,
         state,
@@ -452,11 +462,14 @@ export class AuthService implements Auth {
   }
 
   /**
-   * App origins of paired phones (pending ones too, they poll for approval) and of the group's hosts: a browser
-   * of the group opened from one host signs in on the others cross-origin.
+   * App origins of approved devices (a pending one is only asked for by someone holding a pairing code, so it is
+   * not trusted yet) and of the group's hosts: a browser of the group opened from one host signs in on the others
+   * cross-origin.
    */
   appOrigins(): string[] {
-    const rows = this.#db.prepare('SELECT DISTINCT app_origin FROM devices WHERE app_origin IS NOT NULL').all() as {
+    const rows = this.#db
+      .prepare("SELECT DISTINCT app_origin FROM devices WHERE app_origin IS NOT NULL AND state = 'active'")
+      .all() as {
       app_origin: string;
     }[];
     const hosts = this.#services.group
