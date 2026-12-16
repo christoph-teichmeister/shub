@@ -83,7 +83,7 @@ const API: Record<string, unknown> = {
     },
   ],
   '/api/worktrees/children': [],
-  '/api/auth/me': { caller: { kind: 'user', id: 'user' }, device: null },
+  '/api/auth/me': { caller: { kind: 'user', id: 'user' }, device: null, machine: true },
   '/api/devices': [],
   '/api/group/conflicts': [],
   '/api/group/transcripts': { running: false, done: 0, total: 0, size: 3_145_728 },
