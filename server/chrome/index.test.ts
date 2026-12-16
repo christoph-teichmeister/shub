@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { frames } from './cdp.ts';
-import { deliver, dialogOf, navigable, pickScript, selectOf, toCdp, uploads, zoomStep } from './index.ts';
+import { deliver, heartbeat, dialogOf, navigable, pickScript, selectOf, toCdp, uploads, zoomStep } from './index.ts';
 
 test('frames keeps a partial tail for the next chunk', () => {
   const a = frames('', '{"id":1}\0{"id":2');
@@ -108,4 +108,18 @@ test('selectOf turns the page payload into shares and clean options', () => {
 
 test('pickScript embeds only the integer index', () => {
   assert.match(pickScript(3), /selectedIndex = 3;/);
+});
+
+test('heartbeat pings an open socket on a timer and stops on close', async () => {
+  const { EventEmitter } = await import('node:events');
+  const sent: string[] = [];
+  const ws: any = Object.assign(new EventEmitter(), { OPEN: 1, readyState: 1, send: (m: string) => sent.push(m) });
+  heartbeat(ws, 10);
+  await new Promise((r) => setTimeout(r, 55));
+  assert.ok(sent.length >= 2);
+  assert.deepEqual(JSON.parse(sent[0]), { t: 'ping' });
+  ws.emit('close');
+  const n = sent.length;
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(sent.length, n);
 });
