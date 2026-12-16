@@ -66,6 +66,8 @@ export const app = $state({
     device?: Device | null;
     /** A trusted machine or a Control phone: only here can devices be approved or raised. */
     local?: boolean;
+    /** The host's own browser on loopback: only here can an update be installed or rolled back. */
+    machine?: boolean;
   } | null,
   /** Bumped on devices.changed so Settings > Devices refetches. */
   devicesVersion: 0,
@@ -326,6 +328,8 @@ let loadedVersion: string | undefined;
 let announced: string | undefined;
 export async function loadUpdate(): Promise<void> {
   app.update = (await guard(api<UpdateStatus>('updates'))) ?? app.update;
+  // The restart toast below is for the machine itself only; loadAll fetches `me` in parallel, so make sure it is here.
+  app.me ??= (await guard(api<NonNullable<typeof app.me>>('me'))) ?? null;
   const current = app.update?.current;
   loadedVersion ??= current;
   if (current && current !== loadedVersion && current !== pendingVersion && !app.reloadingTo) {
@@ -333,7 +337,7 @@ export async function loadUpdate(): Promise<void> {
     void checkAppUpdate([]).then(() => reloadForUpdate(current));
   }
   // "Ask me first": the launcher downloads in the background; only the restart waits for the user.
-  const staged = app.update?.mode === 'ask' ? app.update.staged : undefined;
+  const staged = app.update?.mode === 'ask' && app.me?.machine ? app.update.staged : undefined;
   if (staged && staged !== announced)
     toast(`shub ${staged} is downloaded.\nRestart into it when it suits you.`, 'needs-you', 0, undefined, {
       label: 'Restart now',

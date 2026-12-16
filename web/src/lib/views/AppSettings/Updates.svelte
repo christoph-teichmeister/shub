@@ -74,15 +74,17 @@
               <span class="grow stack gap">
                 <span class="strong">shub {update.latest} is available</span>
                 <Markdown md={update.changelog || 'No release notes.'} />
-                <span class="row">
-                  <Button
-                    variant="primary"
-                    disabled={!!switching}
-                    onclick={() => update.latest && oninstall(update.latest)}
-                    >{update.staged === update.latest ? 'Restart into' : 'Install'} {update.latest}</Button
-                  >
-                  {#if !switching}<span class="muted small">shub restarts; sessions keep running.</span>{/if}
-                </span>
+                {#if app.me?.machine}
+                  <span class="row">
+                    <Button
+                      variant="primary"
+                      disabled={!!switching}
+                      onclick={() => update.latest && oninstall(update.latest)}
+                      >{update.staged === update.latest ? 'Restart into' : 'Install'} {update.latest}</Button
+                    >
+                    {#if !switching}<span class="muted small">shub restarts; sessions keep running.</span>{/if}
+                  </span>
+                {:else}<span class="muted small">Install it in shub on the machine itself.</span>{/if}
               </span>
             </div>
           {/if}
@@ -111,7 +113,7 @@
           />
           <div class="row">
             <Button onclick={checkUpdates} disabled={checking}>{checking ? 'Checking' : 'Check now'}</Button>
-            {#if update.previous}
+            {#if update.previous && app.me?.machine}
               <Button disabled={!!switching} onclick={() => update.previous && onrollback(update.previous)}
                 >Roll back to {update.previous}</Button
               >

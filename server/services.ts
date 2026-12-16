@@ -51,6 +51,8 @@ export interface Auth {
   appOrigins(): string[];
   /** Who may join this host to another: 'approved' (a browser approved here just now), 'manager' (trusted host or Control phone), else null. */
   joinKind(req: IncomingMessage, caller: Caller): 'approved' | 'manager' | null;
+  /** The machine itself: the host's own browser on loopback (not a phone, not a proxied request). Gates installing code. */
+  isMachine(req: IncomingMessage, caller: Caller): boolean;
   /** The approved browser's join is done: the approval is used up; nothing is dropped. */
   finishJoin(caller: Caller): void;
   /** Items of other hosts were merged: make this host's devices match the group (new ones, levels, revokes). */

@@ -3,6 +3,7 @@
 // exists (cached in sqlite) as soon as the release workflow posts to the ntfy topic below, and every 6 hours as backup, shows the launcher's last result and starts an install when the user
 // clicks, or right after the check in mode "auto". Started from a git checkout (no SHUB_LAUNCHER in the environment) everything here is read-only.
 import { execFile, spawn } from 'node:child_process';
+import type { IncomingMessage } from 'node:http';
 import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -50,9 +51,17 @@ interface CheckRow {
   error: string | null;
 }
 
-/** Installing code is for the person at the browser only, not the token file (see docs/SECURITY.md). */
+/** Installing code is for the person at the machine's own browser only, not the token file or a phone (see docs/SECURITY.md). */
 function requireBrowserUser(caller: Caller): void {
   if (caller.kind !== 'user') throw new HttpError(403, 'only you can change updates, in the browser');
+}
+
+/** Installing and rolling back run code: only the machine itself (its own browser on loopback), never a phone. */
+function requireMachine(services: Services, req: { raw: IncomingMessage; caller: Caller }): void {
+  requireBrowserUser(req.caller);
+  if (!services.auth.isMachine(req.raw, req.caller)) {
+    throw new HttpError(403, 'only possible in shub on the machine itself');
+  }
 }
 
 export function create(ctx: Context, services: Services, env: NodeJS.ProcessEnv = process.env): { module: ShubModule } {
@@ -285,7 +294,7 @@ export function create(ctx: Context, services: Services, env: NodeJS.ProcessEnv 
           return check();
         });
         router.add(ROUTES.updateInstall, async (req) => {
-          requireBrowserUser(req.caller);
+          requireMachine(services, req);
           managed();
           const { version = status().latest } = await req.json<{ version?: string }>();
           if (!version || !VERSION.test(version)) throw new HttpError(400, 'version must be a release version');
@@ -294,7 +303,7 @@ export function create(ctx: Context, services: Services, env: NodeJS.ProcessEnv 
           return { ok: true, version };
         });
         router.add(ROUTES.updateRollback, (req) => {
-          requireBrowserUser(req.caller);
+          requireMachine(services, req);
           managed();
           const { previous } = launcherState();
           if (!previous) throw new HttpError(409, 'there is no previous version to roll back to');

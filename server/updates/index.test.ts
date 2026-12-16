@@ -16,6 +16,8 @@ import { byVersion, create } from './index.ts';
 
 const user: Caller = { kind: 'user', id: 'chris', rights: rightsFor('user') };
 const cli: Caller = { kind: 'cli', id: 'cli', rights: rightsFor('cli') };
+const phone: Caller = { kind: 'user', id: 'phone', deviceId: 'p1', rights: rightsFor('user') };
+const desktop: Caller = { ...user, deviceId: 'd1' };
 const session: Caller = { kind: 'session', id: 'session:s1', rights: ['read'] };
 
 // Fake launcher: answers `update --check` per channel, records every other call.
@@ -50,6 +52,11 @@ function setup(withLauncher: boolean, extraEnv: NodeJS.ProcessEnv = {}) {
   const services = {
     state,
     config: new FileConfigStore(join(root, 'config'), bus, new GroupStore(state.db, state.migrate)),
+    // the real rule is tested in server/auth; here only the desktop caller on loopback passes
+    auth: {
+      isMachine: (req: { socket: { remoteAddress: string }; headers: Record<string, string> }, c: Caller) =>
+        c.deviceId === 'd1' && req.socket.remoteAddress === '127.0.0.1' && !req.headers['x-forwarded-host'],
+    },
     permissions: { log: (e: { action: string; detail: string }) => logged.push(`${e.action} ${e.detail}`) },
   } as unknown as Services;
   const ctx = { paths: { appDir }, bus } as Context;
@@ -65,10 +72,15 @@ function setup(withLauncher: boolean, extraEnv: NodeJS.ProcessEnv = {}) {
   const { module } = create(ctx, services, env);
   const router = new Router();
   module.routes!(router);
-  async function call<T = UpdateStatus>(spec: string, caller: Caller, body?: unknown): Promise<T> {
+  async function call<T = UpdateStatus>(
+    spec: string,
+    caller: Caller,
+    body?: unknown,
+    raw: unknown = { socket: { remoteAddress: '127.0.0.1' }, headers: { host: '127.0.0.1:4780' } },
+  ): Promise<T> {
     const [method, path] = spec.split(' ');
     const m = router.match(method, path)!;
-    const req = { method, path, params: m.params, caller, json: async () => body ?? {} };
+    const req = { method, path, params: m.params, caller, raw, json: async () => body ?? {} };
     return (await m.route.handler(req as never, {} as never)) as T;
   }
   const calls = async (n: number): Promise<string[][]> => {
@@ -100,7 +112,7 @@ test('from a git checkout the updates are read-only', async () => {
     checkedAt: null,
   });
   await assert.rejects(call('POST /api/updates/check', user), /managed by git/);
-  await assert.rejects(call('POST /api/updates/install', user, { version: '2026.10.1' }), /managed by git/);
+  await assert.rejects(call('POST /api/updates/install', desktop, { version: '2026.10.1' }), /managed by git/);
   await assert.rejects(call('PATCH /api/updates/channel', user, { channel: 'beta' }), /managed by git/);
   await assert.rejects(call('PATCH /api/updates/mode', user, { mode: 'auto' }), /managed by git/);
   await assert.rejects(call('GET /api/updates', session), HttpError);
@@ -191,21 +203,29 @@ test('install and rollback start the launcher, only for the browser user', async
   const { call, calls, logged, home } = setup(true);
   await call('POST /api/updates/check', user);
   await assert.rejects(call('POST /api/updates/install', cli), /only you/);
-  await assert.rejects(call('POST /api/updates/install', user, { version: '../../x' }), /release version/);
-  assert.deepEqual(await call('POST /api/updates/install', user), { ok: true, version: '2026.10.1' });
+  // a Control phone, and a desktop browser reached over the network or a proxy, may not install or roll back
+  await assert.rejects(call('POST /api/updates/install', phone), /on the machine itself/);
+  await assert.rejects(call('POST /api/updates/rollback', phone), /on the machine itself/);
+  await assert.rejects(call('POST /api/updates/install', user), /on the machine itself/);
+  const remote = { socket: { remoteAddress: '100.64.0.2' }, headers: { host: '127.0.0.1:4780' } };
+  await assert.rejects(call('POST /api/updates/install', desktop, {}, remote), /on the machine itself/);
+  const proxied = { socket: { remoteAddress: '127.0.0.1' }, headers: { host: '127.0.0.1', 'x-forwarded-host': 'x' } };
+  await assert.rejects(call('POST /api/updates/install', desktop, {}, proxied), /on the machine itself/);
+  await assert.rejects(call('POST /api/updates/install', desktop, { version: '../../x' }), /release version/);
+  assert.deepEqual(await call('POST /api/updates/install', desktop), { ok: true, version: '2026.10.1' });
   // the click's install waits for the check's stage (it holds the launcher lock), so the order is fixed
   assert.deepEqual(
     (await calls(2)).map((c) => c.join(' ')),
     ['update --stage --to 2026.10.1', 'update --to 2026.10.1'],
   );
 
-  await assert.rejects(call('POST /api/updates/rollback', user), /no previous version/);
+  await assert.rejects(call('POST /api/updates/rollback', desktop), /no previous version/);
   const last = { at: '2026-10-19T20:00:00Z', from: '2026.10.0', to: '2026.10.1', ok: false, message: 'rolled back' };
   writeFileSync(join(home, 'launcher.json'), JSON.stringify({ previous: '2026.9.0', port: 4780, last }));
   const status = await call('GET /api/updates', user);
   assert.equal(status.previous, '2026.9.0');
   assert.deepEqual(status.last, last);
-  assert.deepEqual(await call('POST /api/updates/rollback', user), { ok: true, version: '2026.9.0' });
+  assert.deepEqual(await call('POST /api/updates/rollback', desktop), { ok: true, version: '2026.9.0' });
   assert.deepEqual((await calls(3)).at(-1), ['rollback']);
   assert.deepEqual(logged, ['updates.install 2026.10.1', 'updates.rollback 2026.9.0']);
 });

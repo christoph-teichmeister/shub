@@ -270,7 +270,7 @@
 
 {#snippet attention()}
   {@const showPending = area !== 'devices' ? pending : []}
-  {@const showUpdate = area !== 'updates' && !!update?.latest && update.managedBy !== 'git'}
+  {@const showUpdate = area !== 'updates' && !!update?.latest && update.managedBy !== 'git' && !!app.me?.machine}
   {#if showPending.length || showUpdate}
     <div class="attention" role="region" aria-label="Needs attention">
       {#each showPending as d (d.id)}

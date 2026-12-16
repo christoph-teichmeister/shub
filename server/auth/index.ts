@@ -29,7 +29,7 @@ import type { ShubModule } from '../module.ts';
 import { HttpError, type Caller } from '../api/router.ts';
 import { closeDeviceSockets } from '../api/upgrade.ts';
 import type { Auth, Services } from '../services.ts';
-import { deviceOf, mayManageDevices, routes } from './routes.ts';
+import { deviceOf, isMachine, mayManageDevices, routes } from './routes.ts';
 import { phoneSetupRoutes } from './tailscale.ts';
 
 const PAIRING_TTL_MS = 5 * 60 * 1000;
@@ -493,6 +493,10 @@ export class AuthService implements Auth {
     const own = deviceOf(this, caller);
     if (own?.kind === 'browser' && Number(this.#services.group.meta(`join:${own.id}`)) > Date.now()) return 'approved';
     return mayManageDevices(this, req, caller) ? 'manager' : null;
+  }
+
+  isMachine(req: IncomingMessage, caller: Caller): boolean {
+    return isMachine(this, req, caller);
   }
 
   finishJoin(caller: Caller): void {
