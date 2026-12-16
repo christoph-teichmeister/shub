@@ -175,7 +175,12 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
             services.sessions.setPermissionMode(session.id, payload.permission_mode);
           }
           services.stats.hook(session, req.params.event, payload);
-          const agents = nextAgents(session.agents ?? [], req.params.event, payload);
+          // Another hook may have changed the session while the body was read: use its current agents.
+          const agents = nextAgents(
+            services.sessions.get(session.id)?.agents ?? session.agents ?? [],
+            req.params.event,
+            payload,
+          );
           if (agents) services.sessions.setAgents(session.id, agents);
           // A subagent's events prove it still works: the fallback only fires after 10 minutes of silence.
           if (payload.agent_id) services.sessions.keepBackground(session.id, AGENT_FALLBACK_MS);

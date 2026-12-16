@@ -218,3 +218,28 @@ test('a hook nudges the chat view once per burst, and not for a subagent', async
   t.mock.timers.tick(2000);
   assert.equal(events.length, 2);
 });
+
+test('two subagent hooks arriving together both land in the agent list', async () => {
+  let agents: { id: string; type: string }[] = [];
+  const services = {
+    stats: { hook() {} },
+    sessions: {
+      get: () => ({ id: 's1', status: 'working', agents }),
+      setAgents: (_id: string, a: typeof agents) => (agents = a),
+      keepBackground: () => {},
+      setStatus: () => {},
+    },
+    notify: { yourTurn: () => {}, needsYou: () => {} },
+  } as unknown as Services;
+  let handler!: (req: Request) => Promise<unknown>;
+  const router = { add: (_spec: string, h: typeof handler) => (handler = h) } as unknown as Router;
+  create({ bus: { emit() {} } } as unknown as Context, services).module.routes!(router);
+  const start = (id: string) =>
+    handler({
+      caller: { id: 'session:s1' },
+      params: { event: 'SubagentStart' },
+      json: async () => ({ agent_id: id, agent_type: 'x' }),
+    } as unknown as Request);
+  await Promise.all([start('a1'), start('a2')]);
+  assert.deepEqual(agents.map((a) => a.id).sort(), ['a1', 'a2']);
+});
