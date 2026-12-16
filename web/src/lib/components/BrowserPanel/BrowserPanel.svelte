@@ -24,7 +24,7 @@
   let saved = $state<Saved>(read());
   let services = $state<ServiceContainer[]>([]);
   // Fetched once on mount; a shub restart mints a new one, so the panel needs a reload then.
-  let token = $state('');
+  let tokens = $state<Record<number, string>>({}); // preview token per port
   let adding = $state(false);
   let addText = $state('');
   let addError = $state('');
@@ -50,6 +50,17 @@
   const active = $derived(tabs.find((t) => t.port === saved.active)?.port ?? tabs[0]?.port ?? null);
   const pathOf = (port: number) => saved.paths[port] ?? '/';
 
+  $effect(() => {
+    for (const { port } of tabs)
+      if (!(port in tokens)) {
+        tokens[port] = '';
+        api<{ token: string }>('previewToken', { params: { port: String(port) } }).then(
+          (r) => (tokens[port] = r.token),
+          () => {},
+        );
+      }
+  });
+
   function commit(next: Saved) {
     saved = next;
     const json = JSON.stringify(next);
@@ -58,10 +69,6 @@
   }
 
   onMount(() => {
-    api<{ token: string }>('previewToken').then(
-      (r) => (token = r.token),
-      () => {},
-    );
     channel = new BroadcastChannel(`shub.browser.${sessionId}`);
     channel.onmessage = (e) => {
       try {
@@ -164,12 +171,12 @@
       </form>
     {/if}
     <div class="frames">
-      {#each token ? tabs : [] as t (t.port)}
+      {#each tabs.filter((t) => tokens[t.port]) as t (t.port)}
         {#key reloads[t.port] ?? 0}
           <iframe
             class:off={t.port !== active}
             title={t.label}
-            src={previewOrigin(t.port, token) + pathOf(t.port)}
+            src={previewOrigin(t.port, tokens[t.port]!) + pathOf(t.port)}
             allow="fullscreen"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
             referrerpolicy="no-referrer"
@@ -177,7 +184,7 @@
         {/key}
       {:else}
         <p class="note">
-          {token ? 'No running container with a published port. Add a URL with +.' : 'Loading...'}
+          {tabs.length === 0 ? 'No running container with a published port. Add a URL with +.' : 'Loading...'}
         </p>
       {/each}
     </div>
