@@ -14,6 +14,8 @@ A project in the sidebar: icon, name, status badge. Right-click opens the projec
 | `ondrop`       | `(e: DragEvent) => void`  | Dropping another project here                       |
 | `onmenu`       | `(e: MouseEvent) => void` | Right-click: project menu                           |
 | `countdown`    | `string`                  | Active group grace, e.g. "9:41"; replaces the badge |
+| `dimmed`       | `boolean`                 | Minimized and parked: name and sessions at 0.75     |
+| `pulse`        | `boolean`                 | One short highlight after landing in that zone      |
 | `children`     | snippet                   | `SessionRow`s under the project                     |
 
 States: idle, folded, selected, needs-you badge, working badge, hover (buttons), drag-over, missing (`project.missing`: the folder is not on this machine; dimmed, path as tooltip, no "+ new session").

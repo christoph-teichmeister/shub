@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { slide } from 'svelte/transition';
   import type { ProjectView, Session } from '../../../../../shared/api.ts';
   import { projectBadge } from '../../status.ts';
   import IconButton from '../IconButton/IconButton.svelte';
@@ -17,6 +18,10 @@
     /** Drag and drop to reorder; the parent decides what a drop means. */
     ondragstart?: (e: DragEvent) => void;
     ondrop?: (e: DragEvent) => void;
+    /** Minimized and parked at the bottom: name and sessions dim a little. */
+    dimmed?: boolean;
+    /** Flashes the row once, right after it landed in the minimized zone. */
+    pulse?: boolean;
     /** Right-click (or the context-menu key) on the row: the view opens the project menu. */
     onmenu?: (e: MouseEvent) => void;
     /** Time left in the Active group after the last session closed, e.g. "9:41"; shown instead of the badge. */
@@ -35,8 +40,11 @@
     ondrop,
     onmenu,
     countdown,
+    dimmed = false,
+    pulse = false,
     children,
   }: Props = $props();
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const badge = $derived(projectBadge(sessions));
   let over = $state(false);
 
@@ -69,6 +77,7 @@
     class:missing={project.missing}
     title={project.missing ? `Not on this machine: ${project.path}` : undefined}
     class:over
+    class:pulse
     draggable={ondragstart ? 'true' : undefined}
     role="group"
     aria-label={project.name}
@@ -78,7 +87,7 @@
     ondragleave={() => (over = false)}
     ondrop={ondrop ? (e) => (e.stopPropagation(), (over = false), ondrop(e)) : undefined}
   >
-    <a class="link" {href} aria-current={selected ? 'page' : undefined}>
+    <a class="link" class:dimmed {href} aria-current={selected ? 'page' : undefined}>
       <ProjectIcon icon={project.resolvedIcon} name={project.name} />
       <span class="name">{project.name}</span>
     </a>
@@ -110,7 +119,13 @@
       {:else if badge}<span class="badge"><StatusBadge text={badge.text} tone={badge.tone} /></span>{/if}
     </span>
   </div>
-  {#if children && !(foldable && collapsed)}<div class="sessions">{@render children()}</div>{/if}
+  {#if children && !(foldable && collapsed)}<div
+      class="sessions"
+      class:dimmed
+      transition:slide={{ duration: reduced ? 0 : 260 }}
+    >
+      {@render children()}
+    </div>{/if}
 </div>
 
 <style>
@@ -131,6 +146,31 @@
     color: var(--fg-2);
 
     --row-bg: transparent;
+  }
+
+  .link,
+  .sessions {
+    transition: opacity var(--duration-base) var(--ease-standard);
+  }
+
+  .dimmed {
+    opacity: 0.75;
+  }
+
+  .pulse {
+    animation: landed 0.7s ease-out;
+  }
+
+  @keyframes landed {
+    from {
+      background: var(--raised);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pulse {
+      animation: none;
+    }
   }
 
   .row:hover,
