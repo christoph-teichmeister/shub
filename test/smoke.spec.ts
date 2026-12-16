@@ -296,16 +296,6 @@ test('global Claude drawer slides in with the sidebar timing (Alt G)', async ({ 
   expect(errors).toEqual([]);
 });
 
-test('styleguide renders every section', async ({ page }) => {
-  const { errors } = await mockApi(page);
-  await page.goto('/#/styleguide');
-  for (const name of ['Brand', 'Tokens', 'Buttons', 'Status', 'Sidebar', 'Tabs', 'Bottom panel'])
-    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-  await page.getByLabel('Theme').selectOption('dracula');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dracula');
-  expect(errors).toEqual([]);
-});
-
 test.describe('chunks that do not arrive', () => {
   // The service worker would fetch the chunks itself, past page.route.
   test.use({ serviceWorkers: 'block' });
@@ -313,8 +303,8 @@ test.describe('chunks that do not arrive', () => {
 
   test('a lazy view offers a reload', async ({ page }) => {
     const { errors } = await mockApi(page);
-    await page.route('**/assets/Styleguide-*.js', (r) => r.abort());
-    await page.goto('/#/styleguide');
+    await page.route('**/assets/Stats-*.js', (r) => r.abort());
+    await page.goto('/#/stats');
     await expect(page.getByRole('heading', { name: 'This view did not load' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
     expect(errors.filter((e) => !aborted(e))).toEqual([]);
@@ -487,8 +477,8 @@ test('the approval wait stops when the sign-in page closes', async ({ page }) =>
   // Back later: the sign-in page waits again, then the user leaves it.
   await page.goto('/#/login');
   await expect(page.getByText(/Now approve .* in Settings > Devices/)).toBeVisible();
-  await page.evaluate(() => (location.hash = '#/styleguide'));
-  await expect(page.getByRole('heading', { name: 'Drawer' })).toBeVisible();
+  await page.evaluate(() => (location.hash = '#/stats'));
+  await expect(page.getByRole('heading', { name: 'Stats', exact: true })).toBeVisible();
   const asked = () => calls.filter((c) => c.path === '/api/auth/challenge').length;
   const before = asked();
   await page.clock.fastForward(10_000);

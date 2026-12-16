@@ -144,7 +144,8 @@
   {/if}
 {/snippet}
 
-{#if route.name === 'styleguide'}
+{#if import.meta.env.DEV && route.name === 'styleguide'}
+  <!-- Dev only: the DEV constant lets the build drop the demo chunk. -->
   {@render lazy(import('./lib/views/Styleguide.svelte'))}
 {:else if route.name === 'browser' && !signIn}
   <!-- Pop-out window of a session's preview: no sidebar. -->
