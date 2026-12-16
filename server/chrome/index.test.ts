@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { frames } from './cdp.ts';
-import { deliver, dialogOf, navigable, toCdp, uploads, zoomStep } from './index.ts';
+import { deliver, dialogOf, navigable, pickScript, selectOf, toCdp, uploads, zoomStep } from './index.ts';
 
 test('frames keeps a partial tail for the next chunk', () => {
   const a = frames('', '{"id":1}\0{"id":2');
@@ -78,4 +78,34 @@ test('dialogOf keeps Chrome dialog types and caps the text', () => {
   });
   assert.equal(dialogOf({ type: 'evil' }).kind, 'alert');
   assert.equal(dialogOf({ type: 'alert', message: 'a'.repeat(5000) }).message.length, 2000);
+});
+
+test('selectOf turns the page payload into shares and clean options', () => {
+  const m = selectOf(
+    JSON.stringify({
+      x: 100,
+      y: 350,
+      w: 1000,
+      h: 700,
+      options: [
+        { id: '0', label: 'A', on: true },
+        { id: '1', label: 'B', disabled: true },
+      ],
+    }),
+  )!;
+  assert.equal(m.fx, 0.1);
+  assert.equal(m.fy, 0.5);
+  assert.deepEqual(
+    m.options.map((o) => [o.label, o.on, o.disabled]),
+    [
+      ['A', true, false],
+      ['B', false, true],
+    ],
+  );
+  assert.equal(selectOf('nope'), null);
+  assert.equal(selectOf(JSON.stringify({ options: [], w: 0, h: 5 })), null);
+});
+
+test('pickScript embeds only the integer index', () => {
+  assert.match(pickScript(3), /selectedIndex = 3;/);
 });
