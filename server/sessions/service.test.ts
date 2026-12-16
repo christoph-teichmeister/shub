@@ -673,6 +673,31 @@ test('a pause still follows when the fill drops before the compact turn ends', a
   svc.close(s.id, 'chris');
 });
 
+test('the 5-minute compact cap of an earlier compact does not pause a later one', async () => {
+  const full = { tokens: 170_000, window: 200_000 };
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+    svc.setStatus(s.id, 'your-turn');
+    svc.setContext(s.id, full);
+    svc.pause(s.id, 'chris'); // compact 1, cap at 5 min
+    mock.timers.tick(60_000);
+    svc.setContext(s.id, { tokens: 20_000, window: 200_000 });
+    assert.equal(svc.get(s.id)?.status, 'paused');
+    svc.resume(s.id, 'chris');
+    svc.setStatus(s.id, 'your-turn');
+    svc.setContext(s.id, full);
+    const sent = mock.method(svc, 'sendKeys');
+    svc.pause(s.id, 'chris'); // compact 2, cap at 6 min
+    mock.timers.tick(4 * 60_000 + 1_000); // compact 1's cap would fire here and start a third compact
+    assert.equal(sent.mock.calls.filter((c) => (c.arguments[1] as string[])[0] === '/compact').length, 1);
+    sent.mock.restore();
+    svc.close(s.id, 'chris');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test('sessionPath appends ~/.local/bin once when PATH lacks it', () => {
   const local = join(homedir(), '.local', 'bin');
   assert.equal(sessionPath('/b', '/usr/bin'), `/b:/usr/bin:${local}`);
