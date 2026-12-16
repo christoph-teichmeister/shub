@@ -99,18 +99,25 @@
               {lastNote.message}
             </p>
           {/if}
-          <SelectField
-            label="Release channel"
-            hint="Beta gets every change early and may break. Stable gets tested releases."
-            bind:value={() => update.channel, (v) => setChannel(v)}
-            options={CHANNELS}
-          />
-          <SelectField
-            label="New versions"
-            hint="shub checks as soon as a release is out, unless off. Automatic installs restart shub; sessions keep running."
-            bind:value={() => update.mode, (v) => setMode(v)}
-            options={UPDATE_MODES}
-          />
+          {#if app.me?.machine}
+            <SelectField
+              label="Release channel"
+              hint="Beta gets every change early and may break. Stable gets tested releases."
+              bind:value={() => update.channel, (v) => setChannel(v)}
+              options={CHANNELS}
+            />
+            <SelectField
+              label="New versions"
+              hint="shub checks as soon as a release is out, unless off. Automatic installs restart shub; sessions keep running."
+              bind:value={() => update.mode, (v) => setMode(v)}
+              options={UPDATE_MODES}
+            />
+          {:else}
+            <p class="muted small">
+              Channel: {update.channel} · New versions: {UPDATE_MODES.find((m) => m.value === update.mode)?.label ??
+                update.mode}. Change them in shub on the machine itself.
+            </p>
+          {/if}
           <div class="row">
             <Button onclick={checkUpdates} disabled={checking}>{checking ? 'Checking' : 'Check now'}</Button>
             {#if update.previous && app.me?.machine}

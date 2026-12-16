@@ -104,8 +104,9 @@ So shub makes actions visible and stops mistakes; it is **not a wall** between s
 The launcher installs only what the release key signed: each GitHub release carries `SHA256SUMS` and an ed25519
 signature of it (`SHA256SUMS.sig`), and an archive is unpacked only if its SHA-256 is listed in a SUMS file with a valid
 signature from a key in `launcher/release-keys.pem` (shipped with the launcher and inside every release). Downloads
-come only from `https://github.com/christoph-teichmeister/shub/releases`. Installing, rolling back and switching the
-channel from the web app are for the browser `user` only (not `cli`): the token file is readable by every process of
+come only from `https://github.com/christoph-teichmeister/shub/releases`. Installing, rolling back, switching the
+channel and setting the mode (`auto` installs by itself) from the web app are for the machine's own desktop browser on
+loopback only (not `cli`, not a phone): the token file is readable by every process of
 your user, a device key is not. Key handling: [RELEASING.md](RELEASING.md).
 
 ### Phone apps and the web bundle

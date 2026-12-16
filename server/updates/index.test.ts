@@ -113,8 +113,8 @@ test('from a git checkout the updates are read-only', async () => {
   });
   await assert.rejects(call('POST /api/updates/check', user), /managed by git/);
   await assert.rejects(call('POST /api/updates/install', desktop, { version: '2026.10.1' }), /managed by git/);
-  await assert.rejects(call('PATCH /api/updates/channel', user, { channel: 'beta' }), /managed by git/);
-  await assert.rejects(call('PATCH /api/updates/mode', user, { mode: 'auto' }), /managed by git/);
+  await assert.rejects(call('PATCH /api/updates/channel', desktop, { channel: 'beta' }), /managed by git/);
+  await assert.rejects(call('PATCH /api/updates/mode', desktop, { mode: 'auto' }), /managed by git/);
   await assert.rejects(call('GET /api/updates', session), HttpError);
 });
 
@@ -129,8 +129,10 @@ test('periodic check through the launcher, cached per version and channel', asyn
   assert.ok(status.checkedAt);
 
   await assert.rejects(call('PATCH /api/updates/channel', cli, { channel: 'beta' }), /only you/);
-  await assert.rejects(call('PATCH /api/updates/channel', user, { channel: 'nightly' }), /stable or beta/);
-  const switched = await call('PATCH /api/updates/channel', user, { channel: 'beta' });
+  await assert.rejects(call('PATCH /api/updates/channel', phone, { channel: 'beta' }), /on the machine itself/);
+  await assert.rejects(call('PATCH /api/updates/channel', user, { channel: 'beta' }), /on the machine itself/);
+  await assert.rejects(call('PATCH /api/updates/channel', desktop, { channel: 'nightly' }), /stable or beta/);
+  const switched = await call('PATCH /api/updates/channel', desktop, { channel: 'beta' });
   assert.equal(switched.channel, 'beta');
   assert.equal(switched.latest, undefined, 'the stable result does not count for beta');
   assert.equal(services.config.get().updateChannel, 'beta');
@@ -254,7 +256,10 @@ test('a failed check is shown, not thrown', async () => {
 test('mode auto installs after the check, but not a version that was rolled back', async () => {
   const { call, calls, logged, home, services } = setup(true);
   await assert.rejects(call('PATCH /api/updates/mode', cli, { mode: 'auto' }), /only you/);
-  await assert.rejects(call('PATCH /api/updates/mode', user, { mode: 'yolo' }), /auto, ask or off/);
+  await assert.rejects(call('PATCH /api/updates/mode', phone, { mode: 'auto' }), /on the machine itself/);
+  await assert.rejects(call('PATCH /api/updates/mode', user, { mode: 'auto' }), /on the machine itself/);
+  assert.equal((await call('GET /api/updates', phone)).mode, 'ask', 'a phone still sees the status');
+  await assert.rejects(call('PATCH /api/updates/mode', desktop, { mode: 'yolo' }), /auto, ask or off/);
   assert.equal((await call('POST /api/updates/check', user)).mode, 'ask');
   assert.deepEqual(logged, [], 'ask installs nothing');
   assert.deepEqual(await calls(1), [['update', '--stage', '--to', '2026.10.1']], 'ask downloads in the background');
@@ -267,7 +272,7 @@ test('mode auto installs after the check, but not a version that was rolled back
   assert.deepEqual(logged, [], 'the rolled-back version is not retried');
 
   writeFileSync(join(home, 'launcher.json'), '{}');
-  assert.equal((await call('PATCH /api/updates/mode', user, { mode: 'auto' })).mode, 'auto');
+  assert.equal((await call('PATCH /api/updates/mode', desktop, { mode: 'auto' })).mode, 'auto');
   await call('POST /api/updates/check', user);
   assert.ok((await calls(2)).some((c) => c.join(' ') === 'update --to 2026.10.1'));
   assert.equal(logged[0], 'updates.install 2026.10.1 (auto)');
