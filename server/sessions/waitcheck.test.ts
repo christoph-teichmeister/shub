@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { allowRules, mcpServers, parseCheck, parseConnectors, userBashDenies } from './waitcheck.ts';
+import { allowRules, DENY, mcpServers, parseCheck, parseConnectors, userBashDenies } from './waitcheck.ts';
 
 test('parseCheck reads the last DONE / NOT YET line', () => {
   assert.deepEqual(parseCheck('Looking at the MR…\nNOT YET: no reply from Kai'), {
@@ -80,4 +80,9 @@ test("the user's own Bash allow rules are denied, a bare Bash allow denies all o
   } finally {
     if (before !== undefined) process.env.CLAUDE_CONFIG_DIR = before;
   }
+});
+
+test('git log and show may not write files through --output', () => {
+  assert.ok(DENY.includes('Bash(git log *--ou*)'));
+  assert.ok(DENY.includes('Bash(git show *--ou*)'));
 });
