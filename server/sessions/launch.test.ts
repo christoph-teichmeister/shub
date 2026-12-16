@@ -17,6 +17,7 @@ import {
   permissionModeFor,
   claudeChecker,
   shellRc,
+  withToken,
 } from './launch.ts';
 import { encodeCwd, summarizeTranscript } from './old.ts';
 
@@ -218,4 +219,21 @@ test('a missing claude is a clear 503, a present one passes and is remembered', 
   await check();
   rmSync(join(dir, 'claude'));
   await check(); // cached: no second lookup
+});
+
+test('withToken puts the token in the env from a file and deletes the file, argv stays clean', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shub-token-'));
+  try {
+    const file = join(dir, 'token');
+    writeFileSync(file, 'sekret', { mode: 0o600 });
+    const argv = withToken(['sh', '-c', 'printf "%s|%s" "$SHUB_TOKEN" "$1"', 'x', 'arg'], file);
+    assert.ok(!argv.join(' ').includes('sekret'));
+    assert.equal(
+      execFileSync(argv[0], argv.slice(1), { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } }),
+      'sekret|arg',
+    );
+    assert.throws(() => execFileSync('test', ['-e', file]));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

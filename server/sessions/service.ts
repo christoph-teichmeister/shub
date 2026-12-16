@@ -39,6 +39,7 @@ import {
   shellQuote,
   shellRc,
   slugify,
+  withToken,
   type Launcher,
 } from './launch.ts';
 import { claudeDir, encodeCwd, findTranscript, listOldSessions, summarizeTranscript, UUID } from './old.ts';
@@ -375,6 +376,7 @@ export class SessionsService implements Sessions {
       PATH: sessionPath(this.#binDir, process.env.PATH),
     };
     const settingsFile = join(this.#ctx.paths.stateDir, 'sessions', row.id, 'settings.json');
+    let tokenFile: string | undefined;
     if (row.kind !== 'shell') {
       mkdirSync(join(settingsFile, '..'), { recursive: true, mode: 0o700 });
       writeFileSync(
@@ -395,9 +397,10 @@ export class SessionsService implements Sessions {
         });
         this.#db.prepare('UPDATE sessions SET token = ? WHERE id = ?').run(token, row.id);
       }
-      env.SHUB_TOKEN = token;
+      tokenFile = join(settingsFile, '..', 'token');
+      writeFileSync(tokenFile, token, { mode: 0o600 });
     }
-    const argv = this.#launcher({
+    let argv = this.#launcher({
       kind: row.kind,
       claudeSessionId: row.claude_session_id,
       settingsFile,
@@ -407,6 +410,8 @@ export class SessionsService implements Sessions {
       resume: opts.resume,
       fork: opts.fork,
     });
+    // The token goes through a file, never tmux's argv (visible to other local users in `ps`).
+    if (tokenFile) argv = withToken(argv, tokenFile);
     this.#tmux.newSession(tmuxName(row.id), row.cwd, env, argv);
   }
 
