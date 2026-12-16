@@ -129,6 +129,15 @@ function parseProject(body: ProjectInput, partial: boolean, create = false): Pro
   return out;
 }
 
+/** Buttons can start sessions in any permission mode, so creating a project with buttons needs the buttons approval too. */
+export function createActions(input: ProjectInput): PermissionAction[] {
+  const actions: PermissionAction[] = [{ kind: 'projects.write', projectId: null }];
+  if (input.buttons) {
+    actions.push({ kind: 'buttons.write', projectId: null, diff: `+ ${JSON.stringify(input.buttons, null, 2)}` });
+  }
+  return actions;
+}
+
 function projectRoutes(services: Services, router: Router): void {
   const config = services.config;
   const existing = (id: string): Project =>
@@ -153,13 +162,13 @@ function projectRoutes(services: Services, router: Router): void {
     const body = await req.json<CreateProjectRequest>();
     if (body.create !== undefined && typeof body.create !== 'boolean') bad('create must be a boolean');
     const input = parseProject(body, false, body.create);
-    const actions: PermissionAction[] = [{ kind: 'projects.write', projectId: null }];
+    const actions = createActions(input);
     return gate(
       services,
       req.caller,
       actions,
       {
-        action: 'projects.write',
+        action: input.buttons ? 'buttons.write' : 'projects.write',
         projectId: null,
         summary: `Add project ${input.name}`,
         detail: JSON.stringify(input, null, 2),

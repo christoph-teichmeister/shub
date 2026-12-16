@@ -75,7 +75,7 @@ export type PermissionAction =
   | { kind: 'session.start'; request: StartSessionRequest; viaButton: boolean; simpleInput: boolean }
   | { kind: 'projects.write'; projectId: string | null }
   | { kind: 'projects.delete'; projectId: string }
-  | { kind: 'buttons.write'; projectId: string; diff: string }
+  | { kind: 'buttons.write'; projectId: string | null; diff: string }
   | { kind: 'session.close'; sessionId: string }
   | { kind: 'session.link'; sessionId: string }
   | { kind: 'ui.contribute' };
