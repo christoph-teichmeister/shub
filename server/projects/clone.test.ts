@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { cloneOptions, cloneRepo } from './clone.ts';
+import { NO_PROMPT } from './main-checkout.ts';
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'shub-clone-'));
@@ -28,4 +29,22 @@ test('clone rejects bad input', async () => {
 
 test('a failing clone surfaces as an error', async () => {
   await assert.rejects(cloneRepo(setup(), { url: 'ssh://127.0.0.1:1/none', folder: 'private' }), /git clone failed/);
+});
+
+test('a non-string name is a 400, not a crash', async () => {
+  await assert.rejects(
+    cloneRepo(setup(), { url: 'https://x.test/a/b.git', folder: 'private', name: 5 as unknown as string }),
+    /name must be a string/,
+  );
+});
+
+test('only one clone runs at a time and git never prompts', async () => {
+  const root = setup();
+  const first = cloneRepo(root, { url: 'ssh://127.0.0.1:1/none', folder: 'private', name: 'one' });
+  await assert.rejects(
+    cloneRepo(root, { url: 'ssh://127.0.0.1:1/none', folder: 'private', name: 'two' }),
+    /another clone/,
+  );
+  await assert.rejects(first, /git clone failed/);
+  assert.equal(NO_PROMPT.GIT_TERMINAL_PROMPT, '0');
 });

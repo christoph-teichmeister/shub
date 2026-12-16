@@ -76,8 +76,11 @@ export function guard(main: string, worktrees: string[], branch: string, input: 
   return null;
 }
 
+/** git must fail on a private https remote, not ask for a password on /dev/tty and hang. */
+export const NO_PROMPT = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+
 const git = async (dir: string, ...args: string[]): Promise<string> =>
-  (await run('git', ['-C', dir, ...args], { timeout: 120_000 })).stdout.trim();
+  (await run('git', ['-C', dir, ...args], { timeout: 120_000, env: NO_PROMPT })).stdout.trim();
 
 /** Fetch; fast-forward only when the checkout is on `branch` and has no local changes. Returns what happened. */
 export async function updateMainCheckout(dir: string, branch: string): Promise<string> {

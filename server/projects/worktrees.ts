@@ -4,11 +4,12 @@ import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
+import { NO_PROMPT } from './main-checkout.ts';
 import type { Worktree, WorktreeInfo, WorktreeState } from '../../shared/api.ts';
 
 const run = promisify(execFile);
 const git = async (dir: string, ...args: string[]) =>
-  (await run('git', ['-C', dir, ...args], { timeout: 20_000 })).stdout.trim();
+  (await run('git', ['-C', dir, ...args], { timeout: 20_000, env: NO_PROMPT })).stdout.trim();
 
 interface Entry {
   path: string;
