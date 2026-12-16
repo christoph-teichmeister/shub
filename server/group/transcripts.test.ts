@@ -114,6 +114,24 @@ test('a conversation goes through the sync folder and grows incrementally', asyn
   assert.equal(readFileSync(join(a.dir, `${ID}.jsonl`), 'utf8'), line(1) + line(2) + line(3));
 });
 
+test('sync calls that overlap run one after the other, so no line lands twice', async () => {
+  const { a, b, shared } = await pair();
+  const line = (n: number) => JSON.stringify({ type: 'user', cwd: b.path, n }) + '\n';
+  const lines = Array.from({ length: 2000 }, (_, i) => line(i)).join('');
+  writeFileSync(join(b.dir, `${ID}.jsonl`), lines);
+  b.sessions = [session(b, 'working')];
+  b.transcripts.publishSessions();
+  await b.transcripts.sync();
+  b.folder.flush(true);
+  a.folder.scan();
+  a.folder.scan();
+  // new lines land in the folder just as the first run ends: the waiters behind it must not all copy them
+  const first = a.transcripts.sync();
+  void first.then(() => appendFileSync(join(shared, 'transcripts', 'app', `${ID}.jsonl`), line(2000)));
+  await Promise.all([first, ...[1, 2, 3, 4].map(() => a.transcripts.sync())]);
+  assert.equal(readFileSync(join(a.dir, `${ID}.jsonl`), 'utf8'), lines + line(2000));
+});
+
 test('with transcripts off on either side nothing moves', async () => {
   const { a, b, ship } = await pair();
   writeFileSync(join(b.dir, `${ID}.jsonl`), '{"n":1}\n');
