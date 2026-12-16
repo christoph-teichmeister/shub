@@ -32,21 +32,41 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
     }
   };
 
-  /** Token usage of the lines a transcript got since the last look (first look: the whole file, by line time). */
-  const readTokens = (session: string, path: unknown): void => {
+  const reading = new Set<string>();
+  /** Token usage of the lines a transcript got since the last look (first look: the whole file, by line time).
+   *  Read in chunks; each chunk's events and the new offset commit together, so a failure never counts tokens twice. */
+  const readTokens = async (session: string, path: unknown): Promise<void> => {
     if (typeof path !== 'string' || !path.endsWith('.jsonl')) return;
     const file = resolve(path);
-    if (!file.startsWith(join(claudeDir(), 'projects') + '/')) return;
+    if (!file.startsWith(join(claudeDir(), 'projects') + '/') || reading.has(file)) return;
+    reading.add(file);
     try {
-      const from =
+      let from =
         (db.prepare('SELECT off FROM stats_offsets WHERE file = ?').get(file) as { off: number } | undefined)?.off ?? 0;
-      const { text, offset } = readFrom(file, from);
-      for (const r of sumUsage(text)) record(session, 'tokens', r.model, JSON.stringify(r.tokens), 0, r.ts);
-      db.prepare(
-        'INSERT INTO stats_offsets (file, off) VALUES (?, ?) ON CONFLICT (file) DO UPDATE SET off = excluded.off',
-      ).run(file, offset);
+      const seen = new Set<string>();
+      for (;;) {
+        const { text, offset } = readFrom(file, from);
+        if (offset === from) break;
+        db.exec('BEGIN');
+        try {
+          for (const r of sumUsage(text, seen)) {
+            insert.run(r.ts, session, projectOf(session), 'tokens', r.model, JSON.stringify(r.tokens), 0);
+          }
+          db.prepare(
+            'INSERT INTO stats_offsets (file, off) VALUES (?, ?) ON CONFLICT (file) DO UPDATE SET off = excluded.off',
+          ).run(file, offset);
+          db.exec('COMMIT');
+        } catch (err) {
+          db.exec('ROLLBACK');
+          throw err;
+        }
+        from = offset;
+        await new Promise((r) => setImmediate(r));
+      }
     } catch {
       // transcript not written yet, or gone
+    } finally {
+      reading.delete(file);
     }
   };
 
@@ -73,7 +93,7 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
       else if (event === 'PostCompact') record(session.id, 'compact');
       else if (event === 'Stop' && !payload.agent_id) {
         // Same fixed delay as the context fill: Claude writes its last reply to the transcript a moment later.
-        setTimeout(() => readTokens(session.id, payload.transcript_path), 1000);
+        setTimeout(() => void readTokens(session.id, payload.transcript_path), 1000);
       }
     },
   };
