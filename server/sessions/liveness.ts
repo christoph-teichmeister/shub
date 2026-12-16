@@ -23,7 +23,10 @@ export function liveShells(ps: string, panePid: number): number {
 /** Same, for a live pane; 0 when ps or tmux fail (the model then decides from the message alone). */
 export function livePaneShells(panePid: () => number): number {
   try {
-    return liveShells(execFileSync('ps', ['-e', '-o', 'pid=,ppid=,args='], { encoding: 'utf8' }), panePid());
+    return liveShells(
+      execFileSync('ps', ['-e', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 5000 }),
+      panePid(),
+    );
   } catch {
     return 0;
   }

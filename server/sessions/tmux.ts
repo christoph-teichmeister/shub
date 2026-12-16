@@ -34,6 +34,7 @@ export class Tmux {
         encoding: 'utf8',
         input,
         stdio: ['pipe', 'pipe', 'pipe'],
+        timeout: 5000,
       });
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new HttpError(503, TMUX_MISSING);
