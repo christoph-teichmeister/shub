@@ -23,3 +23,15 @@ export const viewsOf = $state<Record<string, Views>>(load());
 $effect.root(() => {
   $effect(() => store(KEY, JSON.stringify(viewsOf)));
 });
+
+/** Drops the panel states and chat drafts of sessions that no longer exist; each closed session left a key behind. */
+export function pruneSessionKeys(live: Set<string>): void {
+  for (const id of Object.keys(viewsOf)) if (!live.has(id)) delete viewsOf[id];
+  const PREFIX = 'shub.chatDraft.';
+  try {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith(PREFIX) && !live.has(key.slice(PREFIX.length))) store(key, null);
+  } catch {
+    // storage blocked: nothing was kept
+  }
+}

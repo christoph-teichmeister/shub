@@ -21,6 +21,7 @@ import { API_VERSION, TERMINAL_SETTINGS_DEFAULTS, terminalSettingsError } from '
 import { childStart } from '../children.ts';
 import { blocksYou, placeSessions } from '../status.ts';
 import { store, stored, storedJson } from '../stored.ts';
+import { pruneSessionKeys } from './views.svelte.ts';
 import { applyTheme, findTheme } from '../tokens/tokens.ts';
 import { api, ApiError, wsTarget } from './api.ts';
 import { requestChrome } from './chromePane.svelte.ts';
@@ -293,7 +294,17 @@ export async function loadConfig(): Promise<void> {
 }
 export const loadBreaks = async () => (app.breaks = (await guard(api<BreaksState>('breaks'))) ?? app.breaks);
 export const loadProjects = async () => (app.projects = (await guard(api<ProjectView[]>('projects'))) ?? app.projects);
-const loadSessions = async () => (app.sessions = (await guard(api<Session[]>('sessions'))) ?? app.sessions);
+let prunedKeys = false;
+async function loadSessions(): Promise<void> {
+  const list = await guard(api<Session[]>('sessions'));
+  if (!list) return;
+  app.sessions = list;
+  // Once per page load, and only from a real answer: an empty or failed load must never wipe what the user kept.
+  if (!prunedKeys && list.length) {
+    prunedKeys = true;
+    pruneSessionKeys(new Set(list.map((x) => x.id)));
+  }
+}
 export async function loadChildren(fetch = false): Promise<void> {
   const list = await guard(api<ChildWorktree[]>('worktreeChildren', { query: fetch ? { fetch: '1' } : undefined }));
   if (!list) return;
