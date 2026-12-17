@@ -587,7 +587,7 @@ test('terminal settings send only the changed field and update the sample', asyn
   });
   await page.goto('/#/settings/appearance');
   const section = page.getByRole('region', { name: 'Terminal' });
-  await expect(section.getByLabel('Size (px)')).toHaveValue('13');
+  await expect(section.getByLabel('Size (px)')).toHaveValue('15');
   await section.getByLabel('Size (px)').fill('16');
   await section.getByLabel('Size (px)').press('Enter');
   await expect.poll(() => calls.find((c) => c.path === '/api/settings')?.body).toEqual({ terminal: { fontSize: 16 } });
