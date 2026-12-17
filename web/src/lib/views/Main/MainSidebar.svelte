@@ -119,7 +119,17 @@
   const FOLD_MS = reduced ? 0 : 280;
   const LAND_MS = 700;
   // A project folding into the Minimized strip (and back) flies between its row and its tile.
-  const [send, receive] = crossfade({ duration: glide });
+  // crossfade also scales the box from the row's size to the tile's, which stretched the icons: keep only move + fade.
+  const noScale =
+    (t: ReturnType<typeof crossfade>[0]): typeof t =>
+    (node, params) => {
+      const outro = t(node, params);
+      return () => {
+        const cfg = outro();
+        return cfg && { ...cfg, css: (a: number, b: number) => cfg.css!(a, b).replace(/scale\([^)]*\)/, '') };
+      };
+    };
+  const [send, receive] = crossfade({ duration: glide }).map(noScale) as ReturnType<typeof crossfade>;
   const sinks = (p: ProjectView) => isFolded(p.id) && !sessionsOf(p.id).some(blocksYou);
   let sunkIds = $state<Record<string, boolean>>({});
   let landed = $state<Record<string, boolean>>({});
