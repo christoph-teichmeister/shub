@@ -1,7 +1,7 @@
 /* Sizes, spacing, radii, type, motion, layers and fixed brand colours.
-   Theme colours are set on :root by applyTheme() in tokens.ts; Portal Ambient values below are the pre-JS fallback. */
+   Theme colours are set on :root by applyTheme() in tokens.ts; Base values below are the pre-JS fallback. */
 :root {
-  /* Portal Ambient fallback (kept in sync with tokens.ts) */
+  /* Base fallback (kept in sync with tokens.ts) */
   --bg: #25252c;
   --panel: #2e2e35;
   --raised: #39393f;

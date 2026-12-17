@@ -35,7 +35,7 @@
   const terminalOwn = $derived(deviceTerminal.value ?? themeTerminal());
 
   const themes = $derived([...BUILT_IN_THEMES, ...(app.config?.themes ?? []).filter((t) => !t.builtIn)]);
-  const active = $derived(app.config?.activeTheme ?? 'portal-ambient');
+  const active = $derived(app.config?.activeTheme ?? 'base');
 
   async function useTheme(id: string) {
     const t = themes.find((x) => x.id === id);

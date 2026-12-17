@@ -587,7 +587,7 @@ test('terminal settings send only the changed field and update the sample', asyn
   });
   await page.goto('/#/settings/appearance');
   const section = page.getByRole('region', { name: 'Terminal' });
-  await expect(section.getByLabel('Size (px)')).toHaveValue('13');
+  await expect(section.getByLabel('Size (px)')).toHaveValue('15');
   await section.getByLabel('Size (px)').fill('16');
   await section.getByLabel('Size (px)').press('Enter');
   await expect.poll(() => calls.find((c) => c.path === '/api/settings')?.body).toEqual({ terminal: { fontSize: 16 } });
@@ -1041,7 +1041,7 @@ test('theme editor blinks the colour you point at in the preview', async ({ page
   const bg = () => side.evaluate((el) => getComputedStyle(el).backgroundColor);
   await expect.poll(bg).toBe('rgb(46, 46, 53)');
   await page.getByLabel('Pick Sidebar and menus', { exact: true }).hover();
-  // Portal Ambient panel #2e2e35 pulses towards its inverse, so it leaves the real colour.
+  // Base panel #2e2e35 pulses towards its inverse, so it leaves the real colour.
   await expect.poll(bg).not.toBe('rgb(46, 46, 53)');
   await page.mouse.move(0, 0);
   await expect(page.locator('.preview')).not.toHaveClass(/flashing/);
