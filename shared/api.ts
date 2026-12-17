@@ -247,7 +247,7 @@ export interface TerminalSettings {
 export const TERMINAL_SETTINGS_DEFAULTS: TerminalSettings = {
   fontFamily: "'JetBrains Mono'",
   fallbackFont: 'ui-monospace, monospace',
-  fontSize: 13,
+  fontSize: 15,
   lineHeight: 1,
   letterSpacing: 0,
   fontWeight: 'normal',

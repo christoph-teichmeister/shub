@@ -18,7 +18,7 @@ const STATUS_ORANGE = '#fd971f';
 
 // Colours of built-in themes live in web/src/lib/tokens; config only names them.
 export const BUILT_IN_THEMES: ThemeDef[] = [
-  { id: 'portal-ambient', name: 'Portal Ambient', builtIn: true, tokens: {} },
+  { id: 'base', name: 'Base', builtIn: true, tokens: {} },
   { id: 'monokai', name: 'Monokai', builtIn: true, tokens: {} },
   { id: 'dracula', name: 'Dracula', builtIn: true, tokens: {} },
   { id: 'neutral-dark', name: 'Neutral dark', builtIn: true, tokens: {} },
@@ -30,7 +30,7 @@ export function defaultConfig(): Config {
     groups: [],
     projects: [],
     themes: structuredClone(BUILT_IN_THEMES),
-    activeTheme: 'portal-ambient',
+    activeTheme: 'base',
     notifications: { desktopNeedsYou: true, pushNeedsYou: true, pushYourTurn: false, noPushWhileDesktopFocused: true },
     breaks: { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 },
     plugins: [],
@@ -66,15 +66,28 @@ export function migrateTerminal<T extends Partial<Config>>(shared: T & { termina
   if (!terminal || typeof terminal !== 'object') return rest as unknown as T;
   const c = {
     themes: [...structuredClone(BUILT_IN_THEMES), ...(rest.themes ?? [])],
-    activeTheme: rest.activeTheme ?? 'portal-ambient',
+    activeTheme: rest.activeTheme ?? 'base',
   };
   const own = c.themes.find((t) => t.id === c.activeTheme);
   setThemeTerminal(c, { ...terminal, ...(own?.builtIn ? {} : own?.terminal) });
   return { ...rest, themes: c.themes.filter((t) => !t.builtIn), activeTheme: c.activeTheme } as unknown as T;
 }
 
+/** The built-in theme 'portal-ambient' is now 'base': repoints the active theme and the `base` of custom copies. */
+export function renameOldBase<T extends Partial<Config>>(raw: T): T {
+  const fix = (id?: string) => (id === 'portal-ambient' ? 'base' : id);
+  return {
+    ...raw,
+    ...(raw.activeTheme ? { activeTheme: fix(raw.activeTheme) } : {}),
+    ...(raw.themes
+      ? { themes: raw.themes.map((t) => (t.base === 'portal-ambient' ? { ...t, base: 'base' } : t)) }
+      : {}),
+  };
+}
+
 /** Fills in fields a hand-edited or older file lacks; built-in themes are always present and unchanged. */
 function normalize(raw: Partial<Config>): Config {
+  raw = renameOldBase(raw);
   const base = defaultConfig();
   const custom = (raw.themes ?? []).filter((t) => !BUILT_IN_THEMES.some((b) => b.id === t.id));
   const config: Config = {

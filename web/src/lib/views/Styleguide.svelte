@@ -43,7 +43,7 @@
   const STATUSES = ['new', 'needs-you', 'working', 'your-turn', 'waiting', 'paused', 'starting', 'exited'] as const;
   const version = __APP_VERSION__;
 
-  let themeId = $state(document.documentElement.dataset.theme ?? 'portal-ambient');
+  let themeId = $state(document.documentElement.dataset.theme ?? 'base');
   let dialogOpen = $state(false);
   let drawerOpen = $state(false);
   let approvalOpen = $state(false);

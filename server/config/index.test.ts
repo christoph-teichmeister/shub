@@ -8,7 +8,7 @@ import type { ServerEvent } from '../../shared/api.ts';
 import { EventBus } from '../context.ts';
 import { GroupStore } from '../group/index.ts';
 import { openState } from '../state/index.ts';
-import { DEFAULT_ACCENT, FileConfigStore, hostOfRemote, iconForHost, webUrlOfRemote } from './index.ts';
+import { DEFAULT_ACCENT, FileConfigStore, hostOfRemote, iconForHost, renameOldBase, webUrlOfRemote } from './index.ts';
 
 function tmp(): string {
   return mkdtempSync(join(tmpdir(), 'shub-config-'));
@@ -29,11 +29,11 @@ test('fresh install gets defaults', () => {
   const config = store.get();
   assert.deepEqual(config.projects, []);
   assert.deepEqual(config.groups, []);
-  assert.equal(config.activeTheme, 'portal-ambient');
+  assert.equal(config.activeTheme, 'base');
   assert.equal(config.defaultPermissionMode, 'default');
   assert.deepEqual(
     config.themes.map((t) => t.id),
-    ['portal-ambient', 'monokai', 'dracula', 'neutral-dark'],
+    ['base', 'monokai', 'dracula', 'neutral-dark'],
   );
 });
 
@@ -213,9 +213,9 @@ test('first start imports config.json once; local.json stays machine-only', () =
   assert.equal(config.projects[0].path, '/home/u/a');
   assert.ok(config.themes.some((t) => t.id === 'mine'));
   // The old global terminal block moved into a copy of the active (built-in) theme.
-  assert.equal(config.activeTheme, 'portal-ambient-custom');
-  const copy = config.themes.find((t) => t.id === 'portal-ambient-custom');
-  assert.deepEqual([copy?.base, copy?.builtIn, copy?.terminal], ['portal-ambient', false, { fontSize: 15 }]);
+  assert.equal(config.activeTheme, 'base-custom');
+  const copy = config.themes.find((t) => t.id === 'base-custom');
+  assert.deepEqual([copy?.base, copy?.builtIn, copy?.terminal], ['base', false, { fontSize: 15 }]);
   assert.equal('terminal' in config, false);
   assert.equal(config.plugins[0].env?.KEY, 'v');
   assert.equal(config.defaultPermissionMode, 'plan');
@@ -234,4 +234,14 @@ test('a global terminal item from before folds into the active custom theme, whi
   const config = new FileConfigStore(tmp(), new EventBus(), g, '/home/u').get();
   assert.deepEqual(config.themes.find((t) => t.id === 'mine')?.terminal, { fontSize: 16, fontFamily: 'X' });
   assert.equal(g.get('setting:terminal')?.deleted, true);
+});
+
+test('the old built-in id portal-ambient becomes base', () => {
+  const out = renameOldBase({
+    activeTheme: 'portal-ambient',
+    themes: [{ id: 'portal-ambient-custom', name: 'X', builtIn: false, base: 'portal-ambient', tokens: {} }],
+  });
+  assert.equal(out.activeTheme, 'base');
+  assert.equal(out.themes?.[0].base, 'base');
+  assert.equal(out.themes?.[0].id, 'portal-ambient-custom');
 });

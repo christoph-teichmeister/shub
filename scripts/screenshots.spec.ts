@@ -61,7 +61,7 @@ const config = {
   groups: ['Work', 'Private'],
   projects,
   themes: [],
-  activeTheme: 'portal-ambient',
+  activeTheme: 'base',
   notifications: { desktopNeedsYou: true, pushNeedsYou: true, pushYourTurn: false, noPushWhileDesktopFocused: true },
   plugins: [],
 };

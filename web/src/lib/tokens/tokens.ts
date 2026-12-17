@@ -205,7 +205,7 @@ const neutralDark: UiTokens = {
   shadow: 'rgb(0 0 0 / 55%)',
 };
 
-const portalAmbient: UiTokens = {
+const baseTokens: UiTokens = {
   ...neutralDark,
   bg: '#25252c',
   panel: '#2e2e35',
@@ -230,13 +230,13 @@ const portalAmbient: UiTokens = {
 };
 
 export const BUILT_IN_THEMES: ThemeDef[] = [
-  { id: 'portal-ambient', name: 'Portal Ambient', builtIn: true, tokens: portalAmbient },
+  { id: 'base', name: 'Base', builtIn: true, tokens: baseTokens },
   { id: 'monokai', name: 'Monokai', builtIn: true, tokens: monokai },
   { id: 'dracula', name: 'Dracula', builtIn: true, tokens: dracula },
   { id: 'neutral-dark', name: 'Neutral dark', builtIn: true, tokens: neutralDark },
 ];
 
-const DEFAULT_THEME_ID = 'portal-ambient';
+const DEFAULT_THEME_ID = 'base';
 
 /** Colours offered for project symbols (stored as hex in the project). Never orange: that means "needs you". */
 export const PROJECT_COLORS = [

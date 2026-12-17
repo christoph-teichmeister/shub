@@ -36,7 +36,7 @@
   const builtIn = BUILT_IN_THEMES.find((t) => t.id === id);
 
   let name = $state(custom?.name ?? (builtIn ? `${builtIn.name} copy` : ''));
-  let base = $state(custom?.base ?? builtIn?.id ?? 'portal-ambient');
+  let base = $state(custom?.base ?? builtIn?.id ?? 'base');
   let overrides = $state<Record<string, string>>({ ...(custom?.tokens ?? {}) });
   // Terminal look of this theme; a field that is not set keeps its default.
   let term = $state<Partial<TerminalSettings>>({ ...(custom?.terminal ?? {}) });
