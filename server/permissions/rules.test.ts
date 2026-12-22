@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import { RIGHTS, type ButtonDef, type ClientKind, type Right, type StartSessionRequest } from '../../shared/api.ts';
 import type { Caller } from '../api/router.ts';
 import type { PermissionAction } from '../services.ts';
-import { ALL_RIGHTS, AUTO_START_LIMIT, buttonPromptDiff, decide, rightsFor, type DecideEnv } from './rules.ts';
+import {
+  ALL_RIGHTS,
+  AUTO_START_LIMIT,
+  buttonPromptDiff,
+  decide,
+  rightsFor,
+  type DecideEnv,
+  grantCovers,
+} from './rules.ts';
 
 const ids: Record<ClientKind, string> = {
   user: 'chris',
@@ -217,4 +225,25 @@ test('buttonPromptDiff shows added, changed and removed prompts', () => {
   );
   assert.equal(diff, ['- A: one', '+ A: ONE | mode: auto', '+ C: two', '- B: two'].join('\n'));
   assert.equal(buttonPromptDiff([a], [a]), '');
+});
+
+test('a session closes the sessions it started without asking', () => {
+  const s = caller('session');
+  assert.equal(outcome(s, { kind: 'session.close', sessionId: 's9', startedBy: s.id }), 'allow');
+  assert.equal(outcome(s, { kind: 'session.close', sessionId: 's9', startedBy: 'chris' }), 'ask');
+});
+
+test('a start grant covers only that session, plain starts in its project, its count, its time, prompting modes', () => {
+  const s = caller('session');
+  const grant = { projectId: 'p1', left: 1, until: 1000 };
+  const plain: StartSessionRequest = { projectId: 'p1', kind: 'claude', prompt: 'go' };
+  const bypass = { id: 'b', label: 'b', permissionMode: 'bypassPermissions' } as ButtonDef;
+  assert.equal(grantCovers(grant, s, plain, undefined, 0), true);
+  for (const extra of [{ projectId: 'p2' }, { parentId: 's1' }, { resumeClaudeSessionId: 'x' }, { takeOver: true }]) {
+    assert.equal(grantCovers(grant, s, { ...plain, ...extra }, undefined, 0), false, JSON.stringify(extra));
+  }
+  assert.equal(grantCovers({ ...grant, left: 0 }, s, plain, undefined, 0), false);
+  assert.equal(grantCovers(grant, s, plain, undefined, 1000), false);
+  assert.equal(grantCovers(grant, s, plain, bypass, 0), false);
+  assert.equal(grantCovers(grant, caller('spawned-session'), plain, undefined, 0), false);
 });
