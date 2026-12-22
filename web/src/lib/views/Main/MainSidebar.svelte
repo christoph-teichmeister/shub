@@ -331,8 +331,10 @@
   // under their orchestrator sums them up and shows them, without indenting.
   const crewShown = new SvelteSet<string>();
   const toggleCrew = (id: string) => (crewShown.has(id) ? crewShown.delete(id) : crewShown.add(id));
-  function tucked(s: Session): boolean {
+  function tucked(s: Session, list: Session[]): boolean {
     const boss = bossOf(s, app.sessions);
+    // Only under a row that draws the crew line: a boss nested in a worktree or in another project has none here.
+    if (!list.some((x) => x.id === boss && !placed.nested.has(x.id))) return false;
     return (
       !!boss && !crewShown.has(boss) && s.id !== root?.id && s.position == null && rolledUp(s).status !== 'needs-you'
     );
@@ -367,7 +369,7 @@
 </script>
 
 {#snippet sessionRows(list: Session[], projectId: string)}
-  {@const top = bossesFirst(list.filter((s) => !placed.nested.has(s.id) && !tucked(s)))}
+  {@const top = bossesFirst(list.filter((s) => !placed.nested.has(s.id) && !tucked(s, list)))}
   {#each top as s (s.id)}
     {@const kids = placed.byOrigin.get(s.id) ?? []}
     {@const agents = s.agents ?? []}
