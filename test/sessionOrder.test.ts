@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session, SessionStatus } from '../shared/api.ts';
-import { dropPositions, placeSessions, statusLabel } from '../web/src/lib/status.ts';
+import { dropPositions, placeSessions, statusLabel, bossOf, crewLabel } from '../web/src/lib/status.ts';
 
 const s = (id: string, status: SessionStatus, position: number | null = null) => ({ id, status, position });
 const ids = (list: { id: string }[]) => list.map((x) => x.id).join(' ');
@@ -44,4 +44,13 @@ test('a finished turn with agents still running reads idle, not working', () => 
 test('a session compacting before its pause reads pausing, whatever its status', () => {
   assert.equal(statusLabel({ status: 'your-turn', pausing: true } as Session), 'pausing…');
   assert.equal(statusLabel({ status: 'working', pausing: true } as Session), 'pausing…');
+});
+
+test('crew: started sessions count under a boss that is still open, summed up in one line', () => {
+  const all = [{ id: 'p-1', kind: 'claude' }];
+  assert.equal(bossOf({ startedBy: 'session:p-1', parentId: null }, all), 'p-1');
+  assert.equal(bossOf({ startedBy: 'session:p-9', parentId: null }, all), null);
+  assert.equal(bossOf({ startedBy: 'session:p-1', parentId: 'p-1' }, all), null);
+  assert.equal(bossOf({ startedBy: 'chris', parentId: null }, all), null);
+  assert.equal(crewLabel(['working', 'needs-you', 'working']), '2 working · 1 needs you');
 });

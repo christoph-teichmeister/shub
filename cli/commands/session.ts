@@ -1,4 +1,4 @@
-import type { Approval, Session, StartSessionRequest } from '../../shared/api.ts';
+import type { Approval, ChatMessage, Session, StartSessionRequest } from '../../shared/api.ts';
 import { api, CliError, output, parse, table } from './lib/client.ts';
 import { findProject } from './lib/projects.ts';
 
@@ -6,6 +6,7 @@ export const summary = 'List, start, rename, park or inspect sessions.';
 export const usage = `shub session list [--project <id|name>]
 shub session start <project|global> [--prompt <text>] [--button <id> [--input <text>]] [--name <name>] [--shell] [--automated]
 shub session status [<session id>]   (defaults to $SHUB_SESSION_ID inside a session)
+shub session read <session id> [--last <n>]   (what was said there; default the last 5 messages)
 shub session rename <name> [--id <session id>]   (defaults to $SHUB_SESSION_ID; a session may only rename itself)
 shub session wait <what for> [--check <what to look at>] [--every <minutes>] [--then <prompt>] [--id <session id>]
                                      (parks the session as "waiting"; --check lets Haiku look every --every minutes, default 30;
@@ -29,10 +30,12 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
     'every',
     'then',
     'label',
+    'last',
   ]);
   if (sub === 'list' || sub === undefined) return list(flags.project, opts.json);
   if (sub === 'start') return start(positional[0], flags, opts.json);
   if (sub === 'status') return status(positional[0] ?? process.env.SHUB_SESSION_ID, opts.json);
+  if (sub === 'read') return read(positional[0], flags.last, opts.json);
   if (sub === 'rename') {
     return rename(
       typeof flags.id === 'string' ? flags.id : process.env.SHUB_SESSION_ID,
@@ -94,6 +97,15 @@ async function status(id: string | undefined, json: boolean): Promise<void> {
     json,
     () => `${session.name} (${session.id}): ${session.status}, last activity ${session.lastActivityAt}`,
   );
+}
+
+async function read(id: string | undefined, last: string | true | undefined, json: boolean): Promise<void> {
+  if (!id) throw new CliError('which session? Pass an id (see "shub session list").');
+  const n = last === undefined ? 5 : Number(last);
+  if (!Number.isInteger(n) || n < 1) throw new CliError('--last takes a number of messages, e.g. --last 20');
+  const all = await api<ChatMessage[]>('GET', `/api/sessions/${encodeURIComponent(id)}/messages`);
+  const said = all.filter((m) => m.role !== 'tool').slice(-n);
+  output(said, json, () => (said.length ? said.map((m) => `[${m.role}] ${m.text}`).join('\n\n') : 'Nothing said yet.'));
 }
 
 async function rename(id: string | undefined, name: string, json: boolean): Promise<void> {

@@ -2,6 +2,7 @@
   // The desktop sidebar: projects by group (or the Active group) with their sessions, child worktrees and subagents,
   // plugin sections, the collapsed rail and the footer with usage and settings.
   import type { BreaksState, ChildWorktree, Config, ProjectView, Session } from '../../../../../shared/api.ts';
+  import { SvelteSet } from 'svelte/reactivity';
   import Button from '../../components/Button/Button.svelte';
   import Conflicts from '../../components/Conflicts/Conflicts.svelte';
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
@@ -20,7 +21,7 @@
   import Wordmark from '../../components/Wordmark/Wordmark.svelte';
   import WorktreeRow from '../../components/WorktreeRow/WorktreeRow.svelte';
   import { childStart, placeChildren, sessionsIn } from '../../children.ts';
-  import { blocksYou, dropPositions, projectBadge } from '../../status.ts';
+  import { blocksYou, bossOf, crewLabel, dropPositions, projectBadge } from '../../status.ts';
   import UsageMeters from '../../components/UsageMeters/UsageMeters.svelte';
   import { api } from '../../stores/api.ts';
   import { flip } from 'svelte/animate';
@@ -326,6 +327,24 @@
     e.dataTransfer?.setData('text/plain', s.name);
   };
 
+  // Sessions another session started (an orchestrator's crew) stay out of the list until they need you; the line
+  // under their orchestrator sums them up and shows them, without indenting.
+  const crewShown = new SvelteSet<string>();
+  const toggleCrew = (id: string) => (crewShown.has(id) ? crewShown.delete(id) : crewShown.add(id));
+  function tucked(s: Session, list: Session[]): boolean {
+    const boss = bossOf(s, app.sessions);
+    // Only under a row that draws the crew line: a boss nested in a worktree or in another project has none here.
+    if (!list.some((x) => x.id === boss && !placed.nested.has(x.id))) return false;
+    return (
+      !!boss && !crewShown.has(boss) && s.id !== root?.id && s.position == null && rolledUp(s).status !== 'needs-you'
+    );
+  }
+  const crewOf = (id: string) => app.sessions.filter((s) => bossOf(s, app.sessions) === id);
+  const bossesFirst = (list: Session[]) => {
+    const rank = (s: Session) => (s.position != null ? 0 : crewOf(s.id).length ? 1 : 2);
+    return [...list].sort((a, b) => rank(a) - rank(b));
+  };
+
   // Alt Up/Down: previous/next session in sidebar order, across projects.
   export function stepSidebar(dir: number) {
     const shown = app.config?.activeGroup ? activeProjects : groups.flatMap((g) => g.projects);
@@ -350,10 +369,11 @@
 </script>
 
 {#snippet sessionRows(list: Session[], projectId: string)}
-  {@const top = list.filter((s) => !placed.nested.has(s.id))}
+  {@const top = bossesFirst(list.filter((s) => !placed.nested.has(s.id) && !tucked(s, list)))}
   {#each top as s (s.id)}
     {@const kids = placed.byOrigin.get(s.id) ?? []}
     {@const agents = s.agents ?? []}
+    {@const crew = crewOf(s.id)}
     {@const open = childrenOpen(s.id, kids)}
     <!-- The fold chevron sits in the gutter left of the row, so a folded session takes one line. -->
     <div class="folder" class:fresh={fresh[s.id]} in:slide={{ duration: fresh[s.id] && !reduced ? 260 : 0 }}>
@@ -368,6 +388,11 @@
         onunpin={() => unpinSession(s)}
         onrename={(name) => onrename(s, name)}
       />
+      {#if crew.length}
+        <button type="button" class="crew" aria-expanded={crewShown.has(s.id)} onclick={() => toggleCrew(s.id)}>
+          {crewLabel(crew.map((c) => rolledUp(c).status))}
+        </button>
+      {/if}
       {#if kids.length || agents.length}
         <button
           type="button"
@@ -786,6 +811,22 @@
 </Sidebar>
 
 <style>
+  .crew {
+    display: block;
+    width: 100%;
+    padding: 0 var(--space-2-5) var(--space-1);
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .crew:hover {
+    color: var(--fg-2);
+  }
+
   .minimized {
     display: flex;
     align-items: center;
