@@ -78,6 +78,8 @@ export interface LaunchSpec {
   resume: boolean;
   /** With resume: continue in a new conversation, the original stays as it is. */
   fork?: boolean;
+  /** Shub id of the session that started this one. */
+  boss?: string;
 }
 
 /** Fence info word that marks a command Claude hands over (```bash shub-run); hooks/transition.ts picks it up. */
@@ -89,6 +91,11 @@ export const RUN_HINT =
   `When the command belongs in another shub session or folder, name it after the marker: ` +
   `\`\`\`bash ${RUN_MARKER} session=<id> or \`\`\`bash ${RUN_MARKER} cwd=<folder>; \`shub session list\` shows ` +
   `the sessions with their ids and folders.`;
+
+/** For a session another session started. SendMessage arrives as a peer message, never as the user's words. */
+export const bossHint = (boss: string): string =>
+  `Shub session ${boss} started you (your orchestrator). When you are done or blocked, tell it with SendMessage: ` +
+  `ListAgents shows it as "tmux shub-${boss}:". Name your own session id ($SHUB_SESSION_ID).`;
 
 /**
  * bash rc for shub terminals: what a login shell loads, then `claude` without arguments, or with one prompt
@@ -185,6 +192,7 @@ export const claudeArgs = (spec: LaunchSpec): string[] => {
     : ['--session-id', spec.claudeSessionId!];
   // Passed unless the setting says "inherit": the user's own default may be a prompt-skipping one.
   const mode = spec.permissionMode === 'inherit' ? [] : ['--permission-mode', spec.permissionMode];
-  const args = ['claude', ...id, '--settings', spec.settingsFile, '--append-system-prompt', RUN_HINT, ...mode];
+  const hint = spec.boss ? `${RUN_HINT}\n\n${bossHint(spec.boss)}` : RUN_HINT;
+  const args = ['claude', ...id, '--settings', spec.settingsFile, '--append-system-prompt', hint, ...mode];
   return spec.prompt && !spec.resume ? [...args, '--', spec.prompt] : args;
 };

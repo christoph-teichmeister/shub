@@ -410,6 +410,10 @@ export class SessionsService implements Sessions {
       prompt: opts.prompt,
       resume: opts.resume,
       fork: opts.fork,
+      boss:
+        row.started_by.startsWith('session:') && row.started_by !== `session:${GLOBAL_ID}`
+          ? row.started_by.slice('session:'.length)
+          : undefined,
     });
     // The token goes through a file, never tmux's argv (visible to other local users in `ps`).
     if (tokenFile) argv = withToken(argv, tokenFile);

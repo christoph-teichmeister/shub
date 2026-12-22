@@ -90,14 +90,15 @@ test('project session: reads only, every write asks, never allowed', () => {
   assert.equal(outcome(s, { kind: 'session.link', sessionId: 's1' }), 'allow', 'may link its own tab');
 });
 
-test('spawned session: no write at all', () => {
+test('spawned session: no write but a link on its own tab', () => {
   const s = caller('spawned-session');
+  assert.equal(outcome(s, { kind: 'session.link', sessionId: 's2' }), 'allow');
   for (const a of [
     viaButton,
     freePrompt,
     { kind: 'projects.write', projectId: 'p1' },
     { kind: 'buttons.write', projectId: 'p1', diff: '' },
-    { kind: 'session.link', sessionId: 's2' },
+    { kind: 'session.link', sessionId: 's1' },
     { kind: 'projects.delete', projectId: 'p1' },
     { kind: 'session.close', sessionId: 's1' },
     { kind: 'ui.contribute' },

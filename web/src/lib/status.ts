@@ -85,6 +85,24 @@ export function placeSessions<S extends { status: SessionStatus; position?: numb
   return [...pinned, ...free];
 }
 
+/** The session that started this one, if it is still around (a pane or the global Claude is never a crew boss). */
+export function bossOf(
+  s: { startedBy: string; parentId: string | null },
+  all: { id: string; kind: string }[],
+): string | null {
+  const id = !s.parentId && s.startedBy.startsWith('session:') ? s.startedBy.slice('session:'.length) : null;
+  return id && all.some((x) => x.id === id && x.kind === 'claude') ? id : null;
+}
+
+/** "2 working · 1 needs you": an orchestrator's crew in one line. */
+export function crewLabel(statuses: SessionStatus[]): string {
+  const counts = new Map<SessionStatus, number>();
+  for (const s of statuses) counts.set(s, (counts.get(s) ?? 0) + 1);
+  return [...counts]
+    .map(([s, n]) => `${n} ${s === 'needs-you' ? (n === 1 ? 'needs you' : 'need you') : s.replace('-', ' ')}`)
+    .join(' · ');
+}
+
 /**
  * Positions to save after dragging `id` before `beforeId` (null: to the end) in the shown `list`:
  * the moved session and every pinned one (`position` set), or with `all` every session (tab order).
