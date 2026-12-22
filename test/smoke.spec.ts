@@ -2244,6 +2244,18 @@ test('an orchestrator shows its crew and "your turn" list beside the terminal', 
     ...session,
     status: 'working',
     todos: ['Review https://gitlab.example.com/ai/portal/-/merge_requests/7.'],
+    board: {
+      stages: ['Refine', 'Build', 'Review', 'Live'],
+      groups: [
+        {
+          title: 'M0 quick wins',
+          items: [
+            { title: '#12 Wrong year at new year', url: 'https://example.com/12', stage: 4, status: 'live' },
+            { title: '#14 Export file name must not contain the old year anywhere', stage: 2, status: 'in review' },
+          ],
+        },
+      ],
+    },
   };
   const worker: Session = {
     ...session,
@@ -2261,6 +2273,9 @@ test('an orchestrator shows its crew and "your turn" list beside the terminal', 
   await expect(panel.getByRole('link', { name: 'Ticket 12' })).toHaveAttribute('href', '#/p/ai-portal/s2');
   await expect(panel.getByRole('link', { name: 'MR !7' })).toBeVisible();
   await expect(panel.getByText('needs you')).toBeVisible();
+  await expect(panel.getByRole('link', { name: '#12 Wrong year at new year' })).toBeVisible();
+  await expect(panel.getByRole('img', { name: 'Stage 2 of 4' })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await panel.getByRole('button', { name: 'Hide crew' }).click();
   await expect(panel).toHaveCount(0);
   await page.getByRole('button', { name: /^Crew/ }).click();

@@ -9,6 +9,7 @@ import type {
   ContextFill,
   OldSession,
   PermissionMode,
+  Board,
   Session,
   SessionLink,
   SessionStatus,
@@ -876,6 +877,12 @@ export class SessionsService implements Sessions {
     const session = this.require(id);
     const links = [...session.links.filter((l) => l.url !== link.url), link];
     this.#db.prepare('UPDATE sessions SET links = ? WHERE id = ?').run(JSON.stringify(links), id);
+    return this.#emitUpdated(id);
+  }
+
+  setBoard(id: string, board: Board | null): Session {
+    this.require(id);
+    this.#db.prepare('UPDATE sessions SET board = ? WHERE id = ?').run(board && JSON.stringify(board), id);
     return this.#emitUpdated(id);
   }
 

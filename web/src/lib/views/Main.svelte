@@ -118,7 +118,7 @@
   const chromeOpen = $derived(views(root?.id).chrome && !paused);
   // Sessions the open one started, and the list it wrote for you: with either, it is an orchestrator.
   const crew = $derived(root ? app.sessions.filter((s) => bossOf(s, app.sessions) === root.id).map(rolledUp) : []);
-  const hasCrew = $derived(!!crew.length || !!root?.todos?.length);
+  const hasCrew = $derived(!!crew.length || !!root?.todos?.length || !!root?.board);
   const crewOpen = $derived(hasCrew && !views(root?.id).crewHidden && !paused);
   // A page the server (or a link click) wants shown opens that session's pane: for the open tab group it is `root`.
   $effect(() => {
@@ -606,6 +606,7 @@
           <CrewPanel
             sessionId={root.id}
             todos={root.todos ?? []}
+            board={root.board}
             {crew}
             hrefFor={sessionHref}
             onhide={() => setViews({ crewHidden: true })}

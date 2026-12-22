@@ -561,6 +561,18 @@
           sessionId="s1"
           todos={['Review the MR: https://github.com/octo/shop/pull/214', 'Pick a name for the export']}
           crew={SESSIONS.slice(0, 3)}
+          board={{
+            stages: ['Refine', 'Build', 'Review', 'Live'],
+            groups: [
+              {
+                title: 'M0 quick wins',
+                items: [
+                  { title: '#12 Wrong year at new year', url: 'https://example.com/12', stage: 4, status: 'live' },
+                  { title: '#14 Export file name', stage: 2, status: 'in review' },
+                ],
+              },
+            ],
+          }}
           hrefFor={() => '#/styleguide'}
           onhide={() => {}}
         />
