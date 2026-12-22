@@ -142,6 +142,38 @@ test('desktop: sidebar and control center', async ({ page }) => {
   await page.screenshot({ path: `${OUT}/desktop.png` });
 });
 
+test('desktop: orchestrator with its crew panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await mock(page);
+  const mr = (n: number) => ({ source: 'shub', label: `PR #${n}`, url: `https://github.com/octo/webshop/pull/${n}` });
+  const boss = {
+    ...sess('o1', 'webshop', 'Sprint orchestrator', 'your-turn', 1),
+    todos: [
+      'Review and merge https://github.com/octo/webshop/pull/214',
+      'Decide: coupon codes per user or per order?',
+      'Log in to the payment sandbox so #31 can be tested',
+    ],
+  };
+  const crew = (id: string, name: string, status: Session['status'], links: Session['links']) => ({
+    ...sess(id, 'webshop', name, status, 3),
+    startedBy: 'session:o1',
+    links,
+  });
+  const all = [
+    boss,
+    crew('c1', '#28 Fix checkout rounding', 'your-turn', [mr(214)]),
+    crew('c2', '#31 Add coupon codes', 'needs-you', [mr(215)]),
+    crew('c3', '#33 Export orders as CSV', 'working', []),
+    ...sessions.filter((s) => s.projectId !== 'webshop'),
+  ];
+  await page.route('**/api/sessions', (r) => r.fulfill({ json: all }));
+  await page.goto('/#/p/webshop/o1');
+  await page.getByRole('region', { name: 'Crew' }).waitFor();
+  await page.locator('.xterm').waitFor();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${OUT}/crew.png` });
+});
+
 test('phone: overview with a question to answer', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mock(page);

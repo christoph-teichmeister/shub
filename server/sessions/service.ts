@@ -879,6 +879,12 @@ export class SessionsService implements Sessions {
     return this.#emitUpdated(id);
   }
 
+  setTodos(id: string, todos: string[]): Session {
+    this.require(id);
+    this.#db.prepare('UPDATE sessions SET todos = ? WHERE id = ?').run(JSON.stringify(todos), id);
+    return this.#emitUpdated(id);
+  }
+
   oldSessions(projectId: string): OldSession[] {
     const project = this.#services.config.project(projectId);
     if (!project) return [];

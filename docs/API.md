@@ -114,7 +114,7 @@ Other modules add their own WebSocket paths (e.g. `/api/terminals/:id`) through 
 
 ## CLI
 
-`shub status | open | project list|show|add | session list|start|status|rename|wait|ready|link|close | claude |
+`shub status | open | project list|show|add | session list|start|status|read|rename|wait|ready|link|todo|close | claude |
 device list|approve|level|remove | plugin add|list|enable|update|remove`, `--json` for machine output, `--help` per
 command (`shub --help` lists them all). Talks to `SHUB_URL` (default `http://127.0.0.1:4780`) with `SHUB_TOKEN` or
 the token file. Installed with the launcher (`launcher/`), `shub` is the launcher: it handles `start`, `install`,

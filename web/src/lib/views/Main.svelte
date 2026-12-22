@@ -12,6 +12,8 @@
   import AppShell from '../components/AppShell/AppShell.svelte';
   import { noteFile } from '../stores/noteFile.svelte.ts';
   import { viewsOf, type Views } from '../stores/views.svelte.ts';
+  import CrewPanel from '../components/CrewPanel/CrewPanel.svelte';
+  import { bossOf } from '../status.ts';
   import NotesPanel from '../components/NotesPanel/NotesPanel.svelte';
   import ChromePane from '../components/ChromePane/ChromePane.svelte';
   import { chromeHere, chromeRequest } from '../stores/chromePane.svelte.ts';
@@ -49,6 +51,7 @@
     sessionHref,
     sessionsOf,
     childrenOf,
+    rolledUp,
     placeRolled,
     startClaudeHere,
     startSession,
@@ -113,6 +116,10 @@
   const panelOpen = $derived(views(root?.id).panel && !paused);
   const notesOpen = $derived(views(root?.id).notes && !paused);
   const chromeOpen = $derived(views(root?.id).chrome && !paused);
+  // Sessions the open one started, and the list it wrote for you: with either, it is an orchestrator.
+  const crew = $derived(root ? app.sessions.filter((s) => bossOf(s, app.sessions) === root.id).map(rolledUp) : []);
+  const hasCrew = $derived(!!crew.length || !!root?.todos?.length);
+  const crewOpen = $derived(hasCrew && !views(root?.id).crewHidden && !paused);
   // A page the server (or a link click) wants shown opens that session's pane: for the open tab group it is `root`.
   $effect(() => {
     const { sessionId, n } = chromeRequest;
@@ -504,6 +511,16 @@
             title="Notes: a Markdown draft you and Claude write together (Alt M)"
             onclick={() => setViews({ notes: !notesOpen })}><span class="label">Notes</span></Button
           >
+          {#if hasCrew}<Button
+              size="sm"
+              variant="ghost"
+              icon="board"
+              pressed={crewOpen}
+              disabled={paused}
+              title="Sessions this one started, and what waits for you"
+              onclick={() => setViews({ crewHidden: crewOpen })}
+              ><span class="label">Crew</span>{#if crew.length}<span class="count">{crew.length}</span>{/if}</Button
+            >{/if}
           {#if chromeHere}<Button
               size="sm"
               variant="ghost"
@@ -581,6 +598,17 @@
             note={views(root.id).note}
             onback={() => setViews({ note: null })}
             onhide={() => setViews({ notes: false })}
+          />
+        {/key}
+      {/if}
+      {#if crewOpen && root}
+        {#key root.id}
+          <CrewPanel
+            sessionId={root.id}
+            todos={root.todos ?? []}
+            {crew}
+            hrefFor={sessionHref}
+            onhide={() => setViews({ crewHidden: true })}
           />
         {/key}
       {/if}

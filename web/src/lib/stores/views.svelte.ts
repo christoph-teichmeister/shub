@@ -1,4 +1,4 @@
-// Split, Notes and Services toggles per session. Module state, so opening Overview or Stats (which unmounts Main)
+// Split, Notes, Crew and Services toggles per session. Module state, so opening Overview or Stats (which unmounts Main)
 // and coming back finds them as they were.
 import { store, storedJson } from '../stored.ts';
 import type { noteFile } from './noteFile.svelte.ts';
@@ -9,6 +9,8 @@ export type Views = {
   panel: boolean;
   notes: boolean;
   chrome: boolean;
+  /** The crew panel shows on its own once there is something in it. */
+  crewHidden?: boolean;
   note: typeof noteFile.target;
 };
 

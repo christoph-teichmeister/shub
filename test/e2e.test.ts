@@ -2,12 +2,13 @@
 // (shub-e2e-<pid>) and a fake `claude` on PATH. Never touches the default tmux server, ~/.claude or Docker.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { WebSocket } from 'ws';
 import type { Approval, ProjectView, Session } from '../shared/api.ts';
 
@@ -326,4 +327,30 @@ test("terminal links open Markdown drafts from Claude's scratchpad, not other fi
   } finally {
     rmSync(join(scratch, '..'), { recursive: true, force: true });
   }
+});
+
+test('a session writes its own "your turn" list with the CLI, not another one', async () => {
+  const dir = join(root, 'todo');
+  mkdirSync(dir);
+  const project = await json<ProjectView>('POST', '/api/projects', { name: 'Todo', path: dir });
+  const start = () => json<Session>('POST', '/api/sessions', { kind: 'claude', projectId: project.id });
+  const [own, other] = [await start(), await start()];
+  const tokenFile = join(dirs.out, `${own.id}.token`);
+  const token = await waitFor(() => existsSync(tokenFile) && readFileSync(tokenFile, 'utf8'), 'fake claude');
+  const env = { ...process.env, SHUB_URL: base, SHUB_TOKEN: String(token), SHUB_SESSION_ID: own.id };
+  const cli = async (...args: string[]) => {
+    const argv = [join(appDir, 'cli', 'shub.ts'), 'session', 'todo', ...args];
+    return promisify(execFile)(process.execPath, argv, { env }).then(
+      () => 0,
+      () => 1,
+    );
+  };
+  assert.equal(await cli('Review MR !5', '  Pick a name  '), 0);
+  assert.deepEqual((await session(own.id))?.todos, ['Review MR !5', 'Pick a name']);
+  assert.notEqual(await cli(), 0, 'no text and no --clear keeps the list');
+  assert.notEqual(await cli('x', '--id', other.id), 0, "another session's list");
+  assert.equal((await api('PUT', `/api/sessions/${own.id}/todos`, { todos: [1] })).status, 400);
+  assert.equal(await cli('--clear'), 0);
+  assert.deepEqual((await session(own.id))?.todos, []);
+  for (const s of [own, other]) await json('DELETE', `/api/sessions/${s.id}`);
 });

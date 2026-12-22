@@ -28,6 +28,7 @@
   import Sidebar from '../components/Sidebar/Sidebar.svelte';
   import SidebarSection from '../components/SidebarSection/SidebarSection.svelte';
   import SessionCard from '../components/SessionCard/SessionCard.svelte';
+  import CrewPanel from '../components/CrewPanel/CrewPanel.svelte';
   import SplitView from '../components/SplitView/SplitView.svelte';
   import StatusBadge from '../components/StatusBadge/StatusBadge.svelte';
   import StatusDot from '../components/StatusDot/StatusDot.svelte';
@@ -94,6 +95,7 @@
     'Empty state',
     'Session card',
     'Split view',
+    'Crew panel',
     'Bottom panel',
     'Terminal',
   ];
@@ -549,6 +551,19 @@
             ondeny={() => {}}
           />
         {/each}
+      </div>
+    </section>
+
+    <section id="crew-panel" aria-labelledby="h-crew">
+      <h2 id="h-crew">Crew panel</h2>
+      <div class="box tall">
+        <CrewPanel
+          sessionId="s1"
+          todos={['Review the MR: https://github.com/octo/shop/pull/214', 'Pick a name for the export']}
+          crew={SESSIONS.slice(0, 3)}
+          hrefFor={() => '#/styleguide'}
+          onhide={() => {}}
+        />
       </div>
     </section>
 

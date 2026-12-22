@@ -301,6 +301,16 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     }
     return sessions.addLink(req.params.id, { source: req.caller.id, label: link.label.slice(0, 100), url: link.url });
   });
+  // Same rule as a link: a session writes its own list, others need the right.
+  router.add(ROUTES.sessionTodos, async (req) => {
+    const decision = services.permissions.decide(req.caller, { kind: 'session.link', sessionId: req.params.id });
+    if (decision.outcome !== 'allow') throw new HttpError(403, decision.reason);
+    const { todos } = await req.json<{ todos?: unknown }>();
+    if (!Array.isArray(todos) || todos.length > 20 || !todos.every((t) => typeof t === 'string' && t.length <= 500)) {
+      throw new HttpError(400, 'todos needs up to 20 texts of up to 500 characters');
+    }
+    return sessions.setTodos(req.params.id, todos.map((t: string) => t.trim()).filter(Boolean));
+  });
   router.add(ROUTES.sessionBudget, async (req, res) => {
     const id = req.params.id;
     if (req.caller.id !== `session:${id}` || req.caller.kind !== 'session') {
