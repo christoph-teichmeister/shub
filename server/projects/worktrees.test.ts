@@ -122,27 +122,42 @@ test('parseWorktrees: a lock from a dead Claude pid is not locked, a live one is
   assert.equal(deadClaudeLock(entry('by hand')), false);
 });
 
-test('isDirty: ignored .env.local keeps the worktree, ignored node_modules does not, a git error counts as dirty', async () => {
+test('isDirty: only uncommitted work and env files or databases missing in the main checkout keep a worktree', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'shub-wt-')));
-  const repo = join(root, 'repo');
-  execFileSync('git', ['init', '-q', '-b', 'main', repo]);
-  writeFileSync(join(repo, '.gitignore'), 'node_modules\n.env.local\ndist\n');
-  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+  const main = join(root, 'main');
+  const wt = join(root, 'wt');
+  execFileSync('git', ['init', '-q', '-b', 'main', main]);
+  const git = (...args: string[]) => execFileSync('git', ['-C', main, ...args], { stdio: 'pipe' });
+  writeFileSync(join(main, '.gitignore'), '.env*\n*.sqlite3\n.ruff_cache\nmedia\n*.mo\n');
   git('add', '.gitignore');
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
-  assert.equal(await isDirty(repo), false);
-  mkdirSync(join(repo, 'node_modules'));
-  writeFileSync(join(repo, 'node_modules', 'x.js'), '');
-  mkdirSync(join(repo, 'dist'));
-  writeFileSync(join(repo, 'dist', 'a.js'), '');
-  assert.equal(await isDirty(repo), false, 'dependencies and build output are disposable');
-  writeFileSync(join(repo, '.env.local'), 'SECRET=1');
-  assert.equal(await isDirty(repo), true, 'an ignored env file is not');
-  rmSync(join(repo, '.env.local'));
-  assert.equal(await isDirty(repo), false);
-  writeFileSync(join(repo, 'new.txt'), '');
-  assert.equal(await isDirty(repo), true, 'untracked');
-  rmSync(join(repo, 'new.txt'));
-  assert.equal(await isDirty(join(root, 'missing')), true, 'a git error is not clean');
+  git('worktree', 'add', '-q', '-b', 'wt', wt);
+  const dirty = () => isDirty(wt, main);
+  assert.equal(await dirty(), false);
+
+  for (const dir of ['.ruff_cache', 'media']) {
+    mkdirSync(join(wt, dir));
+    writeFileSync(join(wt, dir, 'x'), '');
+  }
+  writeFileSync(join(wt, 'django.mo'), '');
+  assert.equal(await dirty(), false, 'caches and generated files');
+
+  writeFileSync(join(main, '.env'), 'PORT=1');
+  writeFileSync(join(wt, '.env'), 'PORT=2');
+  assert.equal(await dirty(), false, 'an env file the main checkout has too');
+
+  for (const file of ['.env.local', 'ünique db.sqlite3']) {
+    writeFileSync(join(wt, file), 'x');
+    assert.equal(await dirty(), true, `${file} exists only here`);
+    rmSync(join(wt, file));
+  }
+  assert.equal(await dirty(), false);
+
+  writeFileSync(join(wt, 'new.txt'), '');
+  assert.equal(await dirty(), true, 'untracked');
+  rmSync(join(wt, 'new.txt'));
+  writeFileSync(join(wt, '.gitignore'), 'changed');
+  assert.equal(await dirty(), true, 'changed tracked file');
+  assert.equal(await isDirty(join(root, 'missing'), main), true, 'a git error is not clean');
   rmSync(root, { recursive: true, force: true });
 });

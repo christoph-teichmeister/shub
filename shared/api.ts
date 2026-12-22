@@ -522,7 +522,7 @@ export type WorktreeState =
   | 'active' // a shub session runs in it
   | 'folder-gone' // prunable
   | 'locked'
-  | 'dirty' // uncommitted or untracked files
+  | 'dirty' // uncommitted or untracked files, or an ignored env file or database only it has
   | 'merged' // HEAD is contained in origin/develop, main or master
   | 'remote-gone' // the branch's upstream was deleted, usually after a squash merge
   | 'not-pushed' // commits on no remote

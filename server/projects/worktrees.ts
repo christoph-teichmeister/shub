@@ -1,8 +1,8 @@
 // Git worktrees of a project folder: the list for buttons that ask "pick-worktree", and the
 // cleanup overview (state per worktree, remove, prune).
 import { execFile } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { basename } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { NO_PROMPT } from './main-checkout.ts';
 import type { Worktree, WorktreeInfo, WorktreeState } from '../../shared/api.ts';
@@ -142,18 +142,23 @@ export function classify(f: Facts): WorktreeState {
   return 'open';
 }
 
-/** Ignored paths that are safe to lose: dependencies, build output, caches, logs. */
-const DISPOSABLE =
-  /(^|\/)(node_modules|dist|build|out|coverage|target|\.next|\.nuxt|\.turbo|\.cache|\.venv|venv|__pycache__|\.pytest_cache|\.DS_Store)\/?$|\.(log|tsbuildinfo)$/;
+/** Ignored files nothing can rebuild: env files and local databases. */
+const PRECIOUS = /(^|\/)\.env(\.[^/]+)?$|\.(db|sqlite3?)$/;
 
 /**
- * Uncommitted changes, or git-ignored files worth keeping (.env.local, a local DB, uploads): `git worktree remove`
- * deletes those without a word. A git error counts as dirty, because then nobody knows.
+ * Uncommitted changes, or an ignored env file or local database the main checkout has no file for: `git worktree
+ * remove` deletes ignored files without a word. Other ignored files (caches, build output, copies from the main
+ * checkout) do not count. Git lists an ignored folder as one entry, so a database inside one is not seen.
+ * A git error counts as dirty, because then nobody knows.
  */
-export async function isDirty(path: string): Promise<boolean> {
+export async function isDirty(path: string, main: string): Promise<boolean> {
   try {
-    const lines = (await git(path, 'status', '--porcelain', '--ignored')).split('\n').filter(Boolean);
-    return lines.some((l) => !l.startsWith('!! ') || !DISPOSABLE.test(l.slice(3)));
+    const entries = (await git(path, 'status', '--porcelain', '--ignored', '-z')).split('\0').filter(Boolean);
+    return entries.some((e) => {
+      if (!e.startsWith('!! ')) return true;
+      const file = e.slice(3);
+      return PRECIOUS.test(file) && !existsSync(join(main, file));
+    });
   } catch {
     return true;
   }
@@ -199,7 +204,7 @@ export async function worktreeOverview(
       const live = !e.prunable;
       const first = tracked.get(e.path);
       const [dirty, unpushed, lastCommitAt, mergedInto, fresh] = await Promise.all([
-        live ? isDirty(e.path) : false,
+        live ? isDirty(e.path, main.path) : false,
         // A git error (timeout, index.lock) leaves the state unknown: treat it as unpushed so nothing is lost.
         live
           ? git(e.path, 'rev-list', '--count', 'HEAD', '--not', '--remotes').then(
