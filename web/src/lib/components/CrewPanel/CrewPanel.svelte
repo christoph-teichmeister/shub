@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Session } from '../../../../../shared/api.ts';
+  import type { Board, Session } from '../../../../../shared/api.ts';
   import { STATUS_LABEL, statusLabel } from '../../status.ts';
   import { openReview } from '../../stores/chromePane.svelte.ts';
   import IconButton from '../IconButton/IconButton.svelte';
@@ -11,10 +11,11 @@
     sessionId: string;
     todos: string[];
     crew: Session[];
+    board?: Board | null;
     hrefFor: (s: Session) => string;
     onhide: () => void;
   }
-  let { sessionId, todos, crew, hrefFor, onhide }: Props = $props();
+  let { sessionId, todos, crew, board, hrefFor, onhide }: Props = $props();
   let size = $state(savedSize('crew'));
 
   // Text and http(s) links in turns: odd parts are the links. Trailing punctuation stays text.
@@ -68,6 +69,29 @@
       </ul>
     {:else}
       <p class="none">No started sessions are open</p>
+    {/if}
+    {#if board}
+      {#if board.stages.length}
+        <p class="none">Stages: {board.stages.join(', ')}</p>
+      {/if}
+      {#each board.groups as group, g (g)}
+        <h3>{group.title}</h3>
+        <ul>
+          {#each group.items as item, i (i)}
+            <li class="item">
+              <span
+                >{#if item.url}{@render link(item.url, item.title)}{:else}{item.title}{/if}</span
+              >
+              {#if item.stage !== undefined}
+                <span class="dots" role="img" aria-label="Stage {item.stage} of {board.stages.length}">
+                  {#each board.stages as stage, n (n)}<i class:reached={n < item.stage} title={stage}></i>{/each}
+                </span>
+              {/if}
+              {#if item.status}<span class="status">{item.status}</span>{/if}
+            </li>
+          {/each}
+        </ul>
+      {/each}
     {/if}
   </div>
 </section>
@@ -167,6 +191,36 @@
 
   .hot .status {
     color: var(--status-needs-you);
+  }
+
+  .item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--space-2);
+    padding: var(--space-1-5) 0;
+    border-bottom: var(--hairline) solid var(--line);
+  }
+
+  .item > :first-child {
+    flex: 1 1 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .dots {
+    display: flex;
+    gap: var(--space-1);
+  }
+
+  .dots i {
+    width: var(--space-1-5);
+    height: var(--space-1-5);
+    border-radius: 50%;
+    background: var(--line);
+  }
+
+  .dots i.reached {
+    background: var(--link);
   }
 
   .links {

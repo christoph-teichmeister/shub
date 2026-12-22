@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Approval, ChatMessage, Session, StartSessionRequest } from '../../shared/api.ts';
 import { api, CliError, output, parse, table } from './lib/client.ts';
 import { findProject } from './lib/projects.ts';
@@ -17,6 +18,10 @@ shub session link <url> [--label <label>] [--id <session id>]
                                      (pins a link as a chip on the session's tab; defaults to $SHUB_SESSION_ID)
 shub session todo <text>... [--id <session id>]   (sets your "Your turn" list in the crew panel, one entry per argument;
                                      replaces the old list; --clear empties it)
+shub session board <file.json|->  [--id <session id>]   (the progress board in the crew panel; - reads stdin;
+                                     {"stages":["Refine","Review","Live"],"groups":[{"title":"M0","items":
+                                     [{"title":"#1 Fix date","url":"https://…","stage":2,"status":"in review"}]}]};
+                                     replaces the old one; --clear removes it)
 shub session budget <n>              (inside a session: ask once to start up to n sessions without further approvals)
 shub session close [<session id>]    (defaults to $SHUB_SESSION_ID; closing a session you did not start waits for your OK)`;
 
@@ -51,6 +56,7 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
   if (sub === 'ready') return wait(self, null, flags, opts.json);
   if (sub === 'link') return link(self, positional[0], flags.label, opts.json);
   if (sub === 'todo') return todo(self, positional, flags.clear === true, opts.json);
+  if (sub === 'board') return board(self, positional[0], flags.clear === true, opts.json);
   if (sub === 'budget') return budget(self, positional[0], opts.json);
   if (sub === 'close') return close(positional[0] ?? process.env.SHUB_SESSION_ID, opts.json);
   throw new CliError(`unknown subcommand "${sub}"\n${usage}`);
@@ -166,6 +172,21 @@ async function todo(id: string | undefined, todos: string[], clear: boolean, jso
   output(result, json, () =>
     clear ? `Cleared the list of ${result.name}.` : `Set ${todos.length} on ${result.name}.`,
   );
+}
+
+async function board(id: string | undefined, file: string | undefined, clear: boolean, json: boolean): Promise<void> {
+  if (clear === !!file) throw new CliError(`usage:\n${usage}`);
+  if (!id) throw new CliError('which session? Pass --id (see "shub session list").');
+  let body: unknown = null;
+  if (file) {
+    try {
+      body = JSON.parse(readFileSync(file === '-' ? 0 : file, 'utf8'));
+    } catch (err) {
+      throw new CliError(`cannot read the board: ${(err as Error).message}`);
+    }
+  }
+  const result = await api<Session>('PUT', `/api/sessions/${encodeURIComponent(id)}/board`, { board: body });
+  output(result, json, () => `${clear ? 'Cleared' : 'Set'} the board of ${result.name}.`);
 }
 
 async function budget(id: string | undefined, starts: string | undefined, json: boolean): Promise<void> {

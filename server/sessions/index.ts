@@ -1,4 +1,5 @@
 // Sessions module: HTTP routes, terminal WebSockets and startup restore around SessionsService.
+import { parseBoard } from './board.ts';
 import { existsSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { ROUTES, type SessionKind, type SessionLink, type StartSessionRequest } from '../../shared/api.ts';
@@ -310,6 +311,19 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
       throw new HttpError(400, 'todos needs up to 20 texts of up to 500 characters');
     }
     return sessions.setTodos(req.params.id, todos.map((t: string) => t.trim()).filter(Boolean));
+  });
+  router.add(ROUTES.sessionBoard, async (req) => {
+    const decision = services.permissions.decide(req.caller, { kind: 'session.link', sessionId: req.params.id });
+    if (decision.outcome !== 'allow') throw new HttpError(403, decision.reason);
+    const { board } = await req.json<{ board?: unknown }>();
+    if (board === null) return sessions.setBoard(req.params.id, null);
+    let parsed;
+    try {
+      parsed = parseBoard(board);
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
+    return sessions.setBoard(req.params.id, parsed);
   });
   router.add(ROUTES.sessionBudget, async (req, res) => {
     const id = req.params.id;
