@@ -1,7 +1,7 @@
 // The rights model from docs/SECURITY.md as pure functions. No I/O here: index.ts feeds in the
 // rate-limit count and the button the request refers to.
 import { PROMPT_SKIPPING_MODES } from '../../shared/api.ts';
-import type { ButtonDef, ClientKind, Decision, Right } from '../../shared/api.ts';
+import type { ButtonDef, ClientKind, Decision, Right, StartSessionRequest } from '../../shared/api.ts';
 import { isUser, type Caller } from '../api/router.ts';
 import type { PermissionAction } from '../services.ts';
 
@@ -24,6 +24,34 @@ export function isRight(value: unknown): value is Right {
 /** Default for automatically allowed session starts per rolling hour across all non-user callers. */
 export const AUTO_START_LIMIT = 5;
 export const AUTO_START_WINDOW_MS = 60 * 60 * 1000;
+
+export const GRANT_MAX = 10;
+export const GRANT_TTL_MS = 8 * 60 * 60 * 1000;
+
+/** What the user granted one session: so many more starts, in its own project, until then. */
+export interface StartGrant {
+  projectId: string;
+  left: number;
+  until: number;
+}
+
+/**
+ * Whether a grant answers this "ask": plain new sessions only. Never a button that would run without permission
+ * prompts, a pane, or an old conversation (resume, fork, takeover).
+ */
+export function grantCovers(
+  grant: StartGrant | undefined,
+  caller: Caller,
+  request: StartSessionRequest,
+  button: ButtonDef | undefined,
+  now: number,
+): boolean {
+  if (!grant || caller.kind !== 'session' || grant.left < 1 || now >= grant.until) return false;
+  const { kind, projectId, parentId, resumeClaudeSessionId, fork, takeOver } = request;
+  if (kind !== 'claude' || parentId || resumeClaudeSessionId || fork || takeOver) return false;
+  const mode = button?.permissionMode;
+  return grant.projectId === projectId && !(mode && PROMPT_SKIPPING_MODES.includes(mode));
+}
 
 export interface DecideEnv {
   /** Automatically allowed starts by non-user callers within the last AUTO_START_WINDOW_MS. */
@@ -82,6 +110,8 @@ function decideBase(caller: Caller, action: PermissionAction, env: DecideEnv): D
       return isUser(caller) ? allow : deny('only you can delete projects');
     case 'session.close':
       if (isUser(caller) || caller.id === `session:${action.sessionId}`) return allow;
+      // Its own crew: an orchestrator cleans up after itself.
+      if (caller.kind === 'session' && action.startedBy === caller.id) return allow;
       if (caller.kind === 'session') return ask('closing another session needs your OK');
       return deny('only you can close another session');
     case 'session.link':

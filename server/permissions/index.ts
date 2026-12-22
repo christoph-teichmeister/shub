@@ -6,7 +6,7 @@ import { HttpError, requireRight, requireUser, type Caller } from '../api/router
 import type { Context } from '../context.ts';
 import type { ShubModule } from '../module.ts';
 import type { PermissionAction, Permissions, Services } from '../services.ts';
-import { AUTO_START_WINDOW_MS, decide, rightsFor } from './rules.ts';
+import { AUTO_START_WINDOW_MS, decide, GRANT_TTL_MS, grantCovers, rightsFor, type StartGrant } from './rules.ts';
 
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -63,6 +63,8 @@ export function create(
     return services.state.db;
   };
   const waiters = new Map<string, ((approved: boolean) => void)[]>();
+  // ponytail: grants live in memory, a restart drops them and starts ask again; a table if that annoys.
+  const grants = new Map<string, StartGrant>();
 
   const getApproval = (id: string): Approval | undefined => {
     const row = db().prepare('SELECT * FROM approvals WHERE id = ?').get(id) as Row | undefined;
@@ -95,10 +97,35 @@ export function create(
         trustSessions: services.config.get().trustSessions,
         autoStartLimit: services.config.get().autoStartLimit,
       });
+      const grant = grants.get(caller.id);
+      if (
+        action.kind === 'session.start' &&
+        decision.outcome === 'ask' &&
+        grantCovers(grant, caller, action.request, button, now)
+      ) {
+        // Granted starts have their own count, so they leave the hourly budget of everyone else alone.
+        grant!.left--;
+        return { outcome: 'allow' };
+      }
       if (action.kind === 'session.start' && decision.outcome === 'allow' && caller.kind !== 'user') {
         db().prepare('INSERT INTO auto_starts (at) VALUES (?)').run(now);
       }
       return decision;
+    },
+
+    grantOpen(callerId) {
+      const grant = grants.get(callerId);
+      const live = !!grant && grant.left > 0 && Date.now() < grant.until;
+      return (
+        live ||
+        !!db()
+          .prepare(`SELECT 1 FROM approvals WHERE state = 'pending' AND requested_by = ? AND summary LIKE 'Let %'`)
+          .get(callerId)
+      );
+    },
+
+    grantStarts(callerId, projectId, starts) {
+      grants.set(callerId, { projectId, left: starts, until: Date.now() + GRANT_TTL_MS });
     },
 
     requestApproval(input) {

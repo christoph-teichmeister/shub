@@ -127,3 +127,22 @@ test('undo project.update restores previous fields', () => {
   assert.equal(config.projects[0].name, 'One');
   assert.equal(config.projects[0].id, 'p1');
 });
+
+test('a granted session starts that many without asking, then asks again', () => {
+  const { service } = setup();
+  const caller = { kind: 'session' as const, id: 'session:s1', rights: [] };
+  const start = {
+    kind: 'session.start' as const,
+    request: { projectId: 'p1', kind: 'claude' as const, prompt: 'go' },
+    viaButton: false,
+    simpleInput: true,
+  };
+  assert.equal(service.decide(caller, start).outcome, 'ask');
+  assert.equal(service.grantOpen(caller.id), false);
+  service.grantStarts(caller.id, 'p1', 2);
+  assert.equal(service.grantOpen(caller.id), true);
+  assert.equal(service.decide(caller, start).outcome, 'allow');
+  assert.equal(service.decide(caller, start).outcome, 'allow');
+  assert.equal(service.decide(caller, start).outcome, 'ask');
+  assert.equal(service.grantOpen(caller.id), false);
+});
