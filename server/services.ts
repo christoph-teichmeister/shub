@@ -68,6 +68,10 @@ export interface Permissions {
   waitForDecision(approvalId: string, timeoutMs?: number): Promise<boolean>;
   approvals(): Approval[];
   decideApproval(id: string, approve: boolean): Approval;
+  /** The user approved: that session may start `starts` more sessions in `projectId` without asking (in memory). */
+  /** That session holds an unused grant or has asked for one and waits. */
+  grantOpen(callerId: string): boolean;
+  grantStarts(callerId: string, projectId: string, starts: number): void;
   log(entry: Omit<ActivityEntry, 'id' | 'at'>): ActivityEntry;
   activity(limit?: number): ActivityEntry[];
   rightsFor(kind: Caller['kind'], granted?: Right[]): Right[];
@@ -78,7 +82,7 @@ export type PermissionAction =
   | { kind: 'projects.write'; projectId: string | null }
   | { kind: 'projects.delete'; projectId: string }
   | { kind: 'buttons.write'; projectId: string | null; diff: string }
-  | { kind: 'session.close'; sessionId: string }
+  | { kind: 'session.close'; sessionId: string; startedBy?: string }
   | { kind: 'session.link'; sessionId: string }
   | { kind: 'ui.contribute' };
 

@@ -17,7 +17,8 @@ shub session link <url> [--label <label>] [--id <session id>]
                                      (pins a link as a chip on the session's tab; defaults to $SHUB_SESSION_ID)
 shub session todo <text>... [--id <session id>]   (sets your "Your turn" list in the crew panel, one entry per argument;
                                      replaces the old list; --clear empties it)
-shub session close [<session id>]    (defaults to $SHUB_SESSION_ID; another session's close waits for your OK)`;
+shub session budget <n>              (inside a session: ask once to start up to n sessions without further approvals)
+shub session close [<session id>]    (defaults to $SHUB_SESSION_ID; closing a session you did not start waits for your OK)`;
 
 export async function run(args: string[], opts: { json: boolean }): Promise<void> {
   const [sub, ...rest] = args;
@@ -50,6 +51,7 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
   if (sub === 'ready') return wait(self, null, flags, opts.json);
   if (sub === 'link') return link(self, positional[0], flags.label, opts.json);
   if (sub === 'todo') return todo(self, positional, flags.clear === true, opts.json);
+  if (sub === 'budget') return budget(self, positional[0], opts.json);
   if (sub === 'close') return close(positional[0] ?? process.env.SHUB_SESSION_ID, opts.json);
   throw new CliError(`unknown subcommand "${sub}"\n${usage}`);
 }
@@ -164,6 +166,15 @@ async function todo(id: string | undefined, todos: string[], clear: boolean, jso
   output(result, json, () =>
     clear ? `Cleared the list of ${result.name}.` : `Set ${todos.length} on ${result.name}.`,
   );
+}
+
+async function budget(id: string | undefined, starts: string | undefined, json: boolean): Promise<void> {
+  if (!starts) throw new CliError(`usage:\n${usage}`);
+  if (!id) throw new CliError('only inside a shub session');
+  const result = await api<{ approval: Approval }>('POST', `/api/sessions/${encodeURIComponent(id)}/budget`, {
+    starts: Number(starts),
+  });
+  output(result, json, () => `Waiting for approval in shub: ${result.approval.summary} (${result.approval.id}).`);
 }
 
 async function close(id: string | undefined, json: boolean): Promise<void> {

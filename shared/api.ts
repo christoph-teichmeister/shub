@@ -881,6 +881,7 @@ export const ROUTES = {
   sessionMessages: 'GET /api/sessions/:id/messages', // -> ChatMessage[]: the last messages of the Claude transcript (phone chat view); with ?after=<offset> (empty: first call) -> ChatDelta
   sessionLink: 'POST /api/sessions/:id/links', // SessionLink
   sessionTodos: 'PUT /api/sessions/:id/todos', // { todos: string[] } replaces the list -> Session
+  sessionBudget: 'POST /api/sessions/:id/budget', // { starts }: that session asks to start so many without asking again
   notes: 'GET /api/sessions/:id/notes', // -> { path, text, rev }: the session's shared Markdown draft (a pane shares its session's), user only
   notesSave: 'PUT /api/sessions/:id/notes', // { text, rev } -> { rev }; 409 when the file changed since `rev` (Claude edits it too)
   image: 'GET /api/image', // ?path= an image under /tmp/claude-* or the pastes folder -> the file (terminal image viewer)

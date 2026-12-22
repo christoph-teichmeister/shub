@@ -6,6 +6,7 @@ import { HttpError, isUser, requireRight, requireUser, sendJson, type Caller, ty
 import type { Context } from '../context.ts';
 import type { ShubModule } from '../module.ts';
 import { approvalGate } from '../permissions/gate.ts';
+import { GRANT_MAX, GRANT_TTL_MS } from '../permissions/rules.ts';
 import type { Services } from '../services.ts';
 import { insideWorktree, listWorktrees } from '../projects/worktrees.ts';
 import { chatSince, followTranscript } from './chat.ts';
@@ -170,7 +171,8 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
   router.add(ROUTES.sessionClose, (req, res) => {
     // You close any session; a session closes itself directly and another one after your OK.
     const id = req.params.id;
-    const decision = services.permissions.decide(req.caller, { kind: 'session.close', sessionId: id });
+    const startedBy = sessions.get(id)?.startedBy;
+    const decision = services.permissions.decide(req.caller, { kind: 'session.close', sessionId: id, startedBy });
     if (decision.outcome === 'deny') throw new HttpError(403, decision.reason);
     if (decision.outcome === 'allow') {
       sessions.close(id, req.caller.id);
@@ -308,6 +310,40 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
       throw new HttpError(400, 'todos needs up to 20 texts of up to 500 characters');
     }
     return sessions.setTodos(req.params.id, todos.map((t: string) => t.trim()).filter(Boolean));
+  });
+  router.add(ROUTES.sessionBudget, async (req, res) => {
+    const id = req.params.id;
+    if (req.caller.id !== `session:${id}` || req.caller.kind !== 'session') {
+      throw new HttpError(403, 'only a session you started asks for its own start budget');
+    }
+    const session = sessions.get(id);
+    if (!session?.projectId) throw new HttpError(404, 'no such project session');
+    const { starts } = await req.json<{ starts?: unknown }>();
+    if (!Number.isInteger(starts) || (starts as number) < 1 || (starts as number) > GRANT_MAX) {
+      throw new HttpError(400, `starts: a whole number from 1 to ${GRANT_MAX}`);
+    }
+    if (services.permissions.grantOpen(req.caller.id)) {
+      throw new HttpError(409, 'this session already has a start budget, or one waits for approval');
+    }
+    const project = services.config.project(session.projectId);
+    // The id leads: a session may rename itself.
+    const summary = `Let ${id} "${session.name.slice(0, 60)}" start up to ${starts} sessions in ${project?.name} for ${GRANT_TTL_MS / 3_600_000} hours`;
+    const approval = services.permissions.requestApproval({
+      requestedBy: req.caller.id,
+      action: 'session.start',
+      projectId: session.projectId,
+      summary,
+      detail: `${id} may then start them without asking again, each with any prompt, in the default permission mode.`,
+    });
+    services.permissions
+      .waitForDecision(approval.id)
+      .then((ok) => {
+        if (!ok) return;
+        services.permissions.grantStarts(req.caller.id, session.projectId!, starts as number);
+        services.permissions.log({ actor: req.caller.id, action: 'session.budget', detail: summary });
+      })
+      .catch((err) => console.error('shub: approved start budget failed', err));
+    sendJson(res, 202, { approval });
   });
   router.add(ROUTES.image, (req, res) => {
     requireRight(req.caller, 'read');
