@@ -2238,3 +2238,32 @@ test('a minimized project flies back up when Alt+N starts a session in it', asyn
   await expect(page.getByRole('group', { name: 'dotfiles' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('an orchestrator shows its crew and "your turn" list beside the terminal', async ({ page }) => {
+  const boss: Session = {
+    ...session,
+    status: 'working',
+    todos: ['Review https://gitlab.example.com/ai/portal/-/merge_requests/7.'],
+  };
+  const worker: Session = {
+    ...session,
+    id: 's2',
+    name: 'Ticket 12',
+    startedBy: 'session:s1',
+    links: [{ source: 'shub', label: 'MR !7', url: 'https://gitlab.example.com/ai/portal/-/merge_requests/7' }],
+  };
+  const { errors } = await mockApi(page, { '/api/sessions': [boss, worker] });
+  await page.goto('/#/p/ai-portal/s1');
+  const panel = page.getByRole('region', { name: 'Crew' });
+  await expect(
+    panel.getByRole('link', { name: 'https://gitlab.example.com/ai/portal/-/merge_requests/7' }),
+  ).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Ticket 12' })).toHaveAttribute('href', '#/p/ai-portal/s2');
+  await expect(panel.getByRole('link', { name: 'MR !7' })).toBeVisible();
+  await expect(panel.getByText('needs you')).toBeVisible();
+  await panel.getByRole('button', { name: 'Hide crew' }).click();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button', { name: /^Crew/ }).click();
+  await expect(panel).toBeVisible();
+  expect(errors).toEqual([]);
+});

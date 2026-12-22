@@ -15,6 +15,8 @@ shub session wait <what for> [--check <what to look at>] [--every <minutes>] [--
 shub session ready [--id <session id>]   (ends the wait: back to "your turn", with a notification when a session calls it)
 shub session link <url> [--label <label>] [--id <session id>]
                                      (pins a link as a chip on the session's tab; defaults to $SHUB_SESSION_ID)
+shub session todo <text>... [--id <session id>]   (sets your "Your turn" list in the crew panel, one entry per argument;
+                                     replaces the old list; --clear empties it)
 shub session close [<session id>]    (defaults to $SHUB_SESSION_ID; another session's close waits for your OK)`;
 
 export async function run(args: string[], opts: { json: boolean }): Promise<void> {
@@ -47,6 +49,7 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
   if (sub === 'wait') return wait(self, positional.join(' '), flags, opts.json);
   if (sub === 'ready') return wait(self, null, flags, opts.json);
   if (sub === 'link') return link(self, positional[0], flags.label, opts.json);
+  if (sub === 'todo') return todo(self, positional, flags.clear === true, opts.json);
   if (sub === 'close') return close(positional[0] ?? process.env.SHUB_SESSION_ID, opts.json);
   throw new CliError(`unknown subcommand "${sub}"\n${usage}`);
 }
@@ -151,6 +154,16 @@ async function link(id: string | undefined, url: string | undefined, label: stri
   const body = { label: typeof label === 'string' ? label : new URL(url).host, url };
   const result = await api<Session>('POST', `/api/sessions/${encodeURIComponent(id)}/links`, body);
   output(result, json, () => `Linked ${body.label} to ${result.name}.`);
+}
+
+async function todo(id: string | undefined, todos: string[], clear: boolean, json: boolean): Promise<void> {
+  // No texts and no --clear is a slip, not "wipe my list".
+  if (clear === todos.length > 0) throw new CliError(`usage:\n${usage}`);
+  if (!id) throw new CliError('which session? Pass --id (see "shub session list").');
+  const result = await api<Session>('PUT', `/api/sessions/${encodeURIComponent(id)}/todos`, { todos });
+  output(result, json, () =>
+    clear ? `Cleared the list of ${result.name}.` : `Set ${todos.length} on ${result.name}.`,
+  );
 }
 
 async function close(id: string | undefined, json: boolean): Promise<void> {
