@@ -56,7 +56,7 @@
   const STATE_HINT: Record<string, string> = {
     active: 'A session runs here.',
     locked: 'Git locked it; run git worktree unlock to free it.',
-    dirty: 'Has changes that are not committed.',
+    dirty: 'Has changes that are not committed, or an env file or database only it has.',
     'not-pushed': 'Has commits that exist only here.',
     merged: 'Its work is in the main branch; safe to close.',
     'remote-gone': 'Its remote branch was deleted, usually after a merge.',
