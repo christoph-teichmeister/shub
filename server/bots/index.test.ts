@@ -33,6 +33,7 @@ const services = {
       sessions.push(session);
       return session;
     },
+    idsOfBot: (slug: string) => sessions.filter((s) => s.bot === slug).map((s) => s.id),
     close: (id: string) => (sessions.find((s) => s.id === id)!.status = 'exited'),
     unbot: (id: string, name: string) =>
       Object.assign(

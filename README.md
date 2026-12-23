@@ -108,7 +108,8 @@ the avatar above the chat leads back to its desk, the terminal is one click away
 
 **Desk.** A click on a bot opens its desk, rendered from `desk.md`: a `Stand:` line under the title, then
 `## Für dich` (at most three `- <question>? (<choice> / <choice>)` with a recommendation indented below, shown with
-buttons), `## Vorbereitet`, `## In Arbeit` and `## Zurufe`. A button or the "Zuruf" field types your answer into the
+buttons), `## Vorbereitet`, `## In Arbeit` and `## Zurufe`. Beside them (below on a phone) "Crew" lists the sessions
+the bot started, each a link to that session. A button or the "Zuruf" field types your answer into the
 bot's session, starting or resuming it. "Chat" on the desk opens the conversation. The desk's Markdown is rendered
 as text and http(s)/mailto links, never as HTML.
 

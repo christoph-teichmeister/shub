@@ -345,6 +345,8 @@ export interface Bot {
   unread?: string;
   /** Open questions on its desk. */
   decisions: number;
+  /** Every session that was ever this bot's, closed ones too: what they started is its crew. */
+  sessionIds?: string[];
 }
 
 /** One open question under "## Für dich" of a bot's desk.md. */

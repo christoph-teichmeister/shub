@@ -2462,14 +2462,29 @@ for (const [device, size] of [
     const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 1 };
     const desk = {
       updated: '2026-01-05 09:30',
-      decisions: [{ question: 'Ship the draft?', choices: ['Ship', 'Wait'], advice: 'Recommendation: **wait**.' }],
+      decisions: [
+        {
+          question: 'Ship [the draft](https://example.com/draft) [now](javascript:alert(1))?',
+          choices: ['Ship', 'Wait'],
+          advice: 'Recommendation: **wait**.',
+        },
+      ],
       notes: '',
       prepared: '- [notes](https://example.com/notes) <img src=x onerror=alert(1)> [bad](javascript:alert(1))',
       working: '- reading the logs',
       calls: '- tidy up: done',
     };
+    // Started by an earlier, closed session of the bot and by the current one.
+    const crew = (id: string, name: string, startedBy: string) => ({ ...session, id, name, startedBy });
+    const current = { ...session, id: 'b1', name: 'Ada', bot: 'ada' };
     const { calls } = await mockApi(page, {
-      '/api/bots': [bot],
+      '/api/bots': [{ ...bot, sessionIds: ['b0', 'b1'] }],
+      '/api/sessions': [
+        current,
+        crew('c1', 'Read the logs', 'session:b0'),
+        crew('c2', 'Tidy up', 'session:b1'),
+        crew('c3', 'Someone else', 'session:zz'),
+      ],
       '/api/bots/ada/desk': { desk },
       'POST /api/bots': { status: 200, json: { slug: 'ada' } },
       'POST /api/bots/ada/tell': { status: 200, json: { ok: true } },
@@ -2491,6 +2506,10 @@ for (const [device, size] of [
       });
 
     await expect(page.getByRole('heading', { name: 'Für dich' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'the draft' })).toHaveAttribute('href', 'https://example.com/draft');
+    const members = page.getByRole('region', { name: 'Crew' }).getByRole('link');
+    await expect(members).toHaveText([/Read the logs/, /Tidy up/]);
+    await expect(members.first()).toHaveAttribute('href', /c1/);
     // Quoted text stays text: no element of its own, no script link.
     await expect(page.locator('main img[src="x"], main a[href^="javascript"]')).toHaveCount(0);
     await page.screenshot({ path: `test-results/desk-${device}.png` });
@@ -2500,7 +2519,7 @@ for (const [device, size] of [
     await page.getByRole('button', { name: 'Send' }).click();
     await expect(page.getByRole('textbox', { name: 'Zuruf' })).toHaveValue('');
     expect(calls.filter((c) => c.path === '/api/bots/ada/tell').map((c) => c.body)).toEqual([
-      { question: 'Ship the draft?', choice: 'Ship' },
+      { question: desk.decisions[0]!.question, choice: 'Ship' },
       { text: 'look at the logs' },
     ]);
   });

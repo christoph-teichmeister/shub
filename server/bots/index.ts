@@ -318,6 +318,7 @@ export function create(
             report: readState(ctx.paths.stateDir, b.slug).report,
             unread: readState(ctx.paths.stateDir, b.slug).unread,
             decisions: readDesk(b.dir)?.decisions.length ?? 0,
+            sessionIds: services.sessions.idsOfBot(b.slug),
           }));
         });
         router.add(ROUTES.botCreate, async (req) => {

@@ -558,6 +558,11 @@ export class SessionsService implements Sessions {
     return this.#emitUpdated(id);
   }
 
+  idsOfBot(slug: string): string[] {
+    const rows = this.#db.prepare('SELECT id FROM sessions WHERE bot = ?').all(slug) as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+
   /** A bot's replaced session that could not be closed: it stays as an ordinary session of the project. */
   unbot(id: string, name: string, actor: string): Session {
     this.require(id);
