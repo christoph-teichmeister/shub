@@ -90,6 +90,7 @@ let claudeMissing = 0;
 let checkAnswer: CheckResult | null = null;
 let turnVerdict: TurnVerdict | null = null;
 let shellsAlive = 0;
+let inputEmpty = true;
 const checks: string[] = [];
 const svc = new SessionsService(ctx, services, {
   restoreGapMs: 300,
@@ -107,6 +108,7 @@ const svc = new SessionsService(ctx, services, {
   waitChecker: async (check) => (checks.push(check), checkAnswer),
   turnChecker: async () => turnVerdict,
   liveShells: () => shellsAlive,
+  inputEmpty: () => inputEmpty,
 });
 
 async function waitFor(check: () => boolean, what: string, ms = 5000): Promise<void> {
@@ -786,4 +788,69 @@ test('a missing claude right after boot leaves the restored session paused, not 
   claudeMissing = 1;
   svc.restore([s.id], 'chris');
   await waitFor(() => svc.get(s.id)?.status === 'paused', 'paused');
+});
+
+test('an outdated bot session is restarted on the same conversation, only when idle', async () => {
+  const dir = join(ctx.paths.configDir, 'bots', 'ada');
+  mkdirSync(join(dir, 'memory'), { recursive: true });
+  writeFileSync(join(dir, 'bot.json'), JSON.stringify({ name: 'Ada', project: 'p1' }));
+  const { id, claudeSessionId } = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris', true, 'ada');
+  const stamp = join(ctx.paths.stateDir, 'sessions', id, 'bot-prompt.sha');
+  svc.started(id);
+  const later = () => Date.now() + 60_000;
+  const count = launches.length;
+  const restarted = () => launches.length - count;
+
+  writeFileSync(join(dir, 'memory', 'note.md'), 'memory does not count');
+  svc.reconcile(later());
+  assert.equal(restarted(), 0, 'up to date');
+
+  writeFileSync(join(dir, 'bot.md'), 'a new role');
+  svc.reconcile();
+  assert.equal(restarted(), 0, 'not quiet yet');
+  svc.setStatus(id, 'working');
+  svc.reconcile(later());
+  svc.setStatus(id, 'needs-you', { tool: 'Bash', summary: 'ls' });
+  svc.reconcile(later());
+  svc.setStatus(id, 'your-turn', null, null, 0, 0, ['A', 'B']);
+  svc.reconcile(later());
+  svc.setStatus(id, 'new');
+  inputEmpty = false;
+  svc.reconcile(later());
+  inputEmpty = true;
+  shellsAlive = 1;
+  svc.reconcile(later());
+  shellsAlive = 0;
+  assert.equal(restarted(), 0, 'busy');
+
+  const seen = events.length;
+  const token = state.db.prepare('SELECT token FROM sessions WHERE id = ?').get(id)!.token as string;
+  svc.reconcile(later());
+  assert.equal(restarted(), 1);
+  assert.equal(launches.at(-1)!.claudeSessionId, claudeSessionId);
+  assert.ok(revoked.includes(token));
+  assert.equal(svc.get(id)!.status, 'new');
+  assert.ok(!events.slice(seen).some((e) => e.type === 'session.status'));
+  assert.throws(() => svc.pasteText(id, 'too early'), /restarting/);
+  svc.started(id);
+  await waitFor(() => {
+    try {
+      svc.pasteText(id, 'hi');
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'input after the restart');
+  svc.reconcile(later());
+  assert.equal(restarted(), 1, 'once');
+
+  // Launched by an older shub: no stamp. With a conversation but no transcript it is left alone.
+  rmSync(stamp);
+  svc.setStatus(id, 'your-turn');
+  svc.reconcile(later());
+  assert.equal(restarted(), 1);
+  svc.setStatus(id, 'new');
+  svc.reconcile(later());
+  assert.equal(restarted(), 2);
+  svc.close(id, 'chris');
 });

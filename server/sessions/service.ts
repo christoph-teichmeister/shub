@@ -1,6 +1,6 @@
 // Session records in sqlite plus their tmux sessions. One tmux session `shub-<id>` per shub session.
-import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -28,7 +28,7 @@ import { checkKeys, checkText, NAMED_KEYS, prunePastes, savePaste } from './past
 import { MIGRATIONS, toSession, type Row } from './rows.ts';
 import { defaultTitler, type Titler } from './title.ts';
 import { newWaitCheck, WaitChecks } from './wait.ts';
-import { livePaneShells } from './liveness.ts';
+import { emptyInput, livePaneShells } from './liveness.ts';
 import { defaultTurnChecker, type TurnChecker, type TurnNote } from './turncheck.ts';
 import { defaultWaitChecker, type WaitChecker } from './waitcheck.ts';
 import {
@@ -45,7 +45,7 @@ import {
   RUN_HINT,
   bossHint,
 } from './launch.ts';
-import { botPrompt, botsDir, noteFile, readBot, withBotAccess } from '../bots/files.ts';
+import { botPrompt, botsDir, noteFile, readBot, withBotAccess, type BotFolder } from '../bots/files.ts';
 import { reportsDir } from '../bots/heartbeat.ts';
 import { claudeDir, encodeCwd, findTranscript, listOldSessions, summarizeTranscript, UUID } from './old.ts';
 import { Tmux } from './tmux.ts';
@@ -64,6 +64,8 @@ const DEAD_GRACE_MS = 15_000;
 const RESTORE_GAP_MS = 4000;
 /** After SessionStart, until Claude's input box takes keys. */
 const STARTED_GAP_MS = 1500;
+/** An outdated bot session is restarted only after this long without a status change. */
+const REFRESH_QUIET_MS = 30_000;
 
 export const tmuxName = (id: string): string => `shub-${id}`;
 const BOOT_CAP_MS = 8_000;
@@ -80,6 +82,8 @@ export interface SessionsOptions {
   turnChecker?: TurnChecker;
   /** Background shells still running for a session; tests pass a stub. */
   liveShells?: (id: string) => number;
+  /** Nothing typed and unsent in Claude's input box; tests pass a stub. */
+  inputEmpty?: (id: string) => boolean;
   restoreGapMs?: number;
   startedGapMs?: number;
 }
@@ -116,6 +120,9 @@ export class SessionsService implements Sessions {
   #compactCaps = new Map<string, NodeJS.Timeout>();
   #turnChecker: TurnChecker;
   #liveShells: (id: string) => number;
+  #inputEmpty: (id: string) => boolean;
+  /** Bot sessions being restarted for a newer prompt: input sent now would be lost. */
+  #refreshing = new Set<string>();
   /** Per session: since when a due background fallback sees nothing running. */
   #dead = new Map<string, number>();
 
@@ -145,6 +152,9 @@ export class SessionsService implements Sessions {
       options.liveShells ??
       ((id) =>
         livePaneShells(() => Number(this.#tmux.run(['list-panes', '-t', `=${tmuxName(id)}:`, '-F', '#{pane_pid}']))));
+    this.#inputEmpty =
+      options.inputEmpty ??
+      ((id) => emptyInput(this.#tmux.run(['capture-pane', '-p', '-e', '-t', `=${tmuxName(id)}:`])));
     this.#restoreGapMs = options.restoreGapMs ?? RESTORE_GAP_MS;
     this.#startedGapMs = options.startedGapMs ?? STARTED_GAP_MS;
     this.#binDir = join(ctx.paths.stateDir, 'bin');
@@ -229,6 +239,7 @@ export class SessionsService implements Sessions {
   #requireRunning(id: string): Session {
     const session = this.require(id);
     if (!this.#tmux.has(tmuxName(id))) throw new HttpError(409, 'session is not running');
+    if (this.#refreshing.has(id)) throw new HttpError(409, 'the bot is restarting, send again in a moment');
     return session;
   }
 
@@ -380,7 +391,32 @@ export class SessionsService implements Sessions {
     return row.started_by.startsWith('session:') ? 'spawned-session' : 'session';
   }
 
-  #launch(row: Row, opts: { prompt?: string; resume: boolean; fork?: boolean }): void {
+  #bot(row: Row): BotFolder | null {
+    return row.bot ? readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), row.bot) : null;
+  }
+
+  /** The bot's appended system prompt, and a hash of it without the memory, which changes all the time. */
+  #botSystemPrompt(row: Row, bot: BotFolder): { file: string; text: string; stamp: string; stampFile: string } {
+    const dir = join(this.#ctx.paths.stateDir, 'sessions', row.id);
+    const boss = this.#boss(row);
+    const hint = boss ? `${RUN_HINT}\n\n${bossHint(boss)}` : RUN_HINT;
+    const reports = reportsDir(this.#ctx.paths.stateDir, bot.slug);
+    const text = (memory?: string) => `${botPrompt(bot, row.project_id!, reports, memory)}\n\n${hint}`;
+    return {
+      file: join(dir, 'bot-prompt.md'),
+      text: text(),
+      stamp: createHash('sha256').update(text('')).digest('hex'),
+      stampFile: join(dir, 'bot-prompt.sha'),
+    };
+  }
+
+  #boss(row: Row): string | undefined {
+    return row.started_by.startsWith('session:') && row.started_by !== `session:${GLOBAL_ID}`
+      ? row.started_by.slice('session:'.length)
+      : undefined;
+  }
+
+  #launch(row: Row, opts: { prompt?: string; resume: boolean; fork?: boolean; respawn?: boolean }): void {
     const env: Record<string, string> = {
       SHUB_URL: `http://127.0.0.1:${this.#ctx.port}`,
       // Shells get it too (no token: the CLI there signs in as you), so `shub claude` knows its terminal.
@@ -390,22 +426,16 @@ export class SessionsService implements Sessions {
     const settingsFile = join(this.#ctx.paths.stateDir, 'sessions', row.id, 'settings.json');
     let tokenFile: string | undefined;
     let botPromptFile: string | undefined;
-    const boss =
-      row.started_by.startsWith('session:') && row.started_by !== `session:${GLOBAL_ID}`
-        ? row.started_by.slice('session:'.length)
-        : undefined;
+    const boss = this.#boss(row);
     if (row.kind !== 'shell') {
       mkdirSync(join(settingsFile, '..'), { recursive: true, mode: 0o700 });
       // Read anew on every launch, so a resume picks up the role and memory of today.
-      const bot = row.bot ? readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), row.bot) : null;
+      const bot = this.#bot(row);
       if (bot) {
-        botPromptFile = join(settingsFile, '..', 'bot-prompt.md');
-        const hint = boss ? `${RUN_HINT}\n\n${bossHint(boss)}` : RUN_HINT;
-        writeFileSync(
-          botPromptFile,
-          `${botPrompt(bot, row.project_id!, reportsDir(this.#ctx.paths.stateDir, bot.slug))}\n\n${hint}`,
-          { mode: 0o600 },
-        );
+        const prompt = this.#botSystemPrompt(row, bot);
+        botPromptFile = prompt.file;
+        writeFileSync(prompt.file, prompt.text, { mode: 0o600 });
+        writeFileSync(prompt.stampFile, prompt.stamp, { mode: 0o600 });
       }
       const settings = hookSettings(this.#ctx.paths.appDir, this.#ctx.paths.stateDir, userStatusLine(row.cwd), !!bot);
       writeFileSync(
@@ -450,7 +480,48 @@ export class SessionsService implements Sessions {
     });
     // The token goes through a file, never tmux's argv (visible to other local users in `ps`).
     if (tokenFile) argv = withToken(argv, tokenFile);
-    this.#tmux.newSession(tmuxName(row.id), row.cwd, env, argv);
+    this.#tmux.newSession(tmuxName(row.id), row.cwd, env, argv, opts.respawn);
+  }
+
+  /** A running bot session keeps the system prompt it started with: once it is truly idle, restart it on the same
+   *  conversation. The status stays, so nobody is notified. The launch stores the new stamp before anything can
+   *  fail, so a failed resume is not retried. */
+  #refreshBot(row: Row, at: number): void {
+    if (
+      !['new', 'your-turn', 'waiting', 'needs-you'].includes(row.status) ||
+      row.pending_permission ||
+      row.pending_commands ||
+      row.pending_choices ||
+      row.background_until !== null ||
+      row.agents ||
+      row.shells ||
+      this.#booting.has(row.id) ||
+      this.#compacting.has(row.id) ||
+      this.#afterStart.has(row.id) ||
+      at - Date.parse(row.last_activity_at) < REFRESH_QUIET_MS
+    )
+      return;
+    try {
+      const bot = this.#bot(row);
+      if (!bot) return;
+      const { stamp, stampFile } = this.#botSystemPrompt(row, bot);
+      if (existsSync(stampFile) && readFileSync(stampFile, 'utf8') === stamp) return;
+      const transcript = row.claude_session_id ? findTranscript(row.claude_session_id, row.cwd) : null;
+      // No transcript after a conversation: a restart would begin an empty one.
+      if (!transcript && row.status !== 'new') return;
+      if (this.#liveShells(row.id) > 0 || !this.#inputEmpty(row.id)) return;
+      // The dying Claude reports SessionEnd, which puts a bot to sleep: its token has to be void by then.
+      if (row.token) this.#services.auth.revokeClientToken(row.token);
+      this.#db
+        .prepare('UPDATE sessions SET token = NULL, cwd = ? WHERE id = ?')
+        .run(transcript?.cwd ?? row.cwd, row.id);
+      this.#refreshing.add(row.id);
+      this.#boot(row.id);
+      this.#launch(this.#row(row.id)!, { resume: !!transcript, respawn: true });
+      this.#emitUpdated(row.id);
+    } catch (err) {
+      console.error(`shub: restarting bot session ${row.id}`, err);
+    }
   }
 
   /** Kill tmux, revoke the token, mark exited, close child shells. */
@@ -879,6 +950,8 @@ export class SessionsService implements Sessions {
   }
 
   #unboot(id: string, slow = false): void {
+    // The input box takes keys a moment after SessionStart.
+    if (this.#refreshing.has(id)) setTimeout(() => this.#refreshing.delete(id), this.#startedGapMs).unref();
     const was = this.#booting.delete(id);
     // A late SessionStart clears the "no response" mark again.
     const cleared = !slow && this.#bootSlow.delete(id);
@@ -1038,10 +1111,16 @@ export class SessionsService implements Sessions {
       console.error('shub: tmux list-sessions, skipping reconcile', err);
       return;
     }
-    for (const row of this.#rows()) {
+    const rows = this.#rows();
+    for (const row of rows) {
       if (LIVE.includes(row.status) && !this.#restorable.has(row.id) && !running.has(tmuxName(row.id))) {
         this.#end(row);
-      } else if (row.status === 'waiting' && row.wait_check) void this.checkWait(row.id);
+        continue;
+      }
+      // Only the bot's newest session: an older one is on its way out (fresh start).
+      if (row.bot && running.has(tmuxName(row.id)) && rows.findLast((r) => r.bot === row.bot) === row)
+        this.#refreshBot(row, at);
+      if (row.status === 'waiting' && row.wait_check) void this.checkWait(row.id);
     }
   }
 

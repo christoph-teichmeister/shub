@@ -125,7 +125,12 @@ export const defaultLauncher: Launcher = (spec) => {
   }
   // When Claude exits (Ctrl+C twice, /exit) the pane drops into a login shell instead of ending the session;
   // closing the session (Alt+W) still kills tmux.
-  const script = 'claude "$@"; exec "${SHELL:-/bin/bash}" -l';
+  // Claude records the system prompt with the conversation and replays it on every resume: off for bots, or they
+  // never see their new one. Asked first, because older Claude Code versions reject the flag (and replay nothing).
+  const fresh = spec.botPromptFile
+    ? 'claude --help 2>/dev/null | grep -q -e --system-prompt-snapshot && set -- --system-prompt-snapshot off "$@"; '
+    : '';
+  const script = `${fresh}claude "$@"; exec "\${SHELL:-/bin/bash}" -l`;
   const args = ['sh', ...claudeArgs(spec).slice(1)];
   const shell = process.env.SHELL || '/bin/bash';
   if (!['bash', 'zsh'].includes(basename(shell))) return ['/bin/sh', '-c', script, ...args];
