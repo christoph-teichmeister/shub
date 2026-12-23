@@ -91,7 +91,8 @@ the session. One folder per bot, in `~/.config/shub/bots/` or the folder `botsDi
   checks/    scripts the heartbeat runs (optional)
 ```
 
-`bot.md` and `memory/` are appended to the system prompt. The bot writes its desk and memory without asking and cannot edit
+`bot.md` and `memory/` are appended to the system prompt, with one chat style for every bot (short, casual, no report
+formats) that overrides style rules from your own Claude setup. The bot writes its desk and memory without asking and cannot edit
 `bot.json`, `bot.md` or its avatar; everything else
 follows your permission mode. "Fresh start" has the bot write `memory/handoff.md`, then replaces its session (offered
 when the context gets large). Code work it hands to crew sessions.
