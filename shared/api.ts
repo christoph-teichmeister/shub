@@ -378,7 +378,7 @@ export interface BotProfile {
   memory: BotFile[];
   /** As in bot.json, else the default. */
   hours: BotHours;
-  /** `lines`: what the check last printed and shub handled (null: nothing yet); `fails`: failures in a row. */
+  /** `lines`: what the check last printed (null: nothing yet); `fails`: failures in a row. */
   checks: (BotCheckEdit & { fails: number; lines: string[] | null })[];
   wakesToday: number;
   /** Newest first. */

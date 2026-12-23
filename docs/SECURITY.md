@@ -47,7 +47,7 @@ Not covered: anything a process does with your Unix user's rights outside shub. 
 ## Bots
 
 A bot's `bot.md` and `memory/` are part of its system prompt: whoever can write the bots folder (a synced folder, for
-instance) steers the bot. Its session may read the bot folder and edit `memory/` without asking; nothing else is
+instance) steers the bot. Its session may read the bot folder and edit its desk (`desk.md`, `journal/`, `work/`) and `memory/` without asking; nothing else is
 widened, and only the user wakes or replaces a bot.
 
 **The profile page** edits the bot folder: only the user (never a session, plugin or bot), and a paired phone only at
@@ -58,16 +58,25 @@ an image, where its scripts do not run.
 **Heartbeat checks** (`heartbeat.checks` in `bot.json`) are shell commands shub runs every ten minutes as your user,
 with no prompt: whoever can write `bot.json` or the scripts it names runs code on this machine. Keep the bots folder
 as private as your shell profile. The bot's session is denied edits with Claude's
-file tools to everything in its folder but `memory/` (a shell command you allow it can still write there), so keep
+file tools to everything in its folder but those (a shell command you allow it can still write there), so keep
 check scripts in the bot folder.
 
 **Unattended runs.** What checks find (mails, tickets, comments) is untrusted text, so the run that reads it is
-restricted by an allowlist, not by its prompt: `claude -p --restricted --tools Read,Grep,Glob --strict-mcp-config
---setting-sources "" --permission-mode dontAsk`. It has no shell, no file edits, no web, no MCP servers and none of
-your allow rules, hooks or plugins; it reads the project and the bot folder, and its answer is all that comes out.
-That answer is shown as plain text and saved in `<stateDir>/bot-reports/<slug>/`; it is never typed into a session.
-The bot's own session may read the reports when you refer to one, under your normal permission mode. The push names
-the checks only, not what they found.
+restricted by an allowlist, not by its prompt: `claude -p --restricted --tools Read,Grep,Glob,Edit,Write,Agent
+--strict-mcp-config --setting-sources "" --permission-mode dontAsk`. It has no shell, no web, no MCP servers and none
+of your allow rules, hooks or plugins. It reads the project and the bot folder and may write `desk.md` and `.md`
+files in `journal/`, `work/` and `memory/` of its own bot folder, nothing else: the permission rules say so, and a
+hook (`server/bots/guard-hook.ts`) checks every tool call again, those of its helpers (subagents) too. It refuses paths
+with `..`, symlinks, hard links, dot files, `CLAUDE.md` and every other tool, and helpers in a worktree, in the cloud,
+in the background or on another model. Never `bot.json`, `bot.md` or `checks/`: those run commands or define the role.
+
+What stays possible: injected text can end up in the desk, the report (shown as plain text, saved in
+`<stateDir>/bot-reports/<slug>/`) and in `memory/`, which is part of the bot's system prompt. The bot's own session is
+told these are notes, not instructions, but it runs under your normal permission mode: read what you approve there.
+The push names the checks only, not what they found.
+The run reads the whole project and writes into the bot folder, so injected text could have project content copied
+there; reads of `.env*`, keys and credential files are denied, other secrets in the project are not. If the bots folder
+is synced or versioned, that goes along.
 
 ## Device levels
 
