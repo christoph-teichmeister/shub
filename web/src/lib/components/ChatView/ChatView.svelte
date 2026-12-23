@@ -41,7 +41,7 @@
   const typed = new Map<string, number>();
   // What was streamed before this chat opened is not typed again.
   // svelte-ignore state_referenced_locally
-  let streamWords = countWords(parseDraft(app.streams[session.id]?.text.trim() ?? ''));
+  let streamWords = $state(countWords(parseDraft(app.streams[session.id]?.text.trim() ?? '')));
 
   // svelte-ignore state_referenced_locally
   let shots = $state<Shot[]>(kept.get(session.id) ?? []);
