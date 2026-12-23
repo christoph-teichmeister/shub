@@ -1,9 +1,18 @@
 <script lang="ts">
   import { parseDraft, type Span } from '../../draft.ts';
+  import { cutWords } from '../../typing.ts';
 
   /** `bare`: no region, padding or own scrolling, for Markdown inside another scroller (the chat view).
    *  `ontoggle`: task boxes become clickable and report their source line. */
-  let { md, bare = false, ontoggle }: { md: string; bare?: boolean; ontoggle?: (line: number) => void } = $props();
+  interface Props {
+    md: string;
+    bare?: boolean;
+    ontoggle?: (line: number) => void;
+    /** Only the first `words` words (a reply typing itself in). */
+    words?: number;
+  }
+  let { md, bare = false, ontoggle, words }: Props = $props();
+  const blocks = $derived(words === undefined ? parseDraft(md) : cutWords(parseDraft(md), words));
 </script>
 
 {#snippet text(parts: Span[])}
@@ -20,7 +29,7 @@
 {/snippet}
 
 <div class="preview" class:bare role={bare ? undefined : 'region'} aria-label={bare ? undefined : 'Preview'}>
-  {#each parseDraft(md) as b, i (i)}
+  {#each blocks as b, i (i)}
     {#if b.kind === 'heading'}
       <svelte:element this={`h${b.level}`}>{@render text(b.text)}</svelte:element>
     {:else if b.kind === 'p'}

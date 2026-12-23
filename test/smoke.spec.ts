@@ -2400,7 +2400,12 @@ test('a bot opens as a chat on the desktop, its terminal one click away', async 
   events.send(JSON.stringify({ type: 'session.status', sessionId: 'b1', status: 'working' }));
   await expect(page.getByRole('status').filter({ hasText: 'Ada is typing' })).toBeVisible();
   delta('First line\n');
-  delta('Second line');
+  delta('Second line\n');
+  delta(`${'word '.repeat(60)}end`);
+  // It types itself in: the last word is not there at once.
+  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('First');
+  await expect(page.getByRole('log', { name: 'Conversation' })).not.toContainText('end');
+  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('end');
   await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('Second line');
   events.send(JSON.stringify({ type: 'session.status', sessionId: 'b1', status: 'your-turn' }));
   await page.getByRole('button', { name: 'Fresh start' }).click();
