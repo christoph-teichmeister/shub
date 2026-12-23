@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Bot } from '../../../../../shared/api.ts';
-  import { BOT_STATE_LABEL, type BotState } from '../../bots.ts';
+  import { avatarSrc, BOT_STATE_LABEL, type BotState } from '../../bots.ts';
   import Icon from '../Icon/Icon.svelte';
 
   interface Props {
@@ -14,7 +14,9 @@
   {#each bots as { bot, state, project } (bot.slug)}
     <li>
       <button type="button" class="bot {state}" class:unread={bot.unread} onclick={() => onopen(bot)}>
-        {#if bot.avatar}<img src={bot.avatar} alt="" />{:else}<span class="fallback"><Icon name="sparkle" /></span>{/if}
+        {#if bot.avatar}<img src={avatarSrc(bot.avatar, state === 'working')} alt="" />{:else}<span class="fallback"
+            ><Icon name="sparkle" /></span
+          >{/if}
         <span class="who">
           <span class="name">{bot.name}</span>
           <span class="project">{project ?? 'Project not on this machine'}</span>

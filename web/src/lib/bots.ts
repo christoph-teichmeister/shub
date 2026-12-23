@@ -27,6 +27,10 @@ export function botsBadge(bots: Bot[], sessions: Session[]): { decisions: number
   };
 }
 
+/** An SVG avatar animates itself at work: it matches `#working:target`. Other pictures stay as they are. */
+export const avatarSrc = (avatar: string, working: boolean): string =>
+  working && avatar.startsWith('data:image/svg+xml') ? `${avatar}#working` : avatar;
+
 /** A folder name for a bot, from what it is called. */
 export const botId = (name: string): string =>
   name

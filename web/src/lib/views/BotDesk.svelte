@@ -9,6 +9,7 @@
   import Preview from '../components/NotesPanel/Preview.svelte';
   import SessionRow from '../components/SessionRow/SessionRow.svelte';
   import TextField from '../components/TextField/TextField.svelte';
+  import { avatarSrc, botState } from '../bots.ts';
   import { spans } from '../draft.ts';
   import { api } from '../stores/api.ts';
   import { href } from '../stores/router.svelte.ts';
@@ -94,7 +95,9 @@
 <main class="desk">
   <header>
     <IconButton label="All bots" icon="chevron-left" size="lg" href={href('bots')} />
-    {#if bot?.avatar}<img src={bot.avatar} alt="" />{:else}<Icon name="sparkle" />{/if}
+    {#if bot?.avatar}<img src={avatarSrc(bot.avatar, botState(bot, app.sessions) === 'working')} alt="" />{:else}<Icon
+        name="sparkle"
+      />{/if}
     <div class="who">
       <h1>{bot?.name ?? slug}</h1>
       {#if desk?.updated}<span class="muted">Stand: {desk.updated}</span>{/if}

@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { avatarSrc } from '../../bots.ts';
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
@@ -262,8 +263,9 @@
   {/each}
 {/snippet}
 
-{#snippet face()}
-  {#if bot?.avatar}<img class="face" src={bot.avatar} alt="" />{:else}<span class="face"><Icon name="sparkle" /></span
+{#snippet face(working = false)}
+  {#if bot?.avatar}<img class="face" src={avatarSrc(bot.avatar, working)} alt="" />{:else}<span class="face"
+      ><Icon name="sparkle" /></span
     >{/if}
 {/snippet}
 
@@ -335,12 +337,12 @@
       {/each}
       {#if live && !written}
         <div class="row fresh">
-          {@render face()}
+          {@render face(true)}
           <div class="assistant"><Preview md={live} bare /></div>
         </div>
       {:else if bot && typing}
         <div class="row">
-          {@render face()}
+          {@render face(true)}
           <div class="assistant typing" role="status">
             <span class="visually-hidden">{bot.name} is typing</span><i></i><i></i><i></i>
           </div>
