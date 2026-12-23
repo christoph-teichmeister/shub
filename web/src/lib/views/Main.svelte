@@ -12,7 +12,7 @@
   import BotBar from '../components/BotBar/BotBar.svelte';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import QuestionForm from '../components/QuestionForm/QuestionForm.svelte';
-  import { chatBot, contextLarge } from '../bots.ts';
+  import { chatBot, contextLarge, replacedBy } from '../bots.ts';
   import AppShell from '../components/AppShell/AppShell.svelte';
   import { noteFile } from '../stores/noteFile.svelte.ts';
   import { viewsOf, type Views } from '../stores/views.svelte.ts';
@@ -210,6 +210,11 @@
     if (!app.jump) return;
     if (app.jump.from === active?.id) location.hash = sessionHref(app.jump.to);
     app.jump = null;
+  });
+  // A device that missed that (asleep, an old push link) still lands on the bot's current chat.
+  $effect(() => {
+    const next = root && replacedBy(root, app.sessions);
+    if (next) location.hash = sessionHref(next);
   });
 
   /** A plain terminal as its own tab, in the project folder. */

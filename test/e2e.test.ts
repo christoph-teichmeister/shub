@@ -354,3 +354,47 @@ test('a session writes its own "your turn" list with the CLI, not another one', 
   assert.deepEqual((await session(own.id))?.todos, []);
   for (const s of [own, other]) await json('DELETE', `/api/sessions/${s.id}`);
 });
+
+test('bot fresh start: the new session is there at once, the old one hands off and is closed', async () => {
+  const dir = join(root, 'botproject');
+  mkdirSync(dir);
+  const project = await json<ProjectView>('POST', '/api/projects', { name: 'Botty', path: dir });
+  const botDir = join(dirs.config, 'bots', 'ada');
+  mkdirSync(join(botDir, 'memory'), { recursive: true });
+  writeFileSync(join(botDir, 'bot.json'), JSON.stringify({ name: 'Ada', project: project.id }));
+
+  const old = await json<Session>('POST', '/api/bots/ada/wake');
+  const hook = async (id: string, event: string, body: object = {}) => {
+    const tokenFile = join(dirs.out, `${id}.token`);
+    const token = await waitFor(() => existsSync(tokenFile) && readFileSync(tokenFile, 'utf8'), 'fake claude');
+    await json('POST', `/api/hooks/${event}`, body, { authorization: `Bearer ${token}` });
+  };
+  await hook(old.id, 'UserPromptSubmit', { prompt: 'hi' });
+  await hook(old.id, 'Stop');
+
+  const next = await json<Session>('POST', '/api/bots/ada/fresh');
+  assert.notEqual(next.id, old.id);
+  assert.equal((await json<Session>('POST', '/api/bots/ada/wake')).id, next.id);
+  // What the new session's hook prints along with a message.
+  const settings = JSON.parse(readFileSync(join(dirs.state, 'sessions', next.id, 'settings.json'), 'utf8'));
+  const command = settings.hooks.UserPromptSubmit.at(-1).hooks[0].command;
+  const said = () => execFileSync('sh', ['-c', command]).toString();
+  assert.match(said(), /still writing/);
+
+  // The old one answers the handoff request.
+  const transcripts = join(dirs.claude, 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
+  mkdirSync(transcripts, { recursive: true });
+  const asked = {
+    type: 'user',
+    uuid: 'u1',
+    message: { role: 'user', content: 'Fresh start: your session will be replaced. Save' },
+  };
+  writeFileSync(join(transcripts, `${old.claudeSessionId}.jsonl`), `${JSON.stringify(asked)}\n`);
+  await hook(old.id, 'UserPromptSubmit', { prompt: 'Fresh start' });
+  writeFileSync(join(botDir, 'memory', 'handoff.md'), 'we were at the release');
+  await hook(old.id, 'Stop');
+  await waitFor(async () => !(await session(old.id)) || (await session(old.id))!.status === 'exited', 'old closed');
+  assert.ok(!tmuxHas(`shub-${old.id}`));
+  assert.match(said(), /we were at the release/);
+  await json('DELETE', `/api/sessions/${next.id}`);
+});

@@ -2,7 +2,7 @@
   // Phone layout (viewport < 700 px), same routes as the desktop: #/ is the overview, #/p/<id>/<session> a terminal.
   import BotBar from '../components/BotBar/BotBar.svelte';
   import StatusBadge from '../components/StatusBadge/StatusBadge.svelte';
-  import { botsBadge, chatBot, contextLarge } from '../bots.ts';
+  import { botsBadge, chatBot, contextLarge, replacedBy } from '../bots.ts';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
   import ChoiceChip from '../components/ChoiceChip/ChoiceChip.svelte';
@@ -137,6 +137,11 @@
     if (!app.jump) return;
     if (app.jump.from === open?.id) location.hash = sessionHref(app.jump.to);
     app.jump = null;
+  });
+  // A device that missed that (asleep, an old push link) still lands on the bot's current chat.
+  $effect(() => {
+    const next = open && replacedBy(open, app.sessions);
+    if (next) location.hash = sessionHref(next);
   });
 
   // Claude sessions open as a chat, the live terminal stays one tap away (and is the only view of a shell).

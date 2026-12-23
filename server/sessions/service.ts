@@ -45,7 +45,7 @@ import {
   RUN_HINT,
   bossHint,
 } from './launch.ts';
-import { botPrompt, botsDir, readBot, withBotAccess } from '../bots/files.ts';
+import { botPrompt, botsDir, noteFile, readBot, withBotAccess } from '../bots/files.ts';
 import { reportsDir } from '../bots/heartbeat.ts';
 import { claudeDir, encodeCwd, findTranscript, listOldSessions, summarizeTranscript, UUID } from './old.ts';
 import { Tmux } from './tmux.ts';
@@ -411,7 +411,14 @@ export class SessionsService implements Sessions {
       writeFileSync(
         settingsFile,
         JSON.stringify(
-          bot ? withBotAccess(settings, bot, reportsDir(this.#ctx.paths.stateDir, bot.slug)) : settings,
+          bot
+            ? withBotAccess(
+                settings,
+                bot,
+                reportsDir(this.#ctx.paths.stateDir, bot.slug),
+                noteFile(this.#ctx.paths.stateDir, row.id),
+              )
+            : settings,
           null,
           2,
         ),
@@ -477,6 +484,14 @@ export class SessionsService implements Sessions {
     if (!clean) throw new HttpError(400, 'name must not be empty');
     this.#db.prepare('UPDATE sessions SET name = ? WHERE id = ?').run(clean, id);
     this.#services.permissions.log({ actor, action: 'session.rename', detail: `${id}: ${before.name} -> ${clean}` });
+    return this.#emitUpdated(id);
+  }
+
+  /** A bot's replaced session that could not be closed: it stays as an ordinary session of the project. */
+  unbot(id: string, name: string, actor: string): Session {
+    this.require(id);
+    this.#db.prepare('UPDATE sessions SET bot = NULL, name = ? WHERE id = ?').run(name.slice(0, 200), id);
+    this.#services.permissions.log({ actor, action: 'session.unbot', detail: `${id}: ${name}` });
     return this.#emitUpdated(id);
   }
 

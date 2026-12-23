@@ -1,4 +1,5 @@
 // Reactive app state, loaded over HTTP and kept fresh by the /api/events WebSocket.
+import { replacedBy } from '../bots.ts';
 import type {
   Bot,
   BreaksState,
@@ -328,11 +329,13 @@ export const readReport = (slug: string, at: string) =>
 export const openedChat = (slug: string, unread: string) =>
   api('botSeen', { params: { slug }, query: { unread } }).catch(() => {});
 
-export const freshStart = (s: Session) =>
-  api('botFresh', { params: { slug: s.bot! } }).then(
-    () => toast(`${s.name} saves what it learned, then starts fresh`),
-    toastError,
-  );
+export async function freshStart(s: Session): Promise<void> {
+  const next = await api<Session>('botFresh', { params: { slug: s.bot! } }).catch(toastError);
+  if (!next) return;
+  upsert(app.sessions, next);
+  location.hash = sessionHref(next);
+  if (next.id !== s.id) toast(`${s.name} starts fresh; the old chat saves its notes in the background`);
+}
 
 export const loadProjects = async () => (app.projects = (await guard(api<ProjectView[]>('projects'))) ?? app.projects);
 let prunedKeys = false;
@@ -454,7 +457,11 @@ function handleEvent(e: ServerEvent): void {
     case 'session.closed':
       void loadChildren();
       // Also for closes from the CLI or another device: let the fade-out play before the session goes.
-      toastResume(app.sessions.find((s) => s.id === e.sessionId));
+      {
+        // A bot's replaced chat closes in the background: nothing to offer back.
+        const closed = app.sessions.find((s) => s.id === e.sessionId);
+        if (closed && !replacedBy(closed, app.sessions)) toastResume(closed);
+      }
       app.closing[e.sessionId] = true;
       setTimeout(() => {
         app.sessions = app.sessions.filter((s) => s.id !== e.sessionId);
