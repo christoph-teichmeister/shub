@@ -3,7 +3,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { avatarUrl, botProject, botPrompt, botsDir, listBots, readBot, withBotAccess } from './files.ts';
+import {
+  avatarUrl,
+  botProject,
+  botPrompt,
+  botsDir,
+  DEFAULT_HOURS,
+  inHours,
+  listBots,
+  readBot,
+  withBotAccess,
+} from './files.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'shub-bots-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -58,7 +68,6 @@ test('heartbeat: only complete checks, bad settings are dropped', () => {
       project: 'demo',
       heartbeat: {
         checks: [{ name: 'a', command: 'old' }, { name: 'x' }, { name: 'a', command: 'b' }],
-        quietHours: ['22'],
         wakesPerDay: 3,
       },
     }),
@@ -68,8 +77,24 @@ test('heartbeat: only complete checks, bad settings are dropped', () => {
   rmSync(join(dir, 'hb'), { recursive: true });
 });
 
+test('working hours: from bot.json, else Monday to Friday 07-17', () => {
+  const hours = (value: unknown) => {
+    put('h/bot.json', JSON.stringify({ name: 'H', project: 'demo', hours: value }));
+    return readBot(dir, 'h')!.hours;
+  };
+  const night = { days: ['sat'], from: '00:00', to: '24:00' };
+  assert.deepEqual(hours(night), night);
+  for (const bad of [undefined, { ...night, days: [] }, { ...night, from: '7:00' }, { ...night, to: '00:00' }])
+    assert.deepEqual(hours(bad), DEFAULT_HOURS);
+  rmSync(join(dir, 'h'), { recursive: true });
+  // 2026-10-09 is a Friday.
+  const at = (day: number, h: number, m = 0) => inHours(undefined, new Date(2026, 9, day, h, m));
+  assert.deepEqual([at(9, 6, 59), at(9, 7), at(9, 16, 59), at(9, 17), at(10, 12)], [false, true, true, false, false]);
+});
+
 test('the prompt carries role, memory and delegation; memory is writable without asking', () => {
   put('ada/run.sh', 'echo');
+  put('ada/desk.md', '# Ada');
   const ada = readBot(dir, 'ada')!;
   const prompt = botPrompt(ada, 'demo');
   assert.match(prompt, /Answer in German\./);
@@ -84,6 +109,9 @@ test('the prompt carries role, memory and delegation; memory is writable without
     `Edit(/${dir}/ada/a.svg)`,
     `Edit(/${dir}/ada/run.sh)`,
   ]);
-  assert.deepEqual(settings.permissions.allow, [`Edit(/${dir}/ada/memory/**)`]);
+  assert.deepEqual(
+    settings.permissions.allow,
+    ['desk.md', 'journal/**/*.md', 'work/**/*.md', 'memory/**'].map((f) => `Edit(/${dir}/ada/${f})`),
+  );
   assert.deepEqual(settings.permissions.additionalDirectories, [`${dir}/ada`]);
 });

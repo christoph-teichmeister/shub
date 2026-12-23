@@ -8,7 +8,7 @@ import { chatSince } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
 import type { ShubModule } from '../module.ts';
 import type { Services } from '../services.ts';
-import { avatarUrl, AVATAR_MAX, botProject, botsDir, listBots, readBot } from './files.ts';
+import { avatarUrl, AVATAR_MAX, botProject, botsDir, inHours, listBots, readBot } from './files.ts';
 import { botProfile, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
 import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } from './heartbeat.ts';
 
@@ -116,6 +116,8 @@ export function create(
       projectPath: (b) => botProject(b, services.config.get().projects)?.path ?? null,
       changed: (b, message, failed) => {
         changed();
+        // A run can end after the shift did: no push then, the report waits above the chat.
+        if (!inHours(b.hours)) return;
         // A report stays above the chat; a failure is only ever said once, so the break lock does not eat it.
         if (!failed && services.breaks?.locked()) return;
         // Check names only: what they found may be confidential and a push shows on the lock screen.

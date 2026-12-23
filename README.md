@@ -87,10 +87,11 @@ the session. One folder per bot, in `~/.config/shub/bots/` or the folder `botsDi
   bot.json   {"name": "Ada", "project": "<project id, name or folder name>", "avatar": "ada.svg"}
   bot.md     who the bot is and what it may do
   memory/    Markdown files the bot writes and reads
+  desk.md    what the bot has for you: decisions, drafts, topics (with journal/ and work/ beside it)
   checks/    scripts the heartbeat runs (optional)
 ```
 
-`bot.md` and `memory/` are appended to the system prompt. The bot writes its memory without asking and cannot edit
+`bot.md` and `memory/` are appended to the system prompt. The bot writes its desk and memory without asking and cannot edit
 `bot.json`, `bot.md` or its avatar; everything else
 follows your permission mode. "Fresh start" has the bot write `memory/handoff.md`, then replaces its session (offered
 when the context gets large). Code work it hands to crew sessions.
@@ -113,16 +114,20 @@ changed meanwhile is not overwritten. A new name shows on the running session af
 ```json
 "heartbeat": {
   "checks": [{ "name": "reviews", "command": "sh checks/reviews.sh" }],
-  "quietHours": [22, 7],
   "wakesPerDay": 6
-}
+},
+"hours": { "days": ["mon", "tue", "wed", "thu", "fri"], "from": "07:00", "to": "17:00" }
 ```
 
 Every ten minutes shub runs each command in the bot folder (no tokens spent). A line it did not print the time before
 is news; the first run is the baseline, a non-zero exit is a failed check. Print one stable line per item (an id and
-its title, not "3 minutes ago"). Only on news does Claude run, unattended and read-only; its report appears above the
-bot's chat, the bot reads "Needs you" and you get a notification. Tell it in the chat what to do. `quietHours` and
-`wakesPerDay` are optional (defaults above).
+its title, not "3 minutes ago"). Only on news does Claude run, unattended: it triages, keeps the bot's `desk.md`,
+`journal/`, `work/` and `memory/` (it can write nothing else and run nothing; helpers likewise, see
+[SECURITY.md](docs/SECURITY.md)) and reports above the bot's chat; you get a notification. `wakesPerDay` is optional.
+
+`hours` (default above, local time) are the bot's working hours. Outside them the checks still run but their news only
+queues up: no run, no push. The first run of the next shift briefs you. Your own messages to the bot are always
+answered.
 
 ## Configuration
 
