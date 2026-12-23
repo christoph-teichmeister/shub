@@ -51,8 +51,14 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
     } catch {
       continue; // blank, or a half-written last line
     }
+    // A prompt typed while Claude works and taken in mid-turn is only written as this attachment, not as a user line.
+    const queued =
+      entry.attachment?.type === 'queued_command' && entry.attachment.origin?.kind === 'human'
+        ? entry.attachment
+        : null;
+    if (queued) entry.type = 'user';
     if (entry.isSidechain || entry.isMeta || (entry.type !== 'user' && entry.type !== 'assistant')) continue;
-    const content = entry.message?.content;
+    const content = queued ? queued.prompt : entry.message?.content;
     const blocks: Record<string, any>[] =
       typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
     blocks.forEach((b, i) => {

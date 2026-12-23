@@ -29,6 +29,12 @@
   /** Messages that arrived while the chat was open: only those fly in. */
   const arrived = new Set<string>();
 
+  /** Sent from here but not in the transcript yet (Claude Code writes it after the prompt hooks): shown at once.
+   *  ponytail: matched by text; a prompt a hook swallows for good stays until the chat is reopened. */
+  let pending = $state<{ key: number; text: string }[]>([]);
+  let sent = 0;
+  const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
+
   let shown = $state(0);
   const onvisible = () => document.visibilityState === 'visible' && shown++;
 
@@ -53,7 +59,9 @@
     void app.messagesVersion[session.id];
     void app.connected;
     void shown;
-    if (seen !== session.claudeSessionId) {
+    if (seen !== (session.claudeSessionId ?? '')) {
+      // Another transcript (/clear): what was sent into the old one is not coming. Not for the first id.
+      if (seen) pending = [];
       seen = session.claudeSessionId ?? '';
       offset = '';
     }
@@ -71,10 +79,19 @@
             if (!known.has(m.id) && !(streamed && m.role === 'assistant' && m.text.startsWith(streamed)))
               arrived.add(m.id);
         }
+        // The transcript's copy of a sent message takes the bubble's place without flying in again. `includes`: an
+        // attached picture's "[Image #1]" sits beside the text. On the first load only the newest prompt can be it.
+        const prompts = d.messages.filter((m) => m.role === 'user');
+        for (const m of loaded ? prompts.filter((p) => !messages.some((x) => x.id === p.id)) : prompts.slice(-1)) {
+          const i = pending.findIndex((p) => flat(m.text).includes(flat(p.text)));
+          if (i < 0) continue;
+          pending.splice(i, 1);
+          arrived.delete(m.id);
+        }
         messages = merge(d);
         loaded = true;
         if (stuck) void tick().then(toEnd);
-        else if (d.messages.length) behind = true;
+        else if (d.messages.some((m) => !(bot && m.role === 'tool'))) behind = true;
       },
       () => (loaded = true),
     );
@@ -102,12 +119,19 @@
     const body = text.trim();
     if (!body || sending) return;
     sending = true;
+    const key = ++sent;
+    // A command (/compact, !ls) never comes back from the transcript as a message: no bubble for it.
+    if (!/^[/!]/.test(body)) pending.push({ key, text: body });
+    text = '';
+    stuck = true;
+    void tick().then(toEnd);
     try {
       // Pasted (bracketed), so newlines stay in the message, and submitted by the server in one call.
       await api('sessionPaste', { params: { id: session.id }, body: { text: body, submit: true } });
-      text = '';
-      stuck = true;
     } catch (err) {
+      pending = pending.filter((p) => p.key !== key);
+      // Back into the input, ahead of anything typed meanwhile.
+      text = text.trim() ? `${body}\n${text}` : body;
       toastError(err);
     } finally {
       sending = false;
@@ -131,6 +155,8 @@
     for (const m of messages) {
       const last = out.at(-1);
       if (m.role !== 'tool') out.push(m);
+      else if (bot)
+        continue; // a messenger shows no tool calls, the typing dots say it works
       else if (last?.role === 'tools') last.calls.push(m);
       else out.push({ id: m.id, role: 'tools', calls: [m] });
     }
@@ -189,7 +215,7 @@
         <details class="group" class:failed={bad > 0}>
           <summary>
             <span class="name">{m.calls.length} {m.calls.length === 1 ? 'tool call' : 'tool calls'}</span>
-            {#if !bot}<span class="summary">{names(m.calls)}</span>{/if}
+            <span class="summary">{names(m.calls)}</span>
             <span class="state">{bad ? `${bad} failed` : busy ? 'running' : 'done'}</span>
           </summary>
           {#each m.calls as c (c.id)}
@@ -205,7 +231,12 @@
         </details>
       {/if}
     {:else}
-      {#if loaded && !live && !(bot && typing)}<p class="empty">No messages yet. Write one below.</p>{/if}
+      {#if loaded && !live && !pending.length && !(bot && typing)}<p class="empty">
+          No messages yet. Write one below.
+        </p>{/if}
+    {/each}
+    {#each pending as p (p.key)}
+      <p class="user fresh">{p.text}</p>
     {/each}
     {#if live && !written}
       <div class="row fresh">
@@ -377,7 +408,7 @@
     color: var(--danger);
   }
 
-  /* Messenger (a bot's chat): bubbles on both sides, tool calls a quiet line under the avatar gutter. */
+  /* Messenger (a bot's chat): bubbles on both sides, no tool calls. */
   .messenger .list {
     gap: var(--space-2);
   }
@@ -416,15 +447,6 @@
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-xs) var(--radius-xl) var(--radius-xl) var(--radius-xl);
     background: var(--raised);
-  }
-
-  .messenger .group {
-    margin-left: calc(var(--size-tile-lg) + var(--space-2));
-    font-size: var(--text-xs);
-  }
-
-  .messenger .group .name {
-    font-weight: normal;
   }
 
   .typing {
