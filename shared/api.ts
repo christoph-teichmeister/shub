@@ -1038,7 +1038,8 @@ export interface AskedQuestion {
 }
 
 export type ChatMessage =
-  | { id: string; role: 'user'; text: string; queued?: true } // queued: typed while Claude worked, taken in mid-turn
+  // images: paths of the pictures sent along; queued: typed while Claude worked, taken in mid-turn
+  | { id: string; role: 'user'; text: string; images?: string[]; queued?: true }
   | { id: string; role: 'assistant'; text: string }
   | { id: string; role: 'tool'; name: string; summary: string; status: 'running' | 'ok' | 'error'; result?: string };
 

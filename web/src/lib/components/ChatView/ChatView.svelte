@@ -13,13 +13,10 @@
     session: Session;
     /** Shown between the messages and the input: permission question, command chips. */
     children?: Snippet;
-    /** Opens the picture picker; the button only shows when given. */
-    onattach?: () => void;
-    attaching?: boolean;
     /** A bot's chat looks like a messenger: its avatar beside its messages, typing dots while it works. */
     bot?: { name: string; avatar?: string | null };
   }
-  let { session, children, onattach, attaching = false, bot }: Props = $props();
+  let { session, children, bot }: Props = $props();
 
   let messages = $state<ChatMessage[]>([]);
   let loaded = $state(false);
@@ -29,9 +26,43 @@
   /** Messages that arrived while the chat was open: only those fly in. */
   const arrived = new Set<string>();
 
+  /** A file attached here: its path is already typed into Claude's prompt; `url` previews a picture. */
+  type Shot = { name: string; url?: string };
+  let shots = $state<Shot[]>([]);
+  let attaching = $state(false);
+  let picker = $state<HTMLInputElement>();
+  // The same route the terminal's paste and drop use: saved, and its path typed into the prompt.
+  async function attach(files: Iterable<File>) {
+    attaching = true;
+    try {
+      for (const body of files) {
+        await api('sessionPaste', { params: { id: session.id }, body });
+        shots.push({ name: body.name, url: body.type.startsWith('image/') ? URL.createObjectURL(body) : undefined });
+      }
+    } catch (err) {
+      toastError(err);
+    } finally {
+      attaching = false;
+    }
+  }
+  function take(e: Event, data: DataTransfer | null) {
+    if (!canType || !data?.files.length) return;
+    e.preventDefault();
+    void attach([...data.files]);
+  }
+  // A sent picture, loaded through the API (a phone app's other machine needs its token).
+  const picture = (path: string) => (img: HTMLImageElement) => {
+    let url = '';
+    api<Blob>('image', { query: { path }, blob: true }).then(
+      (blob) => (img.src = url = URL.createObjectURL(blob)),
+      () => (img.alt = 'Picture no longer there'),
+    );
+    return () => url && URL.revokeObjectURL(url);
+  };
+
   /** Sent from here but not in the transcript yet (Claude Code writes it after the prompt hooks): shown at once.
    *  ponytail: matched by text; a prompt a hook swallows for good stays until the chat is reopened. */
-  let pending = $state<{ key: number; text: string }[]>([]);
+  let pending = $state<{ key: number; text: string; shots: Shot[] }[]>([]);
   let sent = 0;
   const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -119,19 +150,24 @@
   async function send(e: SubmitEvent) {
     e.preventDefault();
     const body = text.trim();
-    if (!body || sending) return;
+    if ((!body && !shots.length) || sending || attaching) return;
     sending = true;
     const key = ++sent;
     // A command (/compact, !ls) never comes back from the transcript as a message: no bubble for it.
-    if (!/^(\/[\w:-]+(\s|$)|!)/.test(body)) pending.push({ key, text: body });
+    if (!/^(\/[\w:-]+(\s|$)|!)/.test(body)) pending.push({ key, text: body, shots });
+    const sentShots = shots;
+    shots = [];
     text = '';
     stuck = true;
     void tick().then(toEnd);
     try {
       // Pasted (bracketed), so newlines stay in the message, and submitted by the server in one call.
-      await api('sessionPaste', { params: { id: session.id }, body: { text: body, submit: true } });
+      // Only pictures: they are in the prompt already, Enter sends them.
+      if (body) await api('sessionPaste', { params: { id: session.id }, body: { text: body, submit: true } });
+      else await api('sessionKeys', { params: { id: session.id }, body: { keys: ['Enter'] } });
     } catch (err) {
       pending = pending.filter((p) => p.key !== key);
+      shots = [...sentShots, ...shots];
       // Back into the input, ahead of anything typed meanwhile.
       text = text.trim() ? `${body}\n${text}` : body;
       store(DRAFT, text); // the chat may be closed by now, its draft effect with it
@@ -193,16 +229,33 @@
 
 <svelte:document onvisibilitychange={onvisible} />
 
+{#snippet thumbs(list: Shot[])}
+  {#each list as s, i (i)}
+    {#if s.url}<img src={s.url} alt={s.name} />{:else}<span class="file">{s.name}</span>{/if}
+  {/each}
+{/snippet}
+
 {#snippet face()}
   {#if bot?.avatar}<img class="face" src={bot.avatar} alt="" />{:else}<span class="face"><Icon name="sparkle" /></span
     >{/if}
 {/snippet}
 
-<div class="chat" class:messenger={bot}>
+<!-- Paste and drop attach files, anywhere in the chat. -->
+<div
+  class="chat"
+  class:messenger={bot}
+  role="group"
+  onpaste={(e) => take(e, e.clipboardData)}
+  ondragover={(e) => canType && e.dataTransfer?.types.includes('Files') && e.preventDefault()}
+  ondrop={(e) => take(e, e.dataTransfer)}
+>
   <div class="list" bind:this={list} {onscroll} role="log" aria-label="Conversation">
     {#each items as m, i (m.id)}
       {#if m.role === 'user'}
-        <p class="user" class:fresh={arrived.has(m.id)}>{m.text}</p>
+        <div class="user" class:fresh={arrived.has(m.id)}>
+          {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
+          <p>{m.images ? m.text.replace(/\[Image #\d+\]\s*/g, '') : m.text}</p>
+        </div>
       {:else if m.role === 'assistant' && bot}
         <!-- The avatar once per turn: at the first message after yours. -->
         {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
@@ -239,7 +292,10 @@
         </p>{/if}
     {/each}
     {#each pending as p (p.key)}
-      <p class="user fresh">{p.text}</p>
+      <div class="user fresh">
+        {@render thumbs(p.shots)}
+        <p>{p.text}</p>
+      </div>
     {/each}
     {#if live && !written}
       <div class="row fresh">
@@ -262,13 +318,31 @@
 
   {@render children?.()}
 
+  {#if canType && shots.length}
+    <!-- ponytail: no remove button, the path is already in Claude's prompt; hold uploads until send to get one. -->
+    <div class="attached" aria-label="Attached">{@render thumbs(shots)}</div>
+  {/if}
+
   {#if canType}
     <form class="input" onsubmit={send}>
-      {#if onattach}
-        <button type="button" class="round ghost" aria-label="Attach a picture" disabled={attaching} onclick={onattach}
-          ><Icon name="plus" /></button
-        >
-      {/if}
+      <button
+        type="button"
+        class="round ghost"
+        aria-label="Attach a picture"
+        disabled={attaching}
+        onclick={() => picker?.click()}><Icon name="plus" /></button
+      >
+      <input
+        bind:this={picker}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onchange={(e) => {
+          void attach([...(e.currentTarget.files ?? [])]);
+          e.currentTarget.value = '';
+        }}
+      />
       <label class="visually-hidden" for="chat-msg">Message to {bot?.name ?? 'Claude'}</label>
       <textarea
         id="chat-msg"
@@ -277,7 +351,7 @@
         placeholder="Message to {bot?.name ?? 'Claude'}…"
         enterkeyhint="enter"
         {onkeydown}></textarea>
-      {#if session.status === 'working' && !text.trim() && !held && !sending}
+      {#if session.status === 'working' && !text.trim() && !shots.length && !held && !sending}
         <button
           type="button"
           class="round stop"
@@ -288,8 +362,11 @@
           }}><Icon name="stop" /></button
         >
       {:else}
-        <button type="submit" class="round" aria-label="Send" disabled={sending || !text.trim()}
-          ><Icon name="send" /></button
+        <button
+          type="submit"
+          class="round"
+          aria-label="Send"
+          disabled={sending || attaching || (!text.trim() && !shots.length)}><Icon name="send" /></button
         >
       {/if}
     </form>
@@ -344,7 +421,41 @@
     border-radius: var(--radius-xl) var(--radius-xl) var(--radius-xs) var(--radius-xl);
     background: var(--raised);
     font-size: var(--text-base);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1-5);
+  }
+
+  .user p {
+    margin: 0;
     white-space: pre-wrap;
+  }
+
+  .user p:empty {
+    display: none;
+  }
+
+  .user img {
+    max-width: 100%;
+    max-height: 40dvh;
+    border-radius: var(--radius-md);
+  }
+
+  .attached {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) 0;
+    background: var(--panel);
+    font-size: var(--text-sm);
+  }
+
+  .attached img {
+    width: var(--size-touch);
+    height: var(--size-touch);
+    border-radius: var(--radius-md);
+    object-fit: cover;
   }
 
   .assistant {

@@ -405,9 +405,7 @@
 
     {#if chat}
       {#key open.id}
-        <ChatView session={open} bot={chatBot(open, app.bots)} onattach={() => fileInput?.click()} {attaching}
-          >{@render prompts()}</ChatView
-        >
+        <ChatView session={open} bot={chatBot(open, app.bots)}>{@render prompts()}</ChatView>
       {/key}
     {:else}
       {@render prompts()}

@@ -165,3 +165,13 @@ test('chatSince without tools keeps the conversation behind a long run of calls'
   writeFileSync(file, jsonl(user('u1', 'go'), ...calls));
   assert.deepEqual(chatSince(file, undefined, false).messages, [{ id: 'u1:0', role: 'user', text: 'go' }]);
 });
+
+test('parseChat hands a prompt the paths of its pictures', () => {
+  const out = parseChat(
+    jsonl(
+      user('u1', [{ type: 'text', text: '[Image #1] look' }, { type: 'image' }]),
+      user('u2', [{ type: 'text', text: '[Image: source: /s/pastes/a.png]' }], { isMeta: true }),
+    ),
+  );
+  assert.deepEqual(out, [{ id: 'u1:0', role: 'user', text: '[Image #1] look', images: ['/s/pastes/a.png'] }]);
+});

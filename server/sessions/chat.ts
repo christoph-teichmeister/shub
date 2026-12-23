@@ -57,6 +57,12 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
         ? entry.attachment
         : null;
     if (queued) entry.type = 'user';
+    if (entry.isMeta && entry.type === 'user' && !entry.isSidechain) {
+      // Where an attached picture was read from: the line Claude Code writes after the prompt that carried it.
+      const last = out.findLast((m) => m.role === 'user');
+      const paths = JSON.stringify(entry.message?.content ?? '').matchAll(/\[Image: source: ([^\]"]+)\]/g);
+      if (last) for (const [, path] of paths) (last.images ??= []).push(path);
+    }
     if (entry.isSidechain || entry.isMeta || (entry.type !== 'user' && entry.type !== 'assistant')) continue;
     const content = queued ? queued.prompt : entry.message?.content;
     const blocks: Record<string, any>[] =

@@ -2393,3 +2393,31 @@ test('a bot chat shows a sent message at once, gives it back when sending fails'
   await expect(log.locator('.user:not(.fresh)')).toHaveText('hello there');
   await expect(log.getByText('hello there')).toHaveCount(1);
 });
+
+test('a chat takes a picture on the desktop, sends it alone and shows it in the conversation', async ({ page }) => {
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal' };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  const { calls } = await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [awake],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/sessions/b1/messages': [{ id: 'u1', role: 'user', text: '[Image #1] old one', images: ['/s/pastes/a.png'] }],
+  });
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  await page.route('**/api/image*', (r) => r.fulfill({ body: png, contentType: 'image/png' }));
+  await page.goto('/#/p/ai-portal');
+  await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click();
+  const log = page.getByRole('log', { name: 'Conversation' });
+  await expect(log.getByRole('img', { name: 'Your attachment' })).toHaveAttribute('src', /^blob:/);
+  await expect(log).not.toContainText('[Image #1]');
+
+  await page.locator('input[type=file]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByLabel('Attached').getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(page.getByLabel('Attached')).toBeHidden();
+  await expect.poll(() => calls.filter((c) => c.path === '/api/sessions/b1/keys').length).toBe(1);
+});
