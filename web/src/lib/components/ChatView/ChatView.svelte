@@ -436,6 +436,7 @@
   }
 
   .user img {
+    align-self: flex-end;
     max-width: 100%;
     max-height: 40dvh;
     border-radius: var(--radius-md);
