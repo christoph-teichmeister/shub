@@ -2273,7 +2273,8 @@ test('an orchestrator shows its crew and "your turn" list beside the terminal', 
   await expect(panel.getByRole('link', { name: 'Ticket 12' })).toHaveAttribute('href', '#/p/ai-portal/s2');
   await expect(panel.getByRole('link', { name: 'MR !7' })).toBeVisible();
   await expect(panel.getByText('needs you')).toBeVisible();
-  await expect(panel.getByRole('link', { name: '#12 Wrong year at new year' })).toBeVisible();
+  await expect(panel.getByRole('link', { name: '#12', exact: true })).toBeVisible();
+  await expect(panel.getByText('Wrong year at new year')).toBeVisible();
   await expect(panel.getByRole('img', { name: 'Stage 2 of 4' })).toBeVisible();
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await panel.getByRole('button', { name: 'Hide crew' }).click();
