@@ -94,8 +94,10 @@ sidebar (and on the phone overview) lists them with project, status, unread mess
 `bot.md` and `memory/` are appended to the system prompt, with one chat style for every bot (short, casual, no report
 formats) that overrides style rules from your own Claude setup. The bot writes its desk and memory without asking and cannot edit
 `bot.json`, `bot.md` or its avatar; everything else
-follows your permission mode. "Fresh start" has the bot write `memory/handoff.md`, then replaces its session (offered
-when the context gets large). Code work it hands to crew sessions.
+follows your permission mode. "Fresh start" opens a new session at once
+(offered when the context gets large); the old one writes `memory/handoff.md` out of sight, the new one gets it with
+your next message, and the old one is closed. Without a handoff (interrupted, a permission question, five minutes) the
+old chat is kept as a session of the project. Code work it hands to crew sessions.
 
 A bot's chat looks like a messenger: its avatar, messages flying in, typing dots while it works, and the reply
 appearing while Claude writes it (Claude Code's `MessageDisplay` hook, so line by line, not token by token; older

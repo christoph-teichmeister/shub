@@ -18,6 +18,7 @@ writeFileSync(join(root, 'bots', 'ada', 'bot.json'), JSON.stringify({ name: 'Ada
 const bus = new EventBus();
 const sessions: Session[] = [];
 const sent: string[] = [];
+const infos: string[] = [];
 const services = {
   config: { get: () => ({ projects: [{ id: 'demo', name: 'demo', path: '/demo' }] }) },
   sessions: {
@@ -33,7 +34,13 @@ const services = {
       return session;
     },
     close: (id: string) => (sessions.find((s) => s.id === id)!.status = 'exited'),
+    unbot: (id: string, name: string) =>
+      Object.assign(
+        sessions.find((s) => s.id === id)!,
+        { bot: null, name },
+      ),
   },
+  notify: { info: (title: string) => infos.push(title) },
 } as unknown as Services;
 
 const router = new Router();
@@ -51,7 +58,10 @@ const turn = (s: Session, status: SessionStatus) => {
   bus.emit({ type: 'session.status', sessionId: s.id, status });
 };
 
-test('wake starts once; fresh start replaces the session only after the handoff was written', async () => {
+const noteOf = (id: string) => readFileSync(join(root, 'state', 'sessions', id, 'note.md'), 'utf8');
+const handoff = (text: string) => writeFileSync(join(root, 'bots', 'ada', 'memory', 'handoff.md'), text);
+
+test('wake starts once; fresh start shows the new session at once and closes the old one after its handoff', async () => {
   const [first, again] = await Promise.all([call(ROUTES.botWake), call(ROUTES.botWake)]);
   assert.equal(first.id, again.id);
   assert.equal(sessions.length, 1);
@@ -60,34 +70,49 @@ test('wake starts once; fresh start replaces the session only after the handoff 
   await assert.rejects(async () => call(ROUTES.botFresh), /busy/);
   turn(first, 'your-turn');
 
-  // Interrupted: no note, the session stays.
-  await call(ROUTES.botFresh);
-  turn(first, 'working');
-  turn(first, 'your-turn');
-  assert.equal(sessions.length, 1);
-  assert.equal(first.status, 'your-turn');
-
-  // The note was written but the turn interrupted: a later, other turn must not replace the session.
-  await call(ROUTES.botFresh);
-  turn(first, 'working');
-  writeFileSync(join(root, 'bots', 'ada', 'memory', 'handoff.md'), 'where we stand');
-  prompt = 'one more thing';
-  turn(first, 'your-turn');
-  assert.equal(sessions.length, 1);
-  prompt = HANDOFF_PROMPT;
-
   sessions.push({ id: 'crew', status: 'working', startedBy: `session:${first.id}` } as Session);
   await assert.rejects(async () => call(ROUTES.botFresh), /close the sessions/);
   sessions.pop();
 
-  await call(ROUTES.botFresh);
+  const next = await call(ROUTES.botFresh);
+  assert.notEqual(next.id, first.id);
+  assert.equal((await call(ROUTES.botWake)).id, next.id);
+  assert.match(noteOf(next.id), /still writing/);
+  turn(next, 'your-turn');
+  await assert.rejects(async () => call(ROUTES.botFresh), /still saving/);
+
   turn(first, 'working');
-  writeFileSync(join(root, 'bots', 'ada', 'memory', 'handoff.md'), 'where we stand');
+  handoff('where we stand');
   turn(first, 'your-turn');
-  await new Promise((r) => setImmediate(r));
-  assert.equal(sent.length, 3);
-  assert.equal(sessions.length, 2);
   assert.equal(first.status, 'exited');
+  assert.match(noteOf(next.id), /finished its handoff[^]*where we stand/);
+  assert.deepEqual(infos, []);
+});
+
+test('no handoff: the old chat leaves the bot and is kept', async () => {
+  const bots = () => sessions.filter((s) => s.bot === 'ada' && s.status !== 'exited');
+  // Interrupted, even though a note was written by it: a turn that answered something else.
+  let old = bots()[0];
+  let next = await call(ROUTES.botFresh);
+  turn(old, 'working');
+  handoff('half');
+  prompt = 'one more thing';
+  turn(old, 'your-turn');
+  prompt = HANDOFF_PROMPT;
+  assert.equal(old.status, 'your-turn');
+  assert.equal(old.bot, null);
+  assert.match(noteOf(next.id), /wrote no handoff/);
+  assert.equal(infos.length, 1);
+
+  // A permission question out of sight.
+  old = next;
+  turn(old, 'your-turn');
+  next = await call(ROUTES.botFresh);
+  old.pendingPermission = { tool: 'Bash' } as Session['pendingPermission'];
+  turn(old, 'needs-you');
+  assert.equal(old.bot, null);
+  assert.equal(bots().length, 1);
+  assert.equal(bots()[0].id, next.id);
 });
 
 test('a report is read only by the one who saw it', async () => {

@@ -1,5 +1,6 @@
 // Bots module: lists the bot folders, wakes a bot's session, replaces it on "Fresh start" and runs the heartbeats.
-import { mkdirSync, statSync } from 'node:fs';
+// Fresh start: the new session is there at once; the old one writes its handoff unseen and is closed then.
+import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROUTES, type Bot, type Session, type SessionStatus } from '../../shared/api.ts';
 import { HttpError, requireRight, requireUser } from '../api/router.ts';
@@ -8,10 +9,24 @@ import { chatSince } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
 import type { ShubModule } from '../module.ts';
 import type { Services } from '../services.ts';
-import { avatarUrl, AVATAR_MAX, botProject, botsDir, inHours, listBots, readBot } from './files.ts';
+import {
+  avatarUrl,
+  AVATAR_MAX,
+  botProject,
+  botsDir,
+  inHours,
+  listBots,
+  noteFile,
+  readBot,
+  writeNote,
+} from './files.ts';
 import { readDesk } from './desk.ts';
 import { botProfile, createBot, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
 import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } from './heartbeat.ts';
+
+/** An old session that has not written its handoff by then is kept for the user. */
+const HANDOFF_MS = 5 * 60_000;
+const HANDOFF_MAX = 20_000;
 
 /** A turn is over (or never began). "needs you" without a permission question is one too (a handed-over command). */
 const idle = (s: Session): boolean =>
@@ -81,7 +96,6 @@ export function create(
     const before = sessionOf(slug);
     // Enter would answer the dialog instead.
     if (before?.pendingPermission) throw new HttpError(409, 'the bot waits for a permission: open the chat first');
-    if (before && leaving.has(before.id)) throw new HttpError(409, 'the bot starts fresh, try again in a moment');
     // A wake under way does not carry this text.
     await waking.get(slug);
     const running = sessionOf(slug);
@@ -119,32 +133,77 @@ export function create(
     changed();
   });
 
-  // Bots writing their handoff: session id -> when asked, and whether the turn began.
-  const leaving = new Map<string, { slug: string; at: number; actor: string; busy: boolean }>();
+  // Old sessions writing their handoff, by id.
+  interface Leaving {
+    slug: string;
+    next: string;
+    at: number;
+    actor: string;
+    busy: boolean;
+    timer: NodeJS.Timeout;
+  }
+  const leaving = new Map<string, Leaving>();
+  const note = (sessionId: string, text: string) => writeNote(noteFile(ctx.paths.stateDir, sessionId), text);
+
+  /** Out of the bot, into the project's list: nothing may get lost, and nothing may be out of sight. */
+  function keep(id: string, actor: string): boolean {
+    const session = services.sessions.list().find((s) => s.id === id);
+    if (session) services.sessions.unbot(id, `${session.name} (old chat)`, actor);
+    return !!session;
+  }
+
+  function giveUp(id: string): void {
+    const pending = leaving.get(id);
+    if (!pending) return;
+    leaving.delete(id);
+    clearTimeout(pending.timer);
+    if (!keep(id, pending.actor)) return;
+    note(
+      pending.next,
+      `Your previous session wrote no handoff. Its conversation is kept as session ${id}; do not rely on memory/handoff.md being current.`,
+    );
+    services.notify.info(
+      'No handoff written',
+      'The old chat of the bot is kept in its project.',
+      '/',
+      `bot-${pending.slug}`,
+    );
+  }
+
   ctx.bus.on((e) => {
     if (e.type !== 'session.status') return;
     const pending = leaving.get(e.sessionId);
     if (!pending) return;
     if (e.status === 'working') pending.busy = true;
     const session = services.sessions.list().find((s) => s.id === e.sessionId);
-    if (!session || !idle(session)) return;
-    // Only the turn that answered the handoff request counts: after an interrupted one, a later turn must not
-    // replace the session and lose what was said since.
+    if (!session) return;
+    // A question or a stopped Claude: nobody would see either in a session that is out of sight.
+    if (session.status === 'paused' || (session.status === 'needs-you' && session.pendingPermission))
+      return giveUp(e.sessionId);
+    if (!idle(session)) return;
+    // Only the turn that answered the handoff request counts.
     const asked = prompted(session).startsWith(HANDOFF_PROMPT.slice(0, 40));
-    const handoff = statSync(join(dir(), pending.slug, 'memory', 'handoff.md'), { throwIfNoEntry: false });
+    const file = join(dir(), pending.slug, 'memory', 'handoff.md');
+    const handoff = statSync(file, { throwIfNoEntry: false });
     const written = asked && !!handoff && handoff.mtimeMs >= pending.at;
-    if (!written && !pending.busy) return;
+    if (!written) return pending.busy ? giveUp(e.sessionId) : undefined;
     leaving.delete(e.sessionId);
-    // A turn that ended without the note (interrupted, refused) keeps the session: nothing may get lost.
-    if (!written) return;
-    // New first: a failed start keeps the old one.
-    start(pending.slug, pending.actor, e.sessionId)
-      .then(() => services.sessions.close(e.sessionId, pending.actor))
-      .catch((err) => {
-        console.error(`shub: fresh start of bot ${pending.slug} failed`, err);
-        services.notify.info('Fresh start failed', (err as Error).message, '/', `bot-${pending.slug}`);
-      });
+    clearTimeout(pending.timer);
+    note(
+      pending.next,
+      `Your previous session just finished its handoff (memory/handoff.md, newer than what your memory above says):\n\n${readFileSync(file, 'utf8').slice(0, HANDOFF_MAX)}`,
+    );
+    services.sessions.close(e.sessionId, pending.actor);
   });
+
+  /** Old sessions a restart of shub left behind: still the bot's, but never to be seen as such again. */
+  function tidy(slug: string): void {
+    const old = services.sessions
+      .list()
+      .filter((s) => s.bot === slug)
+      .slice(0, -1);
+    for (const s of old) if (!leaving.has(s.id)) keep(s.id, 'shub:bots');
+  }
 
   async function fresh(slug: string, actor: string): Promise<Session> {
     bot(slug);
@@ -157,9 +216,20 @@ export function create(
       throw new HttpError(409, 'close the sessions the bot started first, they report back to this one');
     // Nothing was said yet: nothing to remember.
     if (session.status === 'new') return session;
-    leaving.set(session.id, { slug, at: Date.now() - 1000, actor, busy: false });
+    // Two would write memory/handoff.md over each other.
+    if ([...leaving.values()].some((p) => p.slug === slug))
+      throw new HttpError(409, 'the last chat is still saving its notes, try again in a moment');
+    // New first: a failed start keeps the old one as it is.
+    const next = await start(slug, actor, session.id);
+    note(
+      next.id,
+      'Your previous session is still writing memory/handoff.md. What your memory above says there may be outdated; you get the new one with a later message.',
+    );
+    const timer = setTimeout(() => giveUp(session.id), HANDOFF_MS);
+    timer.unref();
+    leaving.set(session.id, { slug, next: next.id, at: Date.now() - 1000, actor, busy: false, timer });
     services.sessions.submitText(session.id, HANDOFF_PROMPT);
-    return session;
+    return next;
   }
 
   const heartbeat = new Heartbeat(
@@ -182,8 +252,10 @@ export function create(
   const beat = () => {
     // In a timer: an unreadable bots folder must not end shub.
     try {
-      for (const b of listBots(dir()))
+      for (const b of listBots(dir())) {
+        tidy(b.slug);
         heartbeat.beat(b).catch((err) => console.error(`shub: heartbeat of bot ${b.slug}`, err));
+      }
     } catch (err) {
       console.error('shub: heartbeat', err);
     }
@@ -283,7 +355,14 @@ export function create(
         });
         router.add(ROUTES.botFresh, (req) => {
           requireUser(req.caller);
-          return fresh(req.params.slug, req.caller.id);
+          const { slug } = req.params;
+          // Shared with botWake: a second click or an opening device must not start a second new session.
+          let running = waking.get(slug);
+          if (!running) {
+            running = fresh(slug, req.caller.id).finally(() => waking.delete(slug));
+            waking.set(slug, running);
+          }
+          return running;
         });
       },
     },

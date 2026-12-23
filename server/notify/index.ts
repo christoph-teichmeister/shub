@@ -186,6 +186,8 @@ export class NotifyService implements Notify {
     // Not your turn: an orchestrator (board, or a working crew) or a crew member whose turn goes to its
     // orchestrator, unless it wrote something for you.
     const all = this.#services.sessions.list();
+    // A bot's replaced session finishing its handoff is nothing for the user.
+    if (session.bot && all.filter((s) => s.bot === session.bot).at(-1)?.id !== session.id) return;
     const notYours =
       !session.todos?.length &&
       (!!session.board ||

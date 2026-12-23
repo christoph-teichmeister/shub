@@ -328,11 +328,13 @@ export const readReport = (slug: string, at: string) =>
 export const openedChat = (slug: string, unread: string) =>
   api('botSeen', { params: { slug }, query: { unread } }).catch(() => {});
 
-export const freshStart = (s: Session) =>
-  api('botFresh', { params: { slug: s.bot! } }).then(
-    () => toast(`${s.name} saves what it learned, then starts fresh`),
-    toastError,
-  );
+export async function freshStart(s: Session): Promise<void> {
+  const next = await api<Session>('botFresh', { params: { slug: s.bot! } }).catch(toastError);
+  if (!next) return;
+  upsert(app.sessions, next);
+  location.hash = sessionHref(next);
+  if (next.id !== s.id) toast(`${s.name} starts fresh; the old chat saves its notes in the background`);
+}
 
 export const loadProjects = async () => (app.projects = (await guard(api<ProjectView[]>('projects'))) ?? app.projects);
 let prunedKeys = false;

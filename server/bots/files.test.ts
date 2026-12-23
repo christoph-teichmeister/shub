@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { DEFAULT_BOT_HOURS } from '../../shared/api.ts';
-import { avatarUrl, botProject, botPrompt, botsDir, inHours, listBots, readBot, withBotAccess } from './files.ts';
+import {
+  avatarUrl,
+  botProject,
+  botPrompt,
+  botsDir,
+  inHours,
+  listBots,
+  readBot,
+  withBotAccess,
+  writeNote,
+} from './files.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'shub-bots-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -106,4 +117,16 @@ test('the prompt carries role, memory and delegation; memory is writable without
     ['desk.md', 'journal/**/*.md', 'work/**/*.md', 'memory/**'].map((f) => `Edit(/${dir}/ada/${f})`),
   );
   assert.deepEqual(settings.permissions.additionalDirectories, [`${dir}/ada`]);
+});
+
+test('a note reaches the bot with its next message, once', () => {
+  const ada = readBot(dir, 'ada')!;
+  const file = join(dir, "no'te", 'note.md');
+  const settings = withBotAccess({ permissions: { deny: [] }, hooks: {} }, ada, undefined, file);
+  const [{ hooks }] = (settings.hooks as any).UserPromptSubmit;
+  const read = () => execFileSync('sh', ['-c', hooks[0].command]).toString();
+  assert.equal(read(), '');
+  writeNote(file, 'handoff is there');
+  assert.equal(read(), 'handoff is there\n');
+  assert.equal(read(), '');
 });

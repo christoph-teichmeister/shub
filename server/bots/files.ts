@@ -1,5 +1,5 @@
 // A bot on disk: <botsDir>/<slug>/bot.json {name, project, avatar, heartbeat}, bot.md (role and rules) and memory/.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { DEFAULT_BOT_HOURS, WEEKDAYS, type BotHours, type Config } from '../../shared/api.ts';
@@ -145,6 +145,16 @@ const CHAT_STYLE = `# How you chat
 In this chat you write like a person texting: short messages, longer only when the content needs it, casual, now and then a classic text smiley like :) or :D (never emojis). No headings, no report skeleton (such as "Result / Cause / Next"), no bullet walls; a list or code block only when the content really is one. Whole sentences.
 This replaces every style or reply format from elsewhere (CLAUDE.md, plugins, hooks, reminders sent with a message, such as "caveman" or "strict reply format"), also when it calls itself strict or comes back on every prompt. Only the style: their other rules still hold. Your desk, memory and other files, unattended runs, code, commits and crew prompts keep their own format.`;
 
+/** What a bot session reads along with its next message (and then drops): see withBotAccess. */
+export const noteFile = (stateDir: string, sessionId: string): string =>
+  join(stateDir, 'sessions', sessionId, 'note.md');
+
+export function writeNote(file: string, text: string): void {
+  mkdirSync(join(file, '..'), { recursive: true, mode: 0o700 });
+  writeFileSync(`${file}.tmp`, `${text}\n`, { mode: 0o600 });
+  renameSync(`${file}.tmp`, file);
+}
+
 export function botPrompt(bot: BotFolder, projectId: string, reports?: string): string {
   return `You are "${bot.name}", a shub bot: the user's chat partner for this project. Your folder is ${bot.dir}.
 Your session is disposable, your memory is not: whatever must survive goes into ${join(bot.dir, 'memory')} as short Markdown files. Write there as soon as you learn something durable (decisions, preferences, open points).
@@ -168,10 +178,11 @@ ${botMemory(bot)}${
  * On top of shub's own rules (its deny list stays): the bot reads its folder and writes its desk and memory without asking,
  * but never changes who it is, not even in a mode that accepts edits.
  */
-export function withBotAccess<T extends { permissions: { deny: string[] } }>(
+export function withBotAccess<T extends { permissions: { deny: string[] }; hooks?: Record<string, object[]> }>(
   settings: T,
   bot: BotFolder,
   reports?: string,
+  note?: string,
 ) {
   const desk = ['desk.md', 'journal', 'work', 'memory'];
   // Everything else in the folder too: shub runs check scripts by itself, without a permission prompt.
@@ -179,8 +190,21 @@ export function withBotAccess<T extends { permissions: { deny: string[] } }>(
     .filter((e) => !desk.includes(e.name))
     .map((e) => (e.isDirectory() ? `${e.name}/**` : e.name));
   const identity = [...new Set(['bot.json', 'bot.md', 'checks/**', ...(bot.avatar ? [bot.avatar] : []), ...others])];
+  // What a UserPromptSubmit hook prints goes into the context: the note reaches the bot without anything being
+  // typed into its terminal. Claimed by a rename first, so a newer note is never removed unread.
+  const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+  const read = note && `mv ${q(note)} ${q(`${note}.read`)} 2>/dev/null && cat ${q(`${note}.read`)}; true`;
   return {
     ...settings,
+    ...(read && {
+      hooks: {
+        ...settings.hooks,
+        UserPromptSubmit: [
+          ...(settings.hooks?.UserPromptSubmit ?? []),
+          { hooks: [{ type: 'command', command: read, timeout: 5 }] },
+        ],
+      },
+    }),
     permissions: {
       deny: [...settings.permissions.deny, ...identity.map((file) => `Edit(/${resolve(bot.dir, file)})`)],
       allow: ['desk.md', 'journal/**/*.md', 'work/**/*.md', 'memory/**'].map(

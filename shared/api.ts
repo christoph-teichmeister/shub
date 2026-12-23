@@ -988,7 +988,7 @@ export const ROUTES = {
   botTell: 'POST /api/bots/:slug/tell', // { text } (a call-in) or { question, choice }: typed into the bot's session; user only
   botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>: opened the chat; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
-  botFresh: 'POST /api/bots/:slug/fresh', // the bot writes memory/handoff.md, then its session is replaced; user only
+  botFresh: 'POST /api/bots/:slug/fresh', // -> the new Session at once; the old one writes memory/handoff.md, then is closed; user only
   botProfile: 'GET /api/bots/:slug/profile', // -> BotProfile; user only, as are the writes below
   botSave: 'PATCH /api/bots/:slug', // { base: BotProfile.version, name?, hours?, checks? } writes bot.json
   botFileSave: 'PUT /api/bots/:slug/file', // { path: 'bot.md' | 'memory/…', text, base: BotFile.version | null }
