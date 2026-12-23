@@ -8,7 +8,8 @@ import { chatSince } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
 import type { ShubModule } from '../module.ts';
 import type { Services } from '../services.ts';
-import { avatarUrl, botProject, botsDir, listBots, readBot } from './files.ts';
+import { avatarUrl, AVATAR_MAX, botProject, botsDir, listBots, readBot } from './files.ts';
+import { botProfile, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
 import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } from './heartbeat.ts';
 
 /** A turn is over (or never began). "needs you" without a permission question is one too (a handed-over command). */
@@ -174,6 +175,36 @@ export function create(
             writeState(ctx.paths.stateDir, slug, { ...state, report: undefined });
             changed();
           }
+          return { ok: true };
+        });
+        router.add(ROUTES.botProfile, (req) => {
+          requireUser(req.caller);
+          return botProfile(bot(req.params.slug), ctx.paths.stateDir);
+        });
+        // Writes: not GET, so a paired phone needs Control, as for typing into a terminal.
+        router.add(ROUTES.botSave, async (req) => {
+          requireUser(req.caller);
+          saveSettings(bot(req.params.slug), (await req.json<object | null>()) ?? {});
+          changed();
+          return { ok: true };
+        });
+        router.add(ROUTES.botFileSave, async (req) => {
+          requireUser(req.caller);
+          const body = await req.json<{ path: string; text: string; base: string | null } | null>();
+          const { path, text, base } = body ?? ({} as NonNullable<typeof body>);
+          saveFile(bot(req.params.slug), path, text, base);
+          return { ok: true };
+        });
+        router.add(ROUTES.botFileDelete, (req) => {
+          requireUser(req.caller);
+          deleteFile(bot(req.params.slug), req.query.get('path'), req.query.get('base'));
+          return { ok: true };
+        });
+        router.add(ROUTES.botAvatar, async (req) => {
+          requireUser(req.caller);
+          const data = await req.body(AVATAR_MAX);
+          saveAvatar(bot(req.params.slug), req.raw.headers['content-type'], data);
+          changed();
           return { ok: true };
         });
         router.add(ROUTES.botFresh, (req) => {

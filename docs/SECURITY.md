@@ -50,6 +50,11 @@ A bot's `bot.md` and `memory/` are part of its system prompt: whoever can write 
 instance) steers the bot. Its session may read the bot folder and edit `memory/` without asking; nothing else is
 widened, and only the user wakes or replaces a bot.
 
+**The profile page** edits the bot folder: only the user (never a session, plugin or bot), and a paired phone only at
+Control, the level that may type into a terminal, because a saved check is a command shub runs. It writes `bot.json`,
+`bot.md`, `memory/` and the avatar, refuses symlinks and paths outside the folder, and shows an uploaded SVG only as
+an image, where its scripts do not run.
+
 **Heartbeat checks** (`heartbeat.checks` in `bot.json`) are shell commands shub runs every ten minutes as your user,
 with no prompt: whoever can write `bot.json` or the scripts it names runs code on this machine. Keep the bots folder
 as private as your shell profile. The bot's session is denied edits with Claude's
