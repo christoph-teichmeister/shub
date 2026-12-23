@@ -41,6 +41,8 @@ export interface HeartbeatState {
   /** Unattended runs that failed in a row. */
   runFails?: number;
   day: string;
+  /** When the newest reply or report came that the user has not opened the chat for. */
+  unread?: string;
   wakes: number;
   /** What the user has not read yet. */
   report?: { at: string; text: string };
@@ -288,6 +290,7 @@ export class Heartbeat {
       const dir = reportsDir(stateDir, bot.slug);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       writeFileSync(join(dir, `${at.replaceAll(':', '-')}.md`), answer, { mode: 0o600 });
+      after.unread = at;
       // Unread reports add up, the newest first.
       after.report = {
         at,

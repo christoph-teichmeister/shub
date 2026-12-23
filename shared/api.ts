@@ -341,6 +341,8 @@ export interface Bot {
   avatar?: string;
   /** What its heartbeat found and the user has not read: the bot needs you. */
   report?: { at: string; text: string };
+  /** When the newest chat reply or report came that the user has not opened. */
+  unread?: string;
 }
 
 /** A file of a bot's folder. `version` names what was read; a write must give it back. null: not there. */
@@ -951,7 +953,7 @@ export const ROUTES = {
 
   sessions: 'GET /api/sessions',
   bots: 'GET /api/bots', // -> Bot[]
-  botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; user only
+  botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>: opened the chat; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // the bot writes memory/handoff.md, then its session is replaced; user only
   botProfile: 'GET /api/bots/:slug/profile', // -> BotProfile; user only, as are the writes below

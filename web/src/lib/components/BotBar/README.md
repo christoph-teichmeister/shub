@@ -13,4 +13,4 @@ The line under a bot's chat.
 | `report`     | `{at, text}` | Unread heartbeat report, shown as plain text above        |
 | `onread`     | `() => void` | "Got it" on the report                                    |
 
-States: quiet, large context, permission question, busy, unread report.
+States: quiet, large context, permission question, busy, unread report. While shown and visible it marks `unread` as seen.

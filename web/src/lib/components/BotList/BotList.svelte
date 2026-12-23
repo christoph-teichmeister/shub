@@ -16,11 +16,13 @@
       <button
         type="button"
         class="bot {state}"
+        class:unread={bot.unread}
         aria-current={selected ? 'page' : undefined}
         onclick={() => onopen(bot)}
       >
         {#if bot.avatar}<img src={bot.avatar} alt="" />{:else}<span class="fallback"><Icon name="sparkle" /></span>{/if}
         <span class="name">{bot.name}</span>
+        {#if bot.unread}<span class="dot" role="img" aria-label="Unread messages"></span>{/if}
         <span class="state">{BOT_STATE_LABEL[state]}</span>
       </button>
     </li>
@@ -90,6 +92,22 @@
     font-weight: var(--weight-semibold);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .bot.unread {
+    color: var(--fg);
+  }
+
+  .unread .name {
+    font-weight: var(--weight-bold);
+  }
+
+  .dot {
+    flex: none;
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: var(--radius-round);
+    background: var(--primary);
   }
 
   .state {

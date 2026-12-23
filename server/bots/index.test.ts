@@ -104,3 +104,30 @@ test('a report is read only by the one who saw it', async () => {
   await seen('T2');
   assert.equal(readState(state, 'ada').report, undefined);
 });
+
+test('a finished turn is unread until the chat was opened', async () => {
+  const state = join(root, 'state');
+  const session = sessions.at(-1)!;
+  const unread = () => readState(state, 'ada').unread;
+  writeState(state, 'ada', { ...readState(state, 'ada'), unread: undefined });
+  turn(session, 'your-turn');
+  assert.equal(unread(), undefined);
+  turn(session, 'working');
+  turn(session, 'your-turn');
+  const at = unread()!;
+  assert.ok(at);
+  const found = router.match('POST', '/api/bots/ada/seen')!;
+  const seen = (unread: string) =>
+    found.route.handler(
+      {
+        caller: { kind: 'user', id: 'user', rights: [] },
+        params: found.params,
+        query: new URLSearchParams({ unread }),
+      } as never,
+      undefined as never,
+    );
+  await seen('older');
+  assert.equal(unread(), at);
+  await seen(at);
+  assert.equal(unread(), undefined);
+});

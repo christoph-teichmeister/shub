@@ -2421,3 +2421,18 @@ test('a chat takes a picture on the desktop, sends it alone and shows it in the 
   await expect(page.getByLabel('Attached')).toBeHidden();
   await expect.poll(() => calls.filter((c) => c.path === '/api/sessions/b1/keys').length).toBe(1);
 });
+
+test('an unread bot message is marked until its chat is opened', async ({ page }) => {
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', unread: '2026-01-01T00:00:00.000Z' };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  const { calls } = await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [awake],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+  });
+  await page.goto('/#/p/ai-portal');
+  const list = page.getByRole('list', { name: 'Bots' });
+  await expect(list.getByRole('img', { name: 'Unread messages' })).toBeVisible();
+  await list.getByRole('button', { name: /Ada/ }).click();
+  await expect.poll(() => calls.some((c) => c.path.startsWith('/api/bots/ada/seen'))).toBe(true);
+});
