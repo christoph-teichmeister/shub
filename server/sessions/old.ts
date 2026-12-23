@@ -15,9 +15,14 @@ export const claudeDir = (): string => process.env.CLAUDE_CONFIG_DIR ?? join(hom
 /** Claude's folder name for a cwd: every non-alphanumeric char becomes "-" (checked against ~/.claude/projects). */
 export const encodeCwd = (cwd: string): string => cwd.replace(/[^A-Za-z0-9]/g, '-');
 
-/** Real prompts only: no meta entries, tool results or `<command-name>` style wrappers. */
-function promptText(entry: { type?: string; isMeta?: boolean; message?: { content?: unknown } }): string | null {
-  if (entry.type !== 'user' || entry.isMeta) return null;
+/** Real prompts only: no meta entries, compaction summaries, tool results or `<command-name>` style wrappers. */
+function promptText(entry: {
+  type?: string;
+  isMeta?: boolean;
+  isCompactSummary?: boolean;
+  message?: { content?: unknown };
+}): string | null {
+  if (entry.type !== 'user' || entry.isMeta || entry.isCompactSummary) return null;
   const content = entry.message?.content;
   const text =
     typeof content === 'string'

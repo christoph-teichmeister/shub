@@ -36,6 +36,22 @@ test('parseChat keeps a prompt that merely starts with "<"', () => {
   assert.deepEqual(out, [{ id: 'u1:0', role: 'user', text: '<b>x</b> please' }]);
 });
 
+test('parseChat hides what a compaction writes: the summary and the /compact command', () => {
+  const out = parseChat(
+    jsonl(
+      user('u1', 'Fix the login'),
+      { type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted' },
+      user('u2', 'This session is being continued from a previous conversation. Summary: invented.', {
+        isCompactSummary: true,
+      }),
+      user('u3', '<local-command-caveat>x</local-command-caveat>', { isMeta: true }),
+      user('u4', '<command-name>/compact</command-name>'),
+      user('u5', '<local-command-stdout>Compacted</local-command-stdout>'),
+    ),
+  );
+  assert.deepEqual(out, [{ id: 'u1:0', role: 'user', text: 'Fix the login' }]);
+});
+
 test('parseChat survives a cut first line, an orphan result and a repeated tool id', () => {
   const out = parseChat(
     '{"type":"assistant","message":{"content":[{"type":"tex\n' +

@@ -130,6 +130,7 @@ test('transcript summary counts real prompts only', () => {
     { type: 'user', message: { content: [{ type: 'text', text: 'Fix the login' }] } },
     { type: 'assistant', message: { content: [{ type: 'text', text: 'ok' }] } },
     { type: 'user', message: { content: [{ type: 'tool_result', content: 'x' }] } },
+    { type: 'user', isCompactSummary: true, message: { content: 'Summary of the earlier conversation' } },
     { type: 'user', message: { content: 'and the tests' } },
   ];
   const jsonl = lines.map((l) => JSON.stringify(l)).join('\n') + '\n{"broken';
