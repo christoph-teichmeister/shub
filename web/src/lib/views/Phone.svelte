@@ -32,6 +32,7 @@
   import {
     freshStart,
     readReport,
+    openedChat,
     openBot,
     app,
     childrenOf,
@@ -342,9 +343,12 @@
 
     {#snippet prompts()}
       {#if open.bot}
-        {@const report = app.bots.find((b) => b.slug === open.bot)?.report}
+        {@const bot = app.bots.find((b) => b.slug === open.bot)}
+        {@const report = bot?.report}
         <BotBar
           {report}
+          unread={bot?.unread}
+          onseen={(at) => void openedChat(open.bot!, at)}
           onread={() => void readReport(open.bot!, report!.at)}
           large={contextLarge(open.context)}
           busy={open.status === 'working' || !!open.pendingPermission}

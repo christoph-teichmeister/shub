@@ -54,6 +54,7 @@
     compact,
     freshStart,
     readReport,
+    openedChat,
     sendKeys,
     sessionHref,
     sessionsOf,
@@ -438,9 +439,12 @@
 
 {#snippet botBar(s: Session)}
   {@const ask = !botTerminals[s.id] && s.pendingPermission && !s.pendingPermission.questions}
-  {@const report = app.bots.find((b) => b.slug === s.bot)?.report}
+  {@const bot = app.bots.find((b) => b.slug === s.bot)}
+  {@const report = bot?.report}
   <BotBar
     {report}
+    unread={bot?.unread}
+    onseen={(at) => void openedChat(s.bot!, at)}
     onread={() => void readReport(s.bot!, report!.at)}
     large={contextLarge(s.context)}
     permission={ask ? `${s.pendingPermission!.tool} · ${s.pendingPermission!.summary}` : undefined}

@@ -66,6 +66,20 @@ export function create(
     return services.sessions.resume(session.id, actor);
   }
 
+  const changed = () => ctx.bus.emit({ type: 'bots.changed' });
+  // Bot turns under way: one that ends is a message the user has not seen.
+  const turns = new Set<string>();
+  ctx.bus.on((e) => {
+    if (e.type !== 'session.status') return;
+    if (e.status === 'working') return void turns.add(e.sessionId);
+    if (!turns.delete(e.sessionId) || !['your-turn', 'waiting', 'needs-you'].includes(e.status)) return;
+    const slug = services.sessions.list().find((s) => s.id === e.sessionId)?.bot;
+    // The answer to a fresh start's handoff request says nothing to the user.
+    if (!slug || leaving.has(e.sessionId)) return;
+    writeState(ctx.paths.stateDir, slug, { ...readState(ctx.paths.stateDir, slug), unread: new Date().toISOString() });
+    changed();
+  });
+
   // Bots writing their handoff: session id -> when asked, and whether the turn began.
   const leaving = new Map<string, { slug: string; at: number; actor: string; busy: boolean }>();
   ctx.bus.on((e) => {
@@ -109,7 +123,6 @@ export function create(
     return session;
   }
 
-  const changed = () => ctx.bus.emit({ type: 'bots.changed' });
   const heartbeat = new Heartbeat(
     {
       stateDir: ctx.paths.stateDir,
@@ -157,6 +170,7 @@ export function create(
             projectId: botProject(b, projects)?.id ?? null,
             avatar: avatarUrl(b),
             report: readState(ctx.paths.stateDir, b.slug).report,
+            unread: readState(ctx.paths.stateDir, b.slug).unread,
           }));
         });
         router.add(ROUTES.botWake, (req) => {
@@ -174,8 +188,14 @@ export function create(
           const { slug } = bot(req.params.slug);
           const state = readState(ctx.paths.stateDir, slug);
           // Only what the user saw: a report that arrived meanwhile stays.
-          if (state.report && state.report.at === req.query.get('at')) {
-            writeState(ctx.paths.stateDir, slug, { ...state, report: undefined });
+          const report = state.report && state.report.at === req.query.get('at');
+          const unread = state.unread && state.unread === req.query.get('unread');
+          if (report || unread) {
+            writeState(ctx.paths.stateDir, slug, {
+              ...state,
+              report: report ? undefined : state.report,
+              unread: unread ? undefined : state.unread,
+            });
             changed();
           }
           return { ok: true };

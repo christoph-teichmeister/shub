@@ -15,9 +15,30 @@
     /** What the heartbeat found and the user has not read. */
     report?: { at: string; text: string };
     onread?: () => void;
+    /** `Bot.unread`: this bar is only there while the chat is open, so it counts as seen once visible. */
+    unread?: string;
+    onseen?: (unread: string) => void;
   }
-  let { large, permission, busy = false, onfresh, onview, terminal = false, report, onread }: Props = $props();
+  let {
+    large,
+    permission,
+    busy = false,
+    onfresh,
+    onview,
+    terminal = false,
+    report,
+    onread,
+    unread,
+    onseen,
+  }: Props = $props();
+
+  let visibility = $state<DocumentVisibilityState>('visible');
+  $effect(() => {
+    if (unread && visibility === 'visible') onseen?.(unread);
+  });
 </script>
+
+<svelte:document bind:visibilityState={visibility} />
 
 {#if report}
   <section class="report" aria-label="Heartbeat report">

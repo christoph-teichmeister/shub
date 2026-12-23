@@ -728,11 +728,12 @@
         type="button"
         class="rail-item"
         class:selected={active?.bot === bot.slug}
-        title="{bot.name} · {BOT_STATE_LABEL[botState(bot, app.sessions)]}"
-        aria-label={bot.name}
+        title="{bot.name} · {BOT_STATE_LABEL[botState(bot, app.sessions)]}{bot.unread ? ' · unread' : ''}"
+        aria-label={bot.unread ? `${bot.name}, unread messages` : bot.name}
         onclick={() => openBot(bot)}
       >
         {#if bot.avatar}<img class="rail-bot" src={bot.avatar} alt="" />{:else}<Icon name="sparkle" />{/if}
+        {#if bot.unread}<span class="rail-dot rail-unread"></span>{/if}
       </button>
     {/each}
     {#if needsYouTotal}
@@ -1074,6 +1075,13 @@
     border-color: var(--status-needs-you);
     background: var(--status-needs-you);
     color: var(--on-accent);
+  }
+
+  .rail-unread {
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: var(--radius-round);
+    background: var(--primary);
   }
 
   .rail-dot {
