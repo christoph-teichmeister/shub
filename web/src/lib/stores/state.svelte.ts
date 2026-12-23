@@ -19,7 +19,7 @@ import type {
 } from '../../../../shared/api.ts';
 import { API_VERSION, TERMINAL_SETTINGS_DEFAULTS, terminalSettingsError } from '../../../../shared/api.ts';
 import { childStart } from '../children.ts';
-import { blocksYou, placeSessions } from '../status.ts';
+import { blocksYou, placeSessions, bossOf } from '../status.ts';
 import { store, stored, storedJson } from '../stored.ts';
 import { pruneSessionKeys } from './views.svelte.ts';
 import { applyTheme, findTheme } from '../tokens/tokens.ts';
@@ -215,7 +215,13 @@ export function rolledUp(s: Session): Session {
   const hot =
     kids.find((k) => k.status === 'needs-you') ??
     (s.status !== 'needs-you' && s.status !== 'working' ? kids.find((k) => k.status === 'working') : undefined);
-  return hot ? { ...s, status: hot.status } : s;
+  const own = hot ? { ...s, status: hot.status } : s;
+  // Its turn is over but its crew still works, and it left nothing for you: not your turn.
+  const crewWorking =
+    own.status === 'your-turn' &&
+    !own.todos?.length &&
+    app.sessions.some((c) => c.status === 'working' && bossOf(c, app.sessions) === s.id);
+  return crewWorking ? { ...own, status: 'working', crewWorking } : own;
 }
 
 /** Sidebar order, where a pane that needs you counts for its session; the sessions themselves stay as they are. */

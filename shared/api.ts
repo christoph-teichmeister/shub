@@ -349,6 +349,8 @@ export interface Session {
   todos?: string[];
   /** The progress board an orchestrator wrote (`shub session board`), shown in its crew panel. */
   board?: Board | null;
+  /** Set by the web app: its own turn is over, but sessions it started are still working. */
+  crewWorking?: boolean;
   createdAt: string;
   lastActivityAt: string;
   /** When the session entered its current status; repeated writes of the same status keep it. */
