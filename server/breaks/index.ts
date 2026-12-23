@@ -31,6 +31,16 @@ export const carriesLoad = (s: { kind: string; status: string; startedBy: string
   !s.automated &&
   (s.status === 'working' || s.status === 'needs-you');
 
+/** Orchestration runs itself: the started sessions and their orchestrators (they started one, or have a board). */
+export function orchestration(list: { id: string; startedBy: string; board?: unknown }[]): Set<string> {
+  const ids = new Set<string>();
+  for (const s of list) {
+    if (s.board) ids.add(s.id);
+    if (s.startedBy.startsWith('session:')) ids.add(s.id).add(s.startedBy.slice('session:'.length));
+  }
+  return ids;
+}
+
 export const isNear = (load: Load, s: BreaksSettings): boolean =>
   load.sessions >= s.sessions * NEAR ||
   load.decisions >= s.decisionsPerHour * NEAR ||
@@ -82,20 +92,23 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
     }
   };
 
-  const load = (now: number): Load => ({
-    sessions: services.sessions.list().filter(carriesLoad).length,
-    decisions: (
-      db
-        .prepare(
-          `SELECT COUNT(*) AS n FROM stats_events WHERE kind = 'asked' AND ts >= ?
-           AND session NOT IN (SELECT id FROM sessions WHERE automated = 1)`,
-        )
-        .get(Math.max(now - 3600_000, decisionsSince)) as {
-        n: number;
-      }
-    ).n,
-    minutes: lastSeen && now - lastSeen <= GAP_MS ? Math.floor((now - streakStart) / 60_000) : 0,
-  });
+  const load = (now: number): Load => {
+    const list = services.sessions.list();
+    const skip = orchestration(list);
+    for (const s of list) if (s.automated) skip.add(s.id);
+    return {
+      sessions: list.filter((s) => !skip.has(s.id) && carriesLoad(s)).length,
+      decisions: (
+        db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM stats_events WHERE kind = 'asked' AND ts >= ?
+             AND session NOT IN (SELECT value FROM json_each(?))`,
+          )
+          .get(Math.max(now - 3600_000, decisionsSince), JSON.stringify([...skip])) as { n: number }
+      ).n,
+      minutes: lastSeen && now - lastSeen <= GAP_MS ? Math.floor((now - streakStart) / 60_000) : 0,
+    };
+  };
 
   const state = (now = Date.now()): BreaksState => {
     const settings = services.config.get().breaks;
