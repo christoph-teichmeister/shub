@@ -2445,6 +2445,13 @@ test('a bot chat shows a sent message at once, gives it back when sending fails'
   await expect(input).toHaveValue('');
   await expect(log.getByText('hello there')).toHaveCount(1);
 
+  // The bot reads first: no typing dots at once, though it works already.
+  events.send(JSON.stringify({ type: 'session.status', sessionId: 'b1', status: 'working' }));
+  await expect(page.getByRole('button', { name: 'Stop Claude' })).toBeVisible();
+  const typing = page.getByRole('status').filter({ hasText: 'Ada is typing' });
+  await expect(typing).toHaveCount(0);
+  await expect(typing).toBeVisible();
+
   messages = [...messages, { id: 'u1', role: 'user', text: 'hello there' }];
   events.send(JSON.stringify({ type: 'session.messages', sessionId: 'b1' }));
   // The transcript's copy replaced the bubble: still one, and it did not fly in again.

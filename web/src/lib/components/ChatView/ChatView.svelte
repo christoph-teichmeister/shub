@@ -10,6 +10,7 @@
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
+  import { readingMs } from '../../typing.ts';
   import { app, sendKeys } from '../../stores/state.svelte.ts';
   import { toastError } from '../../stores/toasts.svelte.ts';
   import Icon from '../Icon/Icon.svelte';
@@ -182,6 +183,9 @@
   const canType = $derived(!app.me?.caller?.level || app.me.caller.level === 'control');
   let sending = $state(false);
   let held = $state(false); // no Stop right after a send: the second tap of a double tap would hit it
+  // A bot reads what you sent before its typing dots show. Only for what is sent from this open chat.
+  let reading = $state(false);
+  let readTimer: ReturnType<typeof setTimeout>;
   async function send(e: SubmitEvent) {
     e.preventDefault();
     const body = text.trim();
@@ -191,6 +195,11 @@
     // A command (/compact, !ls) never comes back from the transcript as a message: no bubble for it.
     if (shots.length || !/^(\/[\w:-]+(\s|$)|!)/.test(body)) pending.push({ key, text: body, shots });
     const sentShots = shots;
+    if (bot && !typing) {
+      clearTimeout(readTimer);
+      reading = true;
+      readTimer = setTimeout(() => (reading = false), readingMs(body));
+    }
     shots = [];
     text = '';
     stuck = true;
@@ -202,6 +211,7 @@
       else await api('sessionKeys', { params: { id: session.id }, body: { keys: ['Enter'] } });
     } catch (err) {
       pending = pending.filter((p) => p.key !== key);
+      reading = false;
       shots = [...sentShots, ...shots];
       // Back into the input, ahead of anything typed meanwhile.
       text = text.trim() ? `${body}\n${text}` : body;
@@ -340,7 +350,7 @@
           {@render face(true)}
           <div class="assistant"><Preview md={live} bare /></div>
         </div>
-      {:else if bot && typing}
+      {:else if bot && typing && !reading}
         <div class="row">
           {@render face(true)}
           <div class="assistant typing" role="status">
