@@ -20,6 +20,8 @@
 
   // Text and http(s) links in turns: odd parts are the links. Trailing punctuation stays text.
   const parts = (text: string) => text.split(/(https?:\/\/[^\s<>]*[^\s<>.,;:!?)\]'"])/);
+  // "#12 Fix date" links only the "#12", the rest reads as text.
+  const ref = (title: string) => /^([#!]\d+)(\s.*)$/.exec(title);
   const sorted = $derived(
     [...crew].sort((a, b) => Number(b.status === 'needs-you') - Number(a.status === 'needs-you')),
   );
@@ -51,7 +53,9 @@
     {:else}
       <p class="none">Nothing waits for you</p>
     {/if}
-    <h3>Sessions</h3>
+    {#if sorted.length || !board}
+      <h3>Sessions</h3>
+    {/if}
     {#if sorted.length}
       <ul>
         {#each sorted as s (s.id)}
@@ -67,31 +71,39 @@
           </li>
         {/each}
       </ul>
-    {:else}
+    {:else if !board}
       <p class="none">No started sessions are open</p>
     {/if}
     {#if board}
-      {#if board.stages.length}
-        <p class="none">Stages: {board.stages.join(', ')}</p>
-      {/if}
-      {#each board.groups as group, g (g)}
-        <h3>{group.title}</h3>
-        <ul>
-          {#each group.items as item, i (i)}
-            <li class="item">
-              <span
-                >{#if item.url}{@render link(item.url, item.title)}{:else}{item.title}{/if}</span
-              >
-              {#if item.stage !== undefined}
-                <span class="dots" role="img" aria-label="Stage {item.stage} of {board.stages.length}">
-                  {#each board.stages as stage, n (n)}<i class:reached={n < item.stage} title={stage}></i>{/each}
+      <div class="board">
+        {#if board.stages.length}
+          <p class="none">Stages: {board.stages.join(', ')}</p>
+        {/if}
+        {#each board.groups as group, g (g)}
+          <h4>{group.title}</h4>
+          <ul class="card">
+            {#each group.items as item, i (i)}
+              {@const lead = ref(item.title)}
+              <li class="item">
+                <span class="title">
+                  {#if item.url && lead}{@render link(item.url, lead[1]!)}{lead[2]}{:else if item.url}{@render link(
+                      item.url,
+                      item.title,
+                    )}{:else}{item.title}{/if}
                 </span>
-              {/if}
-              {#if item.status}<span class="status">{item.status}</span>{/if}
-            </li>
-          {/each}
-        </ul>
-      {/each}
+                {#if item.stage !== undefined}
+                  <span class="dots" role="img" aria-label="Stage {item.stage} of {board.stages.length}">
+                    {#each board.stages as stage, n (n)}<i class:reached={n < item.stage} title={stage}></i>{/each}
+                  </span>
+                {/if}
+                {#if item.status}
+                  <span class="status" class:started={item.stage !== 0}>{item.status}</span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/each}
+      </div>
     {/if}
   </div>
 </section>
@@ -133,6 +145,9 @@
     min-height: 0;
     overflow-y: auto;
     padding: var(--space-1) var(--space-2-5) var(--space-3);
+
+    /* A wide panel keeps one centred reading column. */
+    padding-inline: max(var(--space-2-5), (100% - 760px) / 2);
   }
 
   h3 {
@@ -193,21 +208,58 @@
     color: var(--status-needs-you);
   }
 
-  .item {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    column-gap: var(--space-2);
-    padding: var(--space-1-5) 0;
-    border-bottom: var(--hairline) solid var(--line);
+  .board {
+    container-type: inline-size;
+    margin-top: var(--space-3);
   }
 
-  .item > :first-child {
-    flex: 1 1 100%;
+  h4 {
+    margin: var(--space-4) 0 var(--space-1-5);
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+  }
+
+  .card {
+    padding: var(--space-1) var(--space-3);
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    column-gap: var(--space-2-5);
+    padding: var(--space-2) 0;
+    border-top: var(--hairline) solid var(--line);
+  }
+
+  .item:first-child {
+    border-top: 0;
+  }
+
+  .title {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow-wrap: anywhere;
   }
 
+  .title a {
+    color: inherit;
+  }
+
+  .item .status {
+    flex: none;
+    max-width: 45%;
+    text-align: right;
+  }
+
+  .item .status.started {
+    color: var(--status-needs-you);
+  }
+
   .dots {
+    flex: none;
     display: flex;
     gap: var(--space-1);
   }
@@ -215,12 +267,28 @@
   .dots i {
     width: var(--space-1-5);
     height: var(--space-1-5);
-    border-radius: 50%;
+    border-radius: var(--radius-round);
     background: var(--line);
   }
 
   .dots i.reached {
     background: var(--link);
+  }
+
+  /* The panel at its default width: dots and status go below the title. */
+  @container (max-width: 30rem) {
+    .item {
+      flex-wrap: wrap;
+    }
+
+    .title {
+      flex-basis: 100%;
+    }
+
+    .item .status {
+      max-width: none;
+      text-align: left;
+    }
   }
 
   .links {
