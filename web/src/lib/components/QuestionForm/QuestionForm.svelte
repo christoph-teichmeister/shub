@@ -20,23 +20,25 @@
 
   const q = $derived(questions[step]);
   const last = $derived(step === questions.length - 1);
-  const instant = $derived(questions.length === 1 && !questions[0].multiSelect);
   const chosen = (i: number) => !!picked[step]?.includes(i);
   const pause = () => new Promise((r) => setTimeout(r, 150));
 
   async function finish(all: number[][]) {
     sending = true;
+    // Read the props now: the first key may answer the question, and they then point at nothing or another session.
+    const id = session.id;
+    const review = questions.length > 1 || questions[0].multiSelect; // a lone single-select submits on its digit
     try {
       for (const [n, question] of questions.entries()) {
         const keys = question.multiSelect
           ? [...(all[n] ?? []).map((i) => String(i + 1)), 'Right']
           : [String((all[n] ?? [0])[0] + 1)];
         for (const key of keys) {
-          if (!(await sendKeys(session.id, [key]))) return;
+          if (!(await sendKeys(id, [key]))) return;
           await pause();
         }
       }
-      if (!instant) await sendKeys(session.id, ['1']); // "Submit answers" on the review step
+      if (review) await sendKeys(id, ['1']); // "Submit answers" on the review step
     } finally {
       sending = false;
     }

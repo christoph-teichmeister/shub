@@ -2505,3 +2505,43 @@ for (const [device, size] of [
     ]);
   });
 }
+
+test('a tapped answer sends no second digit once the question is gone', async ({ page }) => {
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const asking = {
+    ...session,
+    id: 'b1',
+    name: 'Ada',
+    bot: 'ada',
+    status: 'needs-you',
+    pendingPermission: {
+      tool: 'AskUserQuestion',
+      summary: 'Open it how?',
+      questions: [{ question: 'Open it how?', multiSelect: false, options: ['Worktree', 'Checkout'] }],
+    },
+  };
+  const { calls } = await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [asking],
+    'POST /api/bots/ada/wake': { status: 200, json: asking },
+    '/api/bots/ada/desk': { desk: null },
+  });
+  let events: { send(m: string): void } | undefined;
+  await page.routeWebSocket('**/api/events', (ws) => {
+    events = ws;
+    ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
+  });
+  // The server drops the question as soon as the digit arrives, while the form is still sending.
+  await page.route('**/api/sessions/b1/keys', async (r) => {
+    calls.push({ method: 'POST', path: '/api/sessions/b1/keys', body: r.request().postDataJSON(), origin: '' });
+    const answered = { ...asking, status: 'working', pendingPermission: null };
+    events!.send(JSON.stringify({ type: 'session.updated', session: answered }));
+    await r.fulfill({ json: { ok: true } });
+  });
+  await page.goto('/#/p/ai-portal');
+  await openBotChat(page);
+  await page.getByRole('group', { name: 'Answer' }).getByRole('button', { name: 'Checkout' }).click();
+  await expect(page.getByRole('group', { name: 'Answer' })).toHaveCount(0);
+  await page.waitForTimeout(500); // the form pauses 150 ms between keys
+  expect(calls.filter((c) => c.path === '/api/sessions/b1/keys').map((c) => c.body)).toEqual([{ keys: ['2'] }]);
+});
