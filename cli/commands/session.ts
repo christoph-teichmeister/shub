@@ -20,7 +20,8 @@ shub session todo <text>... [--id <session id>]   (sets your "Your turn" list in
                                      replaces the old list; --clear empties it)
 shub session board <file.json|->  [--id <session id>]   (the progress board in the crew panel; - reads stdin;
                                      {"stages":["Refine","Review","Live"],"groups":[{"title":"M0","items":
-                                     [{"title":"#1 Fix date","url":"https://…","stage":2,"status":"in review"}]}]};
+                                     [{"title":"#1 Fix date","url":"https://…","stage":2,"status":"in review","state":"work"}]}]};
+                                     state: wait, work, test, done or open (colour; "wait" and "work" are listed on top);
                                      replaces the old one; --clear removes it)
 shub session budget <n>              (inside a session: ask once to start up to n sessions without further approvals)
 shub session close [<session id>]    (defaults to $SHUB_SESSION_ID; closing a session you did not start waits for your OK)`;

@@ -1,4 +1,4 @@
-import type { Board, BoardItem } from '../../shared/api.ts';
+import { BOARD_STATES, type Board, type BoardItem, type BoardState } from '../../shared/api.ts';
 
 const MAX = { stages: 12, groups: 30, items: 300, text: 300 };
 
@@ -35,6 +35,10 @@ export function parseBoard(input: unknown): Board {
       out.stage = i.stage as number;
     }
     if (i.status !== undefined && i.status !== '') out.status = text(i.status, 'status');
+    if (i.state !== undefined) {
+      if (!BOARD_STATES.includes(i.state as BoardState)) throw new Error(`state: one of ${BOARD_STATES.join(', ')}`);
+      out.state = i.state as BoardState;
+    }
     return out;
   };
   const groups = list(raw.groups, MAX.groups, 'groups').map((v) => {
