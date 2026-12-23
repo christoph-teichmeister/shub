@@ -66,8 +66,11 @@
       class:on={chosen(i)}
       aria-pressed={q.multiSelect ? chosen(i) : undefined}
       disabled={sending}
-      onclick={() => pick(i)}>{q.multiSelect ? (chosen(i) ? '☑ ' : '☐ ') : ''}{label}</button
+      onclick={() => pick(i)}
     >
+      <span>{q.multiSelect ? (chosen(i) ? '☑ ' : '☐ ') : ''}{label}</span>
+      {#if q.descriptions?.[i]}<span class="desc">{q.descriptions[i]}</span>{/if}
+    </button>
   {/each}
   <div class="nav">
     {#if step > 0}<Button variant="ghost" disabled={sending} onclick={() => step--}>Back</Button>{/if}
@@ -89,11 +92,25 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+
+    /* Pinned above the message box: a huge question scrolls in place instead of pushing it off screen. */
+    max-height: 60dvh;
+    overflow-y: auto;
+  }
+
+  .form > * {
+    flex: none;
   }
 
   .step,
   .q {
     margin: 0;
+  }
+
+  .q,
+  .desc {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
   }
 
   .step {
@@ -107,6 +124,10 @@
   }
 
   .opt {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-1);
     min-height: var(--size-phone-key);
     padding: var(--space-2) var(--space-3);
     border: var(--hairline) solid var(--line-strong);
@@ -117,6 +138,11 @@
     text-align: left;
     overflow-wrap: anywhere;
     cursor: pointer;
+  }
+
+  .desc {
+    font-size: var(--text-sm);
+    color: var(--muted);
   }
 
   .opt.on {

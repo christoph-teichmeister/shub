@@ -80,15 +80,23 @@ export interface Transition {
 }
 
 const SUMMARY_MAX = 200;
+// The question form shows its texts in full; these only stop a huge payload from reaching the clients.
+const QUESTION_MAX = 4000;
+const LABEL_MAX = 500;
+const DESCRIPTION_MAX = 1000;
 const NEEDS_YOU_NOTIFICATIONS = new Set(['permission_prompt', 'idle_prompt', 'elicitation_dialog']);
 
 export function isHookEvent(name: string): name is HookEvent {
   return (HOOK_EVENTS as readonly string[]).includes(name);
 }
 
+function cap(text: string, max: number): string {
+  return text.length > max ? text.slice(0, max - 1) + '…' : text;
+}
+
+/** One line for notifications, cards and lists. */
 function truncate(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > SUMMARY_MAX ? flat.slice(0, SUMMARY_MAX - 1) + '…' : flat;
+  return cap(text.replace(/\s+/g, ' ').trim(), SUMMARY_MAX);
 }
 
 /** The one line the phone shows for a permission question. */
@@ -119,11 +127,19 @@ export function askedQuestions(input: unknown): AskedQuestion[] | undefined {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4) return undefined;
   const out: AskedQuestion[] = [];
   for (const q of raw) {
-    const options = (Array.isArray(q?.options) ? q.options : [])
-      .map((o: { label?: unknown }) => o?.label)
-      .filter((l: unknown): l is string => typeof l === 'string');
+    const options = (Array.isArray(q?.options) ? q.options : []).filter(
+      (o: { label?: unknown }) => typeof o?.label === 'string',
+    ) as { label: string; description?: unknown }[];
     if (typeof q?.question !== 'string' || options.length < 2 || options.length > 9) return undefined;
-    out.push({ question: truncate(q.question), multiSelect: !!q.multiSelect, options: options.map(truncate) });
+    const descriptions = options.map((o) =>
+      typeof o.description === 'string' ? cap(o.description.trim(), DESCRIPTION_MAX) : '',
+    );
+    out.push({
+      question: cap(q.question.trim(), QUESTION_MAX),
+      multiSelect: !!q.multiSelect,
+      options: options.map((o) => cap(o.label.trim(), LABEL_MAX)),
+      ...(descriptions.some(Boolean) && { descriptions }),
+    });
   }
   return out;
 }

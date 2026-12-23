@@ -379,19 +379,20 @@
       {#if open.pendingPermission}
         {@const isQuestion = open.pendingPermission.tool === 'AskUserQuestion'}
         <div class="permission" role="group" aria-label="Answer the permission question">
-          <button
-            type="button"
-            class="ask-line"
-            class:open={askOpen}
-            aria-expanded={askOpen}
-            onclick={() => (askOpen = !askOpen)}
-          >
-            <Icon name={askOpen ? 'chevron-down' : 'chevron-right'} size="sm" />
-            {#if !isQuestion}<span class="ask-tool">Allow {open.pendingPermission.tool}?</span>{/if}
-            <span class="ask-summary">{open.pendingPermission.summary}</span>
-          </button>
           {#if isQuestion && open.pendingPermission.questions}
             <QuestionForm session={open} questions={open.pendingPermission.questions} />
+          {:else}
+            <button
+              type="button"
+              class="ask-line"
+              class:open={askOpen}
+              aria-expanded={askOpen}
+              onclick={() => (askOpen = !askOpen)}
+            >
+              <Icon name={askOpen ? 'chevron-down' : 'chevron-right'} size="sm" />
+              {#if !isQuestion}<span class="ask-tool">Allow {open.pendingPermission.tool}?</span>{/if}
+              <span class="ask-summary">{open.pendingPermission.summary}</span>
+            </button>
           {/if}
           {#if !isQuestion}
             <div class="big">
@@ -513,13 +514,14 @@
                 </div>
                 {#if s.pendingPermission}
                   {@const isQuestion = s.pendingPermission.tool === 'AskUserQuestion'}
-                  <p class="ask">
-                    {isQuestion
-                      ? s.pendingPermission.summary
-                      : `Allow: ${s.pendingPermission.tool} · ${s.pendingPermission.summary}?`}
-                  </p>
                   {#if isQuestion && s.pendingPermission.questions}
                     <QuestionForm session={s} questions={s.pendingPermission.questions} />
+                  {:else}
+                    <p class="ask">
+                      {isQuestion
+                        ? s.pendingPermission.summary
+                        : `Allow: ${s.pendingPermission.tool} · ${s.pendingPermission.summary}?`}
+                    </p>
                   {/if}
                   <div class="card-actions">
                     {#if !isQuestion}

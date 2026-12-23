@@ -932,6 +932,52 @@ test('phone answers a single-select question with one tap', async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
+for (const [view, width] of [
+  ['phone overview', 390],
+  ['phone chat', 390],
+  ['desktop bot chat', 1280],
+] as const)
+  test(`${view} shows a long question, labels and descriptions in full`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const question = `Which way? ${'This sentence makes the question long. '.repeat(8)}End of question.`;
+    const label = `Worktree ${'with a very long label '.repeat(5)}end`;
+    const bot = view === 'desktop bot chat';
+    const asking = {
+      ...session,
+      ...(bot && { name: 'Ada', bot: 'ada' }),
+      status: 'needs-you',
+      pendingPermission: {
+        tool: 'AskUserQuestion',
+        summary: `${question.slice(0, 199)}…`,
+        questions: [
+          {
+            question,
+            multiSelect: false,
+            options: [label, 'Checkout'],
+            descriptions: ['Keeps the main checkout untouched.', ''],
+          },
+        ],
+      },
+    };
+    const { errors } = await mockApi(page, {
+      '/api/sessions': [asking],
+      ...(bot && {
+        '/api/bots': [{ slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 }],
+        'POST /api/bots/ada/wake': { status: 200, json: asking },
+        '/api/bots/ada/desk': { desk: null },
+      }),
+    });
+    await page.goto(bot ? '/#/p/ai-portal' : view === 'phone chat' ? '/#/p/ai-portal/s1' : '/#/');
+    if (bot) await openBotChat(page);
+    const form = page.getByRole('group', { name: 'Answer', exact: true });
+    await expect(form.getByText(question)).toBeVisible();
+    await expect(form.getByRole('button', { name: /Worktree.*end Keeps the main checkout untouched\./ })).toBeVisible();
+    await expect(page.getByText(`${question.slice(0, 199)}…`)).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: `test-results/askq-${view.replaceAll(' ', '-')}.png` });
+    expect(errors).toEqual([]);
+  });
+
 test('phone answers a two-question form: digit, toggled digits, Right, then Submit', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const asking = {
