@@ -2247,6 +2247,7 @@ test('an orchestrator whose crew works says so instead of "your turn"', async ({
   await expect(page.getByText('crew working').first()).toBeVisible();
   // Also while it sleeps on `shub session wait`.
   boss.status = 'waiting';
+  boss.todos = ['Approve the question'];
   await page.reload();
   await expect(page.getByText('crew working').first()).toBeVisible();
   expect(errors).toEqual([]);

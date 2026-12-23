@@ -222,7 +222,9 @@ export function rolledUp(s: Session): Session {
  *  or a starter with a working crew only hands it to you when it left something on your list. */
 export function turnOf(own: Session): Session {
   // 'waiting' too: an orchestrator that sleeps on `shub session wait` still has its crew working.
-  if ((own.status !== 'your-turn' && own.status !== 'waiting') || own.todos?.length) return own;
+  // A finished turn with something on your list stays yours; a sleeping one with a busy crew does not.
+  const waiting = own.status === 'waiting';
+  if (!waiting && (own.status !== 'your-turn' || own.todos?.length)) return own;
   if (app.sessions.some((c) => c.status === 'working' && bossOf(c, app.sessions) === own.id))
     return { ...own, status: 'working', crewWorking: true };
   return own.board || bossOf(own, app.sessions) ? { ...own, status: 'waiting' } : own;
