@@ -63,7 +63,7 @@ test('other tools are refused; a helper gets no way out', () => {
 });
 
 test('the hook refuses with exit code 2, also when it cannot read the call', () => {
-  const guard = fileURLToPath(new URL('./guard.ts', import.meta.url));
+  const guard = fileURLToPath(new URL('./guard-hook.ts', import.meta.url));
   const run = (input: string) => spawnSync(process.execPath, [guard, bot], { input }).status;
   const call = (file_path: string) => JSON.stringify({ tool_name: 'Write', tool_input: { file_path }, cwd: root });
   assert.equal(run(call(join(bot, 'desk.md'))), 0);

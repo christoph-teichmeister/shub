@@ -66,7 +66,7 @@ restricted by an allowlist, not by its prompt: `claude -p --restricted --tools R
 --strict-mcp-config --setting-sources "" --permission-mode dontAsk`. It has no shell, no web, no MCP servers and none
 of your allow rules, hooks or plugins. It reads the project and the bot folder and may write `desk.md` and `.md`
 files in `journal/`, `work/` and `memory/` of its own bot folder, nothing else: the permission rules say so, and a
-hook (`server/bots/guard.ts`) checks every tool call again, those of its helpers (subagents) too. It refuses paths
+hook (`server/bots/guard-hook.ts`) checks every tool call again, those of its helpers (subagents) too. It refuses paths
 with `..`, symlinks, hard links, dot files, `CLAUDE.md` and every other tool, and helpers in a worktree, in the cloud,
 in the background or on another model. Never `bot.json`, `bot.md` or `checks/`: those run commands or define the role.
 
@@ -74,6 +74,9 @@ What stays possible: injected text can end up in the desk, the report (shown as 
 `<stateDir>/bot-reports/<slug>/`) and in `memory/`, which is part of the bot's system prompt. The bot's own session is
 told these are notes, not instructions, but it runs under your normal permission mode: read what you approve there.
 The push names the checks only, not what they found.
+The run reads the whole project and writes into the bot folder, so injected text could have project content copied
+there; reads of `.env*`, keys and credential files are denied, other secrets in the project are not. If the bots folder
+is synced or versioned, that goes along.
 
 ## Device levels
 

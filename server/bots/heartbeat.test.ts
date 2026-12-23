@@ -31,7 +31,8 @@ test('the unattended run is an allowlist: read, write the desk, start helpers', 
     assert.ok(!args.includes(flag), flag);
   const { permissions, hooks } = JSON.parse(value('--settings'));
   assert.ok(permissions.allow.every((r: string) => /\/(desk\.md|(journal|work|memory)\/\*\*\/\*\.md)\)$/.test(r)));
-  assert.match(hooks.PreToolUse[0].hooks[0].command, /guard\.ts.*\|\| exit 2$/);
+  assert.match(hooks.PreToolUse[0].hooks[0].command, /guard-hook\.ts.*\|\| exit 2$/);
+  assert.ok(permissions.deny.includes('Read(//**/.env)'));
 });
 
 test('news queues outside working hours; the first run of the shift briefs; the budget holds', async () => {
@@ -108,4 +109,23 @@ test('news that does not fit the prompt is not handed over', () => {
 test('runCheck: lines, null on failure', async () => {
   assert.deepEqual(await runCheck('printf "a\\n\\nb\\n"', root), ['a', 'b']);
   assert.equal(await runCheck('echo x; exit 1', root), null);
+});
+
+test('a failing run is said once, on a beat in working hours', async () => {
+  const told: string[] = [];
+  let lines = ['one'];
+  const heartbeat = new Heartbeat(
+    { stateDir: join(root, 'fails'), projectPath: () => root, changed: (_b, message) => told.push(message) },
+    async () => null,
+    async () => lines,
+  );
+  const busy = { ...bot, heartbeat: { ...bot.heartbeat!, wakesPerDay: 9 } };
+  await heartbeat.beat(busy, noon);
+  lines = ['one', 'two'];
+  for (let i = 0; i < 3; i++) await heartbeat.beat(busy, noon);
+  await heartbeat.beat(busy, new Date(2026, 9, 9, 18));
+  assert.equal(told.length, 0);
+  await heartbeat.beat(busy, noon);
+  await heartbeat.beat(busy, noon);
+  assert.deepEqual(told, ['The unattended run failed 3 times in a row']);
 });

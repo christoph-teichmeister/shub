@@ -116,8 +116,9 @@ export function create(
       projectPath: (b) => botProject(b, services.config.get().projects)?.path ?? null,
       changed: (b, message, failed) => {
         changed();
-        // A run can end after the shift did: no push then, the report waits above the chat.
-        if (!inHours(b.hours)) return;
+        // A run can end after the shift did: no push then, the report waits above the chat. Failures are only
+        // raised in working hours, and only once.
+        if (!failed && !inHours(b.hours)) return;
         // A report stays above the chat; a failure is only ever said once, so the break lock does not eat it.
         if (!failed && services.breaks?.locked()) return;
         // Check names only: what they found may be confidential and a push shows on the lock screen.

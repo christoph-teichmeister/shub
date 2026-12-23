@@ -1,6 +1,6 @@
-// PreToolUse gate of a bot's unattended run and its helpers: `node guard.ts <botDir>`, the hook's JSON on stdin.
-// Exit 0 lets the call through to the permission rules, exit 2 refuses it. Everything not listed here is refused.
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+// What a bot's unattended run and its helpers may do (guard-hook.ts asks before every call). Everything not listed
+// here is refused.
+import { lstatSync, realpathSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
 /** What an unattended run may write, relative to its bot folder. */
@@ -41,18 +41,4 @@ export function refusal(botDir: string, tool: string, input: Record<string, unkn
     if (i === parts.length - 1 && (!stat.isFile() || stat.nlink > 1)) return `${current} is not a plain file`;
   }
   return null;
-}
-
-if (import.meta.main) {
-  let why: string | null;
-  try {
-    const call = JSON.parse(readFileSync(0, 'utf8'));
-    why = refusal(process.argv[2], call.tool_name, call.tool_input ?? {}, call.cwd);
-  } catch (err) {
-    why = `the guard failed: ${(err as Error).message}`;
-  }
-  if (why) {
-    console.error(why);
-    process.exit(2);
-  }
 }
