@@ -658,6 +658,19 @@ test('pausing or waiting a full idle session compacts it first; a pause follows 
   svc.close(s.id, 'chris');
 });
 
+test('an orchestrator is compacted earlier, after every turn', async () => {
+  const boss = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  svc.setStatus(boss.id, 'your-turn');
+  svc.setContext(boss.id, { tokens: 120_000, window: 1_000_000 });
+  assert.ok(!pane(boss.id).includes('/compact'), 'no crew yet: a normal session');
+
+  const crew = await svc.start({ kind: 'claude', projectId: 'p1' }, `session:${boss.id}`);
+  svc.setContext(boss.id, { tokens: 121_000, window: 1_000_000 });
+  await waitFor(() => pane(boss.id).includes('/compact'), '/compact typed after the turn');
+  svc.close(crew.id, 'chris');
+  svc.close(boss.id, 'chris');
+});
+
 test('a pause still follows when the fill drops before the compact turn ends', async () => {
   const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
   svc.setStatus(s.id, 'your-turn');

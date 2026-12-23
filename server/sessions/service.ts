@@ -16,7 +16,7 @@ import type {
   StartSessionRequest,
   SubagentRun,
 } from '../../shared/api.ts';
-import { COMPACT_AT } from '../../shared/api.ts';
+import { COMPACT_AT, ORCHESTRATOR_COMPACT_AT } from '../../shared/api.ts';
 import { commandTarget } from '../../shared/commands.ts';
 import { HttpError } from '../api/router.ts';
 import type { Context } from '../context.ts';
@@ -541,7 +541,7 @@ export class SessionsService implements Sessions {
     if (
       this.#compacting.get(id) &&
       ['waiting', 'your-turn'].includes(status) &&
-      (session.context?.tokens ?? 0) < COMPACT_AT
+      (session.context?.tokens ?? 0) < this.#compactAt(id)
     ) {
       this.#endCompact(id);
       this.pause(id, 'shub:auto-compact');
@@ -611,7 +611,7 @@ export class SessionsService implements Sessions {
     // Status still "working": the compact turn has not reported its Stop yet; setStatus pauses then.
     if (
       wasPaused !== undefined &&
-      (context?.tokens ?? 0) < COMPACT_AT &&
+      (context?.tokens ?? 0) < this.#compactAt(id) &&
       !(wasPaused && session.status === 'working')
     ) {
       this.#endCompact(id);
@@ -620,7 +620,23 @@ export class SessionsService implements Sessions {
       else if (wasPaused) this.#emitUpdated(id);
     }
     // A wait set mid-turn parks on the Stop hook; its fill arrives here a moment later.
-    else if (session.status === 'waiting' && session.kind === 'claude') this.#compactParking(id, false);
+    // An orchestrator needs no wait: every ended turn counts.
+    else if (
+      session.kind === 'claude' &&
+      (session.status === 'waiting' || (session.status === 'your-turn' && this.#isOrchestrator(id)))
+    )
+      this.#compactParking(id, false);
+  }
+
+  #isOrchestrator(id: string): boolean {
+    // A board counts too: the crew may all be closed (and gone) between two batches.
+    return !!this.#db
+      .prepare('SELECT 1 FROM sessions WHERE started_by = ? OR (id = ? AND board IS NOT NULL) LIMIT 1')
+      .get(`session:${id}`, id);
+  }
+
+  #compactAt(id: string): number {
+    return this.#isOrchestrator(id) ? ORCHESTRATOR_COMPACT_AT : COMPACT_AT;
   }
 
   /** Ends a compact and cancels its pause cap, so the cap cannot fire into a later compact of the same session. */
@@ -634,7 +650,7 @@ export class SessionsService implements Sessions {
   #compactParking(id: string, thenPause: boolean): boolean {
     const session = this.get(id);
     const idle = session && ['your-turn', 'waiting'].includes(session.status);
-    if (!idle || !this.#tmux.has(tmuxName(id)) || (session.context?.tokens ?? 0) < COMPACT_AT) return false;
+    if (!idle || !this.#tmux.has(tmuxName(id)) || (session.context?.tokens ?? 0) < this.#compactAt(id)) return false;
     if (this.#compacting.has(id)) return true;
     this.#compacting.set(id, thenPause);
     this.#emitUpdated(id);
