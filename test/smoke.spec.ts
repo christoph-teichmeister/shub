@@ -2669,3 +2669,51 @@ test('a chat stays at the end while its content grows, and clicking it again goe
   await page.getByRole('tab', { name: 'Ada' }).click();
   await expect.poll(gap).toBeLessThan(2);
 });
+
+for (const [device, width] of [
+  ['desktop', 1280],
+  ['phone', 390],
+] as const)
+  test(`${device} chat renders a Markdown table that scrolls in itself, not the page`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+    const text = [
+      'Here is the **fruit** list:',
+      '',
+      '| Fruit | Ticket | Count | Price per kilogram | Notes about the delivery |',
+      '|---|---|--:|--:|---|',
+      '| Kiwi | [#16](https://example.test/16) | 12 | 3.50 | **ripe**, keep them cool until the weekend |',
+      '| Mango | [#82](https://example.test/82) | 3 | 7.00 | `box-4` arrives a day later than the rest |',
+      '',
+      'That is all.',
+    ].join('\n');
+    let messages = [{ id: 'a1', role: 'assistant', text }];
+    const { errors } = await mockApi(page, {
+      '/api/bots': [{ slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 }],
+      '/api/sessions': [awake],
+      'POST /api/bots/ada/wake': { status: 200, json: awake },
+      '/api/bots/ada/desk': { desk: null },
+      '/api/sessions/b1/services': [],
+    });
+    await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
+    let events!: { send: (data: string) => void };
+    await page.routeWebSocket('**/api/events', (ws) => {
+      events = ws;
+      ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
+    });
+    await page.goto(device === 'phone' ? '/#/p/ai-portal/b1' : '/#/p/ai-portal');
+    if (device === 'desktop') await openBotChat(page);
+    const table = page.getByRole('table');
+    await expect(table.getByRole('row')).toHaveCount(3);
+    await expect(table.getByRole('link', { name: '#16' })).toHaveAttribute('href', 'https://example.test/16');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (device === 'phone')
+      expect(await table.evaluate((t) => t.parentElement!.scrollWidth > t.parentElement!.clientWidth)).toBe(true);
+    await page.screenshot({ path: `test-results/table-${device}.png` });
+
+    // A reply that types itself in ends up as a table too.
+    messages = [...messages, { id: 'a2', role: 'assistant', text: '| Nut | Bags |\n|---|---|\n| Cashew | 2 |' }];
+    events.send(JSON.stringify({ type: 'session.messages', sessionId: 'b1' }));
+    await expect(page.getByRole('table').last().getByRole('cell', { name: 'Cashew' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });

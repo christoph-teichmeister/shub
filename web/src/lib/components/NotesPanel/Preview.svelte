@@ -38,6 +38,23 @@
       <blockquote>{@render text(b.text)}</blockquote>
     {:else if b.kind === 'code'}
       <pre><code>{b.text}</code></pre>
+    {:else if b.kind === 'table'}
+      <div class="table">
+        <table>
+          <thead>
+            <tr>
+              {#each b.head as cell, c (c)}<th style:text-align={b.align[c]}>{@render text(cell)}</th>{/each}
+            </tr>
+          </thead>
+          <tbody>
+            {#each b.rows as row, r (r)}
+              <tr>
+                {#each row as cell, c (c)}<td style:text-align={b.align[c]}>{@render text(cell)}</td>{/each}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {:else if b.kind === 'rule'}
       <hr />
     {:else}
@@ -114,7 +131,7 @@
     font-size: 1em;
   }
 
-  .preview :is(p, ul, ol, blockquote, pre) {
+  .preview :is(p, ul, ol, blockquote, pre, .table) {
     margin: 0 0 var(--space-3);
   }
 
@@ -205,6 +222,34 @@
     border-radius: var(--radius-sm);
     background: var(--bg);
     overflow-x: auto;
+  }
+
+  /* A wide table scrolls inside itself, never the page. */
+  .table {
+    overflow-x: auto;
+  }
+
+  .table table {
+    border-collapse: collapse;
+
+    /* Columns keep a readable width and scroll, instead of one word per line on a phone. */
+    width: max-content;
+  }
+
+  .table :is(th, td) {
+    padding: var(--space-1) var(--space-2);
+    border: var(--hairline) solid var(--line);
+    text-align: left;
+    vertical-align: top;
+    max-width: 16em;
+
+    /* Words stay whole; `anywhere` would squeeze columns to one letter instead of scrolling. */
+    overflow-wrap: normal;
+  }
+
+  .table th {
+    background: var(--bg);
+    font-weight: var(--weight-semibold);
   }
 
   .preview hr {

@@ -13,7 +13,8 @@ export function countWords(blocks: Block[]): number {
   const texts = blocks.flatMap((b): string[] => {
     if (b.kind === 'rule') return [];
     if (b.kind === 'code') return [b.text];
-    const parts = b.kind === 'list' ? b.items.flatMap((i) => i.text) : b.text;
+    const parts =
+      b.kind === 'list' ? b.items.flatMap((i) => i.text) : b.kind === 'table' ? [b.head, ...b.rows].flat(2) : b.text;
     return parts.map((p) => p.text);
   });
   return texts.reduce((n, t) => n + sizeOf(t), 0);
@@ -34,7 +35,11 @@ export function cutWords(blocks: Block[], n: number): Block[] {
     if (left <= 0) break;
     if (b.kind === 'rule') out.push(b);
     else if (b.kind === 'code') out.push({ ...b, text: take(b.text) });
-    else if (b.kind === 'list')
+    else if (b.kind === 'table') {
+      // All columns from the start, so only the cells fill in; rows appear one by one.
+      const head = b.head.map(spans);
+      out.push({ ...b, head, rows: b.rows.flatMap((r) => (left > 0 ? [r.map(spans)] : [])) });
+    } else if (b.kind === 'list')
       out.push({ ...b, items: b.items.flatMap((i) => (left > 0 ? [{ ...i, text: spans(i.text) }] : [])) });
     else out.push({ ...b, text: spans(b.text) });
   }

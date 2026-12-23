@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseDraft, spans, toggleTask } from '../web/src/lib/draft.ts';
+import { countWords, cutWords } from '../web/src/lib/typing.ts';
 
 test('inline: code, nested bold and italic, strike, and links that are http(s) only', () => {
   assert.deepEqual(spans('a **b *c* b** `d` ~~e~~'), [
@@ -81,4 +82,31 @@ test('toggleTask flips only task lines, keeps the rest, ignores code fences', ()
   assert.equal(toggleTask(toggleTask(md, 0), 0), md);
   for (const n of [2, 5, 99]) assert.equal(toggleTask(md, n), md);
   assert.equal(toggleTask('- [ ] a\r\nb', 0), '- [x] a\r\nb');
+});
+
+test('tables: header, rule and rows, with alignment, escaped pipes, links in cells and ragged rows', () => {
+  const md = 'Totals:\n| Fruit | Count |\n|:--|--:|\n| [kiwi](https://x.test/k) | 2 |\n| a \\| b |\nafter';
+  assert.deepEqual(parseDraft(md), [
+    { kind: 'p', text: [{ text: 'Totals:' }] },
+    {
+      kind: 'table',
+      align: ['left', 'right'],
+      head: [[{ text: 'Fruit' }], [{ text: 'Count' }]],
+      rows: [
+        [[{ text: 'kiwi', href: 'https://x.test/k' }], [{ text: '2' }]],
+        [[{ text: 'a | b' }], []],
+      ],
+    },
+    { kind: 'p', text: [{ text: 'after' }] },
+  ]);
+  assert.equal(parseDraft('a | b\n---')[1].kind, 'rule');
+  assert.equal(parseDraft('| a | b |\n|--')[0].kind, 'p'); // rule row still streaming in
+});
+
+test('tables type in word by word with all columns from the start', () => {
+  const blocks = parseDraft('| a | b |\n|---|---|\n| c | d |\n| e | f |');
+  assert.equal(countWords(blocks), 6);
+  assert.deepEqual(cutWords(blocks, 3), [
+    { ...blocks[0], head: [[{ text: 'a' }], [{ text: 'b' }]], rows: [[[{ text: 'c' }], []]] },
+  ]);
 });
