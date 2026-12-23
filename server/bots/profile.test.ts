@@ -86,6 +86,16 @@ test('bot.json is validated and keeps unknown keys', () => {
   });
 });
 
+test('working hours default to the office week and are validated', () => {
+  assert.deepEqual(profile().hours, { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '07:00', to: '17:00' });
+  const save = (hours: object) => saveSettings(bot(), { base: profile().version, hours });
+  assert.throws(() => save({ days: [], from: '07:00', to: '17:00' }), { status: 400 });
+  assert.throws(() => save({ days: ['mon'], from: '17:00', to: '07:00' }), { status: 400 });
+  assert.throws(() => save({ days: ['mon'], from: '7', to: '17:00' }), { status: 400 });
+  save({ days: ['sat', 'mon', 'nope'], from: '08:00', to: '12:30' });
+  assert.deepEqual(profile().hours, { days: ['mon', 'sat'], from: '08:00', to: '12:30' });
+});
+
 test('an avatar is a small picture, shown as a data: URL only', () => {
   assert.throws(() => saveAvatar(bot(), 'text/html', Buffer.from('x')), { status: 415 });
   assert.throws(() => saveAvatar(bot(), 'image/png', Buffer.alloc(300_000)), { status: 413 });

@@ -12,7 +12,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
-import type { BotCheckEdit, BotFile, BotProfile } from '../../shared/api.ts';
+import {
+  DEFAULT_BOT_HOURS,
+  WEEKDAYS,
+  type BotCheckEdit,
+  type BotFile,
+  type BotHours,
+  type BotProfile,
+} from '../../shared/api.ts';
 import { HttpError } from '../api/router.ts';
 import { AVATAR_MAX, type BotFolder } from './files.ts';
 import { readState, reportsDir } from './heartbeat.ts';
@@ -74,13 +81,25 @@ function memoryFiles(bot: BotFolder, folder = 'memory'): string[] {
 
 const botJson = (bot: BotFolder): string => readFileSync(inside(bot, join(bot.dir, 'bot.json')), 'utf8');
 
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** null when it is no valid `hours` entry. */
+function parseHours(raw: any): BotHours | null {
+  const days = Array.isArray(raw?.days) ? WEEKDAYS.filter((d) => raw.days.includes(d)) : [];
+  const { from, to } = raw ?? {};
+  if (!days.length || !TIME.test(from) || !TIME.test(to) || from >= to) return null;
+  return { days, from, to };
+}
+
 export function botProfile(bot: BotFolder, stateDir: string, now = new Date()): BotProfile {
   const state = readState(stateDir, bot.slug);
   const reports = reportsDir(stateDir, bot.slug);
   const names = stat(reports) ? readdirSync(reports).filter((f) => f.endsWith('.md')) : [];
+  const json = botJson(bot);
   return {
     project: bot.project,
-    version: hash(botJson(bot)),
+    version: hash(json),
+    hours: parseHours(JSON.parse(json).hours) ?? DEFAULT_BOT_HOURS,
     role: readFile(bot, 'bot.md'),
     memory: memoryFiles(bot).map((path) => readFile(bot, path)),
     checks: (bot.heartbeat?.checks ?? []).map(({ name, command }) => ({
@@ -153,14 +172,20 @@ function validChecks(checks: unknown): BotCheckEdit[] {
   return out;
 }
 
-/** Name and heartbeat checks. The checks are shell commands shub runs by itself: only the user's routes call this. */
-export function saveSettings(bot: BotFolder, body: { base?: unknown; name?: unknown; checks?: unknown }): void {
+/** Name, working hours and heartbeat checks. The checks are shell commands shub runs by itself: only the user's routes call this. */
+export function saveSettings(
+  bot: BotFolder,
+  body: { base?: unknown; name?: unknown; hours?: unknown; checks?: unknown },
+): void {
   const name = typeof body.name === 'string' ? body.name.trim() : undefined;
   if (name !== undefined && (!name || name.length > 40)) throw new HttpError(400, 'a name has 1 to 40 characters');
+  const hours = body.hours === undefined ? undefined : parseHours(body.hours);
+  if (hours === null) throw new HttpError(400, 'working hours need a day and a start before the end');
   const checks = body.checks === undefined ? undefined : validChecks(body.checks);
   if (hash(botJson(bot)) !== body.base) throw new HttpError(409, 'bot.json changed meanwhile: reload the page');
   editJson(bot, (json) => {
     if (name !== undefined) json.name = name;
+    if (hours) json.hours = hours;
     if (checks) json.heartbeat = { ...json.heartbeat, checks };
   });
 }

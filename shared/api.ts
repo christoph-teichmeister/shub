@@ -357,6 +357,17 @@ export interface BotCheckEdit {
   command: string;
 }
 
+export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+
+/** When a bot works (bot.json `hours`, local time). */
+export interface BotHours {
+  days: (typeof WEEKDAYS)[number][];
+  from: string;
+  to: string;
+}
+
+export const DEFAULT_BOT_HOURS: BotHours = { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '07:00', to: '17:00' };
+
 /** What the profile page shows beyond `Bot`. */
 export interface BotProfile {
   /** As written in bot.json. */
@@ -365,6 +376,8 @@ export interface BotProfile {
   version: string;
   role: BotFile;
   memory: BotFile[];
+  /** As in bot.json, else the default. */
+  hours: BotHours;
   /** `lines`: what the check last printed and shub handled (null: nothing yet); `fails`: failures in a row. */
   checks: (BotCheckEdit & { fails: number; lines: string[] | null })[];
   wakesToday: number;
@@ -942,7 +955,7 @@ export const ROUTES = {
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // the bot writes memory/handoff.md, then its session is replaced; user only
   botProfile: 'GET /api/bots/:slug/profile', // -> BotProfile; user only, as are the writes below
-  botSave: 'PATCH /api/bots/:slug', // { base: BotProfile.version, name?, checks?: BotCheckEdit[] } writes bot.json
+  botSave: 'PATCH /api/bots/:slug', // { base: BotProfile.version, name?, hours?, checks? } writes bot.json
   botFileSave: 'PUT /api/bots/:slug/file', // { path: 'bot.md' | 'memory/…', text, base: BotFile.version | null }
   botFileDelete: 'DELETE /api/bots/:slug/file', // ?path=memory/…&base=
   botAvatar: 'PUT /api/bots/:slug/avatar', // the picture as body, its type as content-type, at most 256 KB

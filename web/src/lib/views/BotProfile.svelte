@@ -1,7 +1,8 @@
 <!-- A bot's profile (#/bot/<slug>): what is in its folder, editable. -->
 <script lang="ts">
-  import type { BotCheckEdit, BotFile, BotProfile } from '../../../../shared/api.ts';
+  import { WEEKDAYS, type BotCheckEdit, type BotFile, type BotHours, type BotProfile } from '../../../../shared/api.ts';
   import Button from '../components/Button/Button.svelte';
+  import Checkbox from '../components/Checkbox/Checkbox.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
   import Icon from '../components/Icon/Icon.svelte';
   import TextField from '../components/TextField/TextField.svelte';
@@ -25,6 +26,7 @@
     | { kind: 'name'; base: string; name: string }
     | { kind: 'file'; path: string; base: string | null; text: string }
     | { kind: 'new'; name: string; text: string }
+    | { kind: 'hours'; base: string; hours: BotHours }
     | { kind: 'checks'; base: string; checks: BotCheckEdit[] }
     | null
   >(null);
@@ -59,11 +61,12 @@
 
   const putFile = (path: string, text: string, base: string | null) =>
     change(() => api('botFileSave', { params: { slug }, body: { path, text, base } }));
-  const patch = (body: { base: string; name?: string; checks?: BotCheckEdit[] }) =>
+  const patch = (body: { base: string; name?: string; hours?: BotHours; checks?: BotCheckEdit[] }) =>
     change(() => api('botSave', { params: { slug }, body }));
 
   function save() {
     if (edit?.kind === 'name') void patch({ base: edit.base, name: edit.name });
+    else if (edit?.kind === 'hours') void patch({ base: edit.base, hours: $state.snapshot(edit.hours) });
     else if (edit?.kind === 'checks') void patch({ base: edit.base, checks: $state.snapshot(edit.checks) });
     else if (edit?.kind === 'file') void putFile(edit.path, edit.text, edit.base);
     else if (edit?.kind === 'new') {
@@ -88,6 +91,12 @@
     if (!file) return;
     if (file.size > 256 * 1024) return void toast('An avatar has at most 256 KB', 'error');
     void change(() => api('botAvatar', { params: { slug }, body: file }));
+  }
+
+  const dayName = (day: string) => day[0].toUpperCase() + day.slice(1);
+
+  function toggleDay(hours: BotHours, day: BotHours['days'][number], on: boolean) {
+    hours.days = WEEKDAYS.filter((d) => (d === day ? on : hours.days.includes(d)));
   }
 
   const when = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
@@ -179,6 +188,35 @@
         {:else}
           <div class="actions">
             <Button size="sm" icon="plus" onclick={() => (edit = { kind: 'new', name: '', text: '' })}>New file</Button>
+          </div>
+        {/if}
+      </section>
+
+      <section aria-labelledby="h-hours">
+        <h2 id="h-hours">Working hours</h2>
+        {#if edit?.kind === 'hours'}
+          <div class="days">
+            {#each WEEKDAYS as day (day)}
+              <Checkbox
+                label={dayName(day)}
+                checked={edit.hours.days.includes(day)}
+                onchange={(e) => edit?.kind === 'hours' && toggleDay(edit.hours, day, e.currentTarget.checked)}
+              />
+            {/each}
+          </div>
+          <div class="times">
+            <TextField label="From" type="time" bind:value={edit.hours.from} />
+            <TextField label="To" type="time" bind:value={edit.hours.to} />
+          </div>
+          {@render actions()}
+        {:else}
+          <p>{profile.hours.days.map(dayName).join(', ')} · {profile.hours.from}–{profile.hours.to}</p>
+          <div class="actions">
+            <Button
+              size="sm"
+              onclick={() => (edit = { kind: 'hours', base: profile!.version, hours: $state.snapshot(profile!.hours) })}
+              >Edit hours</Button
+            >
           </div>
         {/if}
       </section>
@@ -347,6 +385,13 @@
     min-height: var(--size-control-md);
     cursor: pointer;
     overflow-wrap: anywhere;
+  }
+
+  .days,
+  .times {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
   }
 
   .check {

@@ -101,7 +101,7 @@ Claude Code versions show each reply when it is complete). The bot entry at the 
 the terminal is one click away in the chat.
 
 **Profile.** Tap the avatar or name above the chat for the bot's profile: picture, name, role, every memory file,
-heartbeat checks with their last output, and recent reports. All but the reports can be edited there; a file the bot
+working hours, heartbeat checks with their last output, and recent reports. All but the reports can be edited there; a file the bot
 changed meanwhile is not overwritten. A new name shows on the running session after "Fresh start".
 
 ![A bot's chat: avatar, bubbles and typing dots](docs/screenshots/bot-chat-typing.png)
