@@ -47,6 +47,7 @@
     closeSession,
     compact,
     needsYouCount,
+    turnOf,
     sendKeys,
     sessionHref,
     startSession,
@@ -133,7 +134,7 @@
     custom[projectId] ? reconcile(custom[projectId], slots) : gridLayout(slots, gridColumns(slots.length, w, h)),
   );
   // The strip, grouped by what it needs from you. Over-limit ones are their own group: they are not minimized by choice.
-  const needsYou = (s: Session) => s.status === 'needs-you' || s.status === 'your-turn';
+  const needsYou = (s: Session) => ['needs-you', 'your-turn'].includes(turnOf(s).status);
   const groups = $derived(
     [
       { key: 'you', label: 'Needs you', items: quiet.filter((s) => !capped.over.includes(s) && needsYou(s)) },
@@ -404,7 +405,7 @@
   >
     {#if live.length || ghosts.length}
       <SplitView
-        sessions={live}
+        sessions={live.map(turnOf)}
         limit={live.length}
         columns={gridColumns(live.length, w, h)}
         {layout}
@@ -520,12 +521,12 @@
             >
               <SessionCard
                 compact
-                session={s}
+                session={turnOf(s)}
                 href={sessionHref(s)}
                 project={p?.name}
                 accent={p?.accent}
                 panes={childrenOf(s.id).length}
-                flagged={s.status === 'your-turn' && !isOpen(s.id)}
+                flagged={turnOf(s).status === 'your-turn' && !isOpen(s.id)}
                 onallow={() => void sendKeys(s.id, ['1'])}
                 ondeny={() => void sendKeys(s.id, ['3'])}
                 onrestore={restorable(s) ? () => restore(s) : undefined}

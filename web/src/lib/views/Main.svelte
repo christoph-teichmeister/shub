@@ -52,6 +52,7 @@
     sessionsOf,
     childrenOf,
     rolledUp,
+    turnOf,
     placeRolled,
     startClaudeHere,
     startSession,
@@ -457,7 +458,7 @@
       {/snippet}
       {#each panes.filter((s) => !inSplit(s)) as s (s.id)}
         <SessionTab
-          session={s}
+          session={turnOf(s)}
           selected={s.id === active?.id}
           closing={app.closing[s.id]}
           bind:renaming={() => renamingId === s.id, (v) => (renamingId = v ? s.id : null)}
@@ -556,7 +557,11 @@
     <div class="work">
       <div class="term">
         {#if split && panes.length}
-          <SplitView sessions={splitPanes} selectedId={active?.id} onselect={(id) => go('p', project.id, id)}>
+          <SplitView
+            sessions={splitPanes.map(turnOf)}
+            selectedId={active?.id}
+            onselect={(id) => go('p', project.id, id)}
+          >
             {#snippet actions(s)}
               <IconButton label="Close {s.name}" icon="close" size="xs" tone="muted" onclick={() => close(s)} />
             {/snippet}
