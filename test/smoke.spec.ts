@@ -2610,3 +2610,50 @@ test('a tapped answer sends no second digit once the question is gone', async ({
   await page.waitForTimeout(500); // the form pauses 150 ms between keys
   expect(calls.filter((c) => c.path === '/api/sessions/b1/keys').map((c) => c.body)).toEqual([{ keys: ['2'] }]);
 });
+
+test('a chat stays at the end while its content grows, and clicking it again goes back there', async ({ page }) => {
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  const messages = [
+    ...Array.from({ length: 30 }, (_, i) => ({ id: `a${i}`, role: 'assistant', text: `line ${i}` })),
+    { id: 'u1', role: 'user', text: 'look', images: ['/s/pastes/a.png'] },
+  ];
+  await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [awake],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/bots/ada/desk': { desk: null },
+  });
+  await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
+  let events!: { send: (data: string) => void };
+  await page.routeWebSocket('**/api/events', (ws) => {
+    events = ws;
+    ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
+  });
+  // The picture arrives well after the first render and is tall.
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="600"/>';
+  await page.route('**/api/image*', async (r) => {
+    await new Promise((done) => setTimeout(done, 500));
+    await r.fulfill({ body: svg, contentType: 'image/svg+xml' });
+  });
+  await page.goto('/#/p/ai-portal');
+  await openBotChat(page);
+  const log = page.getByRole('log', { name: 'Conversation' });
+  const gap = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  const image = log.getByRole('img', { name: 'Your attachment' });
+  await expect.poll(() => image.evaluate((el) => el.clientHeight)).toBeGreaterThan(100);
+  await expect.poll(gap).toBeLessThan(2);
+
+  // Up to read: wait for the scroll event, as a reader's scroll has long fired it when the next message arrives.
+  await log.evaluate(
+    (el) => new Promise((done) => (el.addEventListener('scroll', done, { once: true }), (el.scrollTop = 0))),
+  );
+  // A new message does not pull a reader down.
+  messages.push({ id: 'a99', role: 'assistant', text: 'news' });
+  events.send(JSON.stringify({ type: 'session.messages', sessionId: 'b1' }));
+  await expect(log.getByText('news')).toBeAttached();
+  await expect(page.getByRole('button', { name: 'Latest' })).toBeVisible();
+  expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.getByRole('tab', { name: 'Ada' }).click();
+  await expect.poll(gap).toBeLessThan(2);
+});

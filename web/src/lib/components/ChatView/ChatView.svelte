@@ -135,20 +135,41 @@
         }
         messages = merge(d);
         loaded = true;
-        if (stuck) void tick().then(toEnd);
-        else if (d.messages.length) behind = true;
+        if (!stuck && d.messages.length) behind = true;
       },
       () => (loaded = true),
     );
     return () => (stale = true);
   });
 
-  // Stay at the bottom while it is where the reader is; scrolling up to read stops the follow.
+  // Stay at the bottom while it is where the reader is; scrolling up to read stops the follow. Only a move up does:
+  // content growing under a reader at the end, or a smooth scroll still under way, is not "scrolled up".
+  let lastTop = 0;
+  const atEnd = () => !list || list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   const onscroll = () => {
-    stuck = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 80;
-    if (stuck) behind = false;
+    if (atEnd()) {
+      stuck = true;
+      behind = false;
+    } else if (list!.scrollTop < lastTop) stuck = false;
+    lastTop = list!.scrollTop;
   };
-  const toEnd = () => list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+  const toEnd = () => {
+    stuck = true;
+    list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+  };
+  // Whatever changes a height (messages, a picture loading, the reply streaming, the composer growing) keeps the end.
+  const follow = (feed: HTMLElement) => {
+    const box = feed.parentElement!;
+    const sizes = new ResizeObserver(() => stuck && box.scrollTo({ top: box.scrollHeight, behavior: 'instant' }));
+    sizes.observe(box);
+    sizes.observe(feed);
+    return () => sizes.disconnect();
+  };
+  // A click on this chat where it is already open (sidebar row, pane link, tab) goes to the end again.
+  function reselect(e: MouseEvent) {
+    const again = `a[href$="/${encodeURIComponent(session.id)}"], [aria-label="Panes"] [role="tab"][aria-selected="true"]`;
+    if ((e.target as Element).closest?.(again)) toEnd();
+  }
 
   // The caller keys this component by session id, so the id never changes under it.
   // svelte-ignore state_referenced_locally
@@ -228,19 +249,12 @@
   $effect(() => {
     if (written) delete app.streams[session.id];
   });
-  $effect(() => {
-    // At once: a smooth scroll still under way reads as "scrolled up" and the next lines would not be followed.
-    if (live && stuck) void tick().then(() => list?.scrollTo({ top: list.scrollHeight }));
-  });
   // Claude waiting for a permission or an answer is not typing.
   const typing = $derived(session.status === 'working' && !session.pendingPermission);
-  $effect(() => {
-    if (bot && typing && stuck) void tick().then(toEnd);
-  });
   const names = (calls: Tool[]) => [...new Set(calls.map((c) => c.name).filter(Boolean))].join(', ');
 </script>
 
-<svelte:document onvisibilitychange={onvisible} />
+<svelte:document onvisibilitychange={onvisible} onclick={reselect} />
 
 {#snippet thumbs(list: Shot[])}
   {#each list as s, i (i)}
@@ -262,67 +276,77 @@
   ondragover={(e) => canType && e.dataTransfer?.types.includes('Files') && e.preventDefault()}
   ondrop={(e) => take(e, e.dataTransfer)}
 >
-  <div class="list" bind:this={list} {onscroll} role="log" aria-label="Conversation">
-    {#each items as m, i (m.id)}
-      {#if m.role === 'user'}
-        <div class="user" class:fresh={arrived.has(m.id)}>
-          {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
-          <p>{m.images ? m.text.replace(/\[Image #\d+\]\s*/g, '') : m.text}</p>
-        </div>
-      {:else if m.role === 'assistant' && bot}
-        <!-- The avatar once per turn: at the first message after yours. -->
-        {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
-        <div class="row" class:fresh={arrived.has(m.id)}>
-          {#if first}{@render face()}{:else}<span class="face gap"></span>{/if}
+  <!-- Opening a tool call is reading it: no follow that would push its line away. -->
+  <div
+    class="list"
+    bind:this={list}
+    {onscroll}
+    ontogglecapture={() => (stuck = atEnd())}
+    role="log"
+    aria-label="Conversation"
+  >
+    <div class="feed" {@attach follow}>
+      {#each items as m, i (m.id)}
+        {#if m.role === 'user'}
+          <div class="user" class:fresh={arrived.has(m.id)}>
+            {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
+            <p>{m.images ? m.text.replace(/\[Image #\d+\]\s*/g, '') : m.text}</p>
+          </div>
+        {:else if m.role === 'assistant' && bot}
+          <!-- The avatar once per turn: at the first message after yours. -->
+          {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
+          <div class="row" class:fresh={arrived.has(m.id)}>
+            {#if first}{@render face()}{:else}<span class="face gap"></span>{/if}
+            <div class="assistant"><Preview md={m.text} bare /></div>
+          </div>
+        {:else if m.role === 'assistant'}
           <div class="assistant"><Preview md={m.text} bare /></div>
-        </div>
-      {:else if m.role === 'assistant'}
-        <div class="assistant"><Preview md={m.text} bare /></div>
+        {:else}
+          {@const bad = m.calls.filter((c) => c.status === 'error').length}
+          {@const busy = m.calls.some((c) => c.status === 'running')}
+          <details class="group" class:failed={bad > 0}>
+            <summary>
+              <span class="name">{m.calls.length} {m.calls.length === 1 ? 'tool call' : 'tool calls'}</span>
+              <span class="summary">{names(m.calls)}</span>
+              <span class="state">{bad ? `${bad} failed` : busy ? 'running' : 'done'}</span>
+            </summary>
+            {#each m.calls as c (c.id)}
+              <details class="tool" class:failed={c.status === 'error'}>
+                <summary>
+                  <span class="name">{c.name}</span>
+                  <span class="summary">{c.summary}</span>
+                  <span class="state">{STATUS[c.status]}</span>
+                </summary>
+                {#if c.result}<pre class="result">{c.result}</pre>{/if}
+              </details>
+            {/each}
+          </details>
+        {/if}
       {:else}
-        {@const bad = m.calls.filter((c) => c.status === 'error').length}
-        {@const busy = m.calls.some((c) => c.status === 'running')}
-        <details class="group" class:failed={bad > 0}>
-          <summary>
-            <span class="name">{m.calls.length} {m.calls.length === 1 ? 'tool call' : 'tool calls'}</span>
-            <span class="summary">{names(m.calls)}</span>
-            <span class="state">{bad ? `${bad} failed` : busy ? 'running' : 'done'}</span>
-          </summary>
-          {#each m.calls as c (c.id)}
-            <details class="tool" class:failed={c.status === 'error'}>
-              <summary>
-                <span class="name">{c.name}</span>
-                <span class="summary">{c.summary}</span>
-                <span class="state">{STATUS[c.status]}</span>
-              </summary>
-              {#if c.result}<pre class="result">{c.result}</pre>{/if}
-            </details>
-          {/each}
-        </details>
-      {/if}
-    {:else}
-      {#if loaded && !live && !pending.length && !(bot && typing)}<p class="empty">
-          No messages yet. Write one below.
-        </p>{/if}
-    {/each}
-    {#each pending as p (p.key)}
-      <div class="user fresh">
-        {@render thumbs(p.shots)}
-        <p>{p.text}</p>
-      </div>
-    {/each}
-    {#if live && !written}
-      <div class="row fresh">
-        {@render face()}
-        <div class="assistant"><Preview md={live} bare /></div>
-      </div>
-    {:else if bot && typing}
-      <div class="row">
-        {@render face()}
-        <div class="assistant typing" role="status">
-          <span class="visually-hidden">{bot.name} is typing</span><i></i><i></i><i></i>
+        {#if loaded && !live && !pending.length && !(bot && typing)}<p class="empty">
+            No messages yet. Write one below.
+          </p>{/if}
+      {/each}
+      {#each pending as p (p.key)}
+        <div class="user fresh">
+          {@render thumbs(p.shots)}
+          <p>{p.text}</p>
         </div>
-      </div>
-    {/if}
+      {/each}
+      {#if live && !written}
+        <div class="row fresh">
+          {@render face()}
+          <div class="assistant"><Preview md={live} bare /></div>
+        </div>
+      {:else if bot && typing}
+        <div class="row">
+          {@render face()}
+          <div class="assistant typing" role="status">
+            <span class="visually-hidden">{bot.name} is typing</span><i></i><i></i><i></i>
+          </div>
+        </div>
+      {/if}
+    </div>
   </div>
 
   {#if behind}
@@ -399,6 +423,12 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .feed {
+    flex: 1 0 auto;
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
@@ -540,7 +570,7 @@
   }
 
   /* Messenger (a bot's chat): bubbles on both sides, no tool calls. */
-  .messenger .list {
+  .messenger .feed {
     gap: var(--space-2);
   }
 
