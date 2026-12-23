@@ -183,14 +183,16 @@ export class NotifyService implements Notify {
   }
 
   yourTurn(session: Session): void {
-    // An orchestrator that only waits for its crew is not your turn, unless it wrote something for you.
-    const crewWorking =
+    // Not your turn: an orchestrator (board, or a working crew) or a crew member whose turn goes to its
+    // orchestrator, unless it wrote something for you.
+    const all = this.#services.sessions.list();
+    const notYours =
       !session.todos?.length &&
-      this.#services.sessions
-        .list()
-        .some((s) => s.startedBy === `session:${session.id}` && !s.parentId && s.status === 'working');
+      (!!session.board ||
+        all.some((s) => s.startedBy === `session:${session.id}` && !s.parentId && s.status === 'working') ||
+        (!session.parentId && all.some((s) => s.kind === 'claude' && session.startedBy === `session:${s.id}`)));
     if (
-      crewWorking ||
+      notYours ||
       !this.#services.config.get().notifications.pushYourTurn ||
       this.#phoneQuiet() ||
       this.#services.breaks?.locked()

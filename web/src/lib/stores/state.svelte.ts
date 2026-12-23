@@ -216,12 +216,12 @@ export function rolledUp(s: Session): Session {
     kids.find((k) => k.status === 'needs-you') ??
     (s.status !== 'needs-you' && s.status !== 'working' ? kids.find((k) => k.status === 'working') : undefined);
   const own = hot ? { ...s, status: hot.status } : s;
-  // Its turn is over but its crew still works, and it left nothing for you: not your turn.
-  const crewWorking =
-    own.status === 'your-turn' &&
-    !own.todos?.length &&
-    app.sessions.some((c) => c.status === 'working' && bossOf(c, app.sessions) === s.id);
-  return crewWorking ? { ...own, status: 'working', crewWorking } : own;
+  // Whose turn a finished turn is: a crew member's goes to its orchestrator, and an orchestrator (it has a board)
+  // or a starter with a working crew only hands it to you when it left something on your list.
+  if (own.status !== 'your-turn' || own.todos?.length) return own;
+  if (app.sessions.some((c) => c.status === 'working' && bossOf(c, app.sessions) === s.id))
+    return { ...own, status: 'working', crewWorking: true };
+  return own.board || bossOf(own, app.sessions) ? { ...own, status: 'waiting' } : own;
 }
 
 /** Sidebar order, where a pane that needs you counts for its session; the sessions themselves stay as they are. */
