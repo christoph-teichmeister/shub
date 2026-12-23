@@ -73,6 +73,12 @@ test('phone push is skipped while the desktop UI is active, unless the setting i
   assert.equal(pushes.length, 1);
   crew.length = 0;
   pushes.length = 0;
+  // Neither is an idle orchestrator (board) or a crew member, whose turn goes to its orchestrator.
+  notify.yourTurn({ ...session, board: { stages: [], groups: [] } });
+  crew.push({ id: 'b', kind: 'claude' });
+  notify.yourTurn({ ...session, startedBy: 'session:b', parentId: null });
+  assert.equal(pushes.length, 0);
+  crew.length = 0;
   notify.yourTurn(session);
   assert.equal(pushes.length, 1);
   notify.desktopActive();

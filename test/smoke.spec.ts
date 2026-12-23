@@ -2248,6 +2248,17 @@ test('an orchestrator whose crew works says so instead of "your turn"', async ({
   expect(errors).toEqual([]);
 });
 
+test('a finished crew member and its idle orchestrator read "waiting", not "your turn"', async ({ page }) => {
+  const board = { stages: ['Build'], groups: [] };
+  const boss: Session = { ...session, status: 'your-turn', board };
+  const worker: Session = { ...session, id: 's2', name: 'Ticket 12', status: 'your-turn', startedBy: 'session:s1' };
+  const { errors } = await mockApi(page, { '/api/sessions': [boss, worker] });
+  await page.goto('/#/p/ai-portal/s1');
+  await expect(page.getByRole('region', { name: 'Crew' }).getByText('waiting')).toBeVisible();
+  await expect(page.getByText('your turn', { exact: true })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('an orchestrator shows its crew and "your turn" list beside the terminal', async ({ page }) => {
   const boss: Session = {
     ...session,
