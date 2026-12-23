@@ -80,6 +80,8 @@ export interface LaunchSpec {
   fork?: boolean;
   /** Shub id of the session that started this one. */
   boss?: string;
+  /** A bot session: its role and memory, appended to the system prompt together with shub's hints. */
+  botPromptFile?: string;
 }
 
 /** Fence info word that marks a command Claude hands over (```bash shub-run); hooks/transition.ts picks it up. */
@@ -193,6 +195,10 @@ export const claudeArgs = (spec: LaunchSpec): string[] => {
   // Passed unless the setting says "inherit": the user's own default may be a prompt-skipping one.
   const mode = spec.permissionMode === 'inherit' ? [] : ['--permission-mode', spec.permissionMode];
   const hint = spec.boss ? `${RUN_HINT}\n\n${bossHint(spec.boss)}` : RUN_HINT;
-  const args = ['claude', ...id, '--settings', spec.settingsFile, '--append-system-prompt', hint, ...mode];
+  // Claude takes only one of the two append flags: a bot's prompt file already holds the hints.
+  const append = spec.botPromptFile
+    ? ['--append-system-prompt-file', spec.botPromptFile]
+    : ['--append-system-prompt', hint];
+  const args = ['claude', ...id, '--settings', spec.settingsFile, ...append, ...mode];
   return spec.prompt && !spec.resume ? [...args, '--', spec.prompt] : args;
 };

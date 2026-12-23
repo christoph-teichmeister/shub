@@ -74,7 +74,11 @@ export function userStatusLine(cwd: string, home = homedir()): Record<string, un
  * that keep Claude's file tools out of stateDir (access token, client tokens, VAPID key). An Edit rule covers
  * Write too; a separate Write rule never matches and Claude Code warns about it at startup.
  */
-export function hookSettings(appDir: string, stateDir: string, statusLine?: Record<string, unknown>): object {
+export function hookSettings(
+  appDir: string,
+  stateDir: string,
+  statusLine?: Record<string, unknown>,
+): { permissions: { deny: string[] }; [key: string]: any } {
   appDir = stableAppDir(appDir);
   const script = shellQuote(join(appDir, 'server', 'hooks', 'report.sh'));
   const hooks: Record<string, object[]> = Object.fromEntries(
@@ -166,6 +170,13 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
             if (LAUNCH_HOOK_EVENTS.includes(req.params.event)) {
               if (req.params.event === 'PermissionDenied')
                 services.stats.hook(session, req.params.event, await req.json<Record<string, unknown>>());
+              // Claude quit inside a bot: what is left is a shell the chat would type into, so the bot goes to sleep.
+              if (req.params.event === 'SessionEnd' && session.bot) {
+                const { reason } = await req.json<{ reason?: string }>();
+                const now = services.sessions.get(session.id)?.status;
+                if (!['clear', 'resume'].includes(reason!) && now && !['paused', 'exited'].includes(now))
+                  services.sessions.pause(session.id, 'shub:bot-exit', false);
+              }
               return { ok: true };
             }
             throw new HttpError(404, 'unknown hook event');

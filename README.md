@@ -76,6 +76,24 @@ shub only ever listens on `127.0.0.1`. For your phone, Settings > Devices > Phon
 `tailscale serve` for shub (tailnet only, never Funnel), stores the address as `publicUrl` in `local.json` and shows the
 pairing QR code. `SHUB_PUBLIC_URL` still works and wins over `publicUrl`. A systemd user unit example is in [deploy/shub.service](deploy/shub.service).
 
+## Bots
+
+A bot is a chat partner for one project: a folder with its role and memory, and a disposable Claude session. Bots
+show in the sidebar (and on the phone overview) with avatar and status; a click opens the chat and starts or resumes
+the session. One folder per bot, in `~/.config/shub/bots/` or the folder `botsDir` in `local.json` names:
+
+```
+<botsDir>/ada/
+  bot.json   {"name": "Ada", "project": "<project id, name or folder name>", "avatar": "ada.svg"}
+  bot.md     who the bot is and what it may do
+  memory/    Markdown files the bot writes and reads
+```
+
+`bot.md` and `memory/` are appended to the system prompt. The bot writes its memory without asking and cannot edit
+`bot.json`, `bot.md` or its avatar; everything else
+follows your permission mode. "Fresh start" has the bot write `memory/handoff.md`, then replaces its session (offered
+when the context gets large). Code work it hands to crew sessions.
+
 ## Configuration
 
 Projects, groups, buttons, themes and settings live as versioned items in the group store (the `shub.db` file in

@@ -148,6 +148,8 @@ export interface Config {
   publicUrl?: string;
   /** Folder new projects are cloned into (its subfolders, e.g. private / work, are the choices); local.json. */
   projectsRoot?: string;
+  /** Folder with one bot per subfolder (per machine, local.json). Default: <config dir>/bots. */
+  botsDir?: string;
   /** What this host syncs through the sync folder; local.json. A missing category is on, except pluginEnv. */
   sync?: SyncSettings;
   /** The folder this host reads and writes its shared items and transcripts in; whatever syncs that folder between
@@ -329,7 +331,19 @@ export interface BoardItem {
   state?: BoardState;
 }
 
+/** A project chat partner: a folder (role, memory, avatar) in the bots folder plus a disposable Claude session. */
+export interface Bot {
+  slug: string;
+  name: string;
+  /** shub's project id, or null when bot.json names a project this machine does not have. */
+  projectId: string | null;
+  /** data: URL of the avatar file, if it has one. */
+  avatar?: string;
+}
+
 export interface Session {
+  /** Set when this session is a bot (its folder name). */
+  bot?: string;
   id: string; // shub id, also used in the tmux session name
   kind: SessionKind;
   projectId: string | null; // null for the global Claude
@@ -892,6 +906,9 @@ export const ROUTES = {
   worktreeChildren: 'GET /api/worktrees/children', // -> ChildWorktree[] (worktrees sessions created)
 
   sessions: 'GET /api/sessions',
+  bots: 'GET /api/bots', // -> Bot[]
+  botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
+  botFresh: 'POST /api/bots/:slug/fresh', // the bot writes memory/handoff.md, then its session is replaced; user only
   sessionStart: 'POST /api/sessions', // StartSessionRequest -> Session | { approval: Approval }
   sessionUpdate: 'PATCH /api/sessions/:id', // { name } rename, { automated: boolean } (user only), { waitingFor: string | null, waitCheck?, waitEveryMinutes?, waitOnDone? } wait / stop
   sessionsReorder: 'POST /api/sessions/reorder', // { positions: { [id]: number | null } } -> Session[], user only

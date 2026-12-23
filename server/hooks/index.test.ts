@@ -39,10 +39,10 @@ test("the status line reports to shub and still draws the user's own one", () =>
   writeFileSync(join(cwd, '.claude', 'settings.json'), '{"permissions":{}}');
   const line = userStatusLine(cwd, home);
   assert.deepEqual(line, { type: 'command', command: "user it's", padding: 1 });
-  const s = hookSettings('/app', '/state', line) as { statusLine: { command: string; padding: number } };
+  const s = hookSettings('/app', '/state', line);
   assert.equal(s.statusLine.command, `sh '/app/server/hooks/statusline.sh' 'user it'\\''s'`);
   assert.equal(s.statusLine.padding, 1);
-  assert.equal((hookSettings('/app', '/state') as typeof s).statusLine.command, `sh '/app/server/hooks/statusline.sh'`);
+  assert.equal(hookSettings('/app', '/state').statusLine.command, `sh '/app/server/hooks/statusline.sh'`);
 });
 
 test('the status line sets the window Claude Code reports', async () => {
@@ -129,6 +129,28 @@ test('a hook reports the permission mode Claude runs in (for "inherit")', async 
   assert.deepEqual(await hook('PreCompact', { permission_mode: 'plan' }), { ok: true });
   assert.deepEqual(modes, ['auto', 'bypassPermissions', 'acceptEdits']);
   await assert.rejects(hook('Bogus', {}), /unknown hook event/);
+});
+
+test('Claude quitting inside a bot parks it, so the chat cannot type into the leftover shell', async () => {
+  const paused: string[] = [];
+  const session = { id: 's1', status: 'your-turn', bot: 'ada' as string | undefined };
+  const services = {
+    sessions: { get: () => session, pause: (id: string) => paused.push(id) },
+  } as unknown as Services;
+  let handler!: (req: Request) => Promise<unknown>;
+  const router = { add: (_spec: string, h: typeof handler) => (handler = h) } as unknown as Router;
+  create({ bus: { emit() {} } } as unknown as Context, services).module.routes!(router);
+  const end = (reason: string) =>
+    handler({
+      caller: { id: 'session:s1' },
+      params: { event: 'SessionEnd' },
+      json: async () => ({ reason }),
+    } as unknown as Request);
+  await end('clear');
+  await end('prompt_input_exit');
+  session.bot = undefined;
+  await end('prompt_input_exit');
+  assert.deepEqual(paused, ['s1']);
 });
 
 test('the guard denies changes to a protected main checkout and stays quiet otherwise', async () => {

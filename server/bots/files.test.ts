@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { avatarUrl, botProject, botPrompt, botsDir, listBots, readBot, withBotAccess } from './files.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'shub-bots-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+const put = (file: string, text: string) => {
+  mkdirSync(join(dir, file, '..'), { recursive: true });
+  writeFileSync(join(dir, file), text);
+};
+put('ada/bot.json', JSON.stringify({ name: 'Ada', project: 'demo', avatar: 'a.svg' }));
+put('ada/a.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
+put('ada/bot.md', 'Answer in German.');
+put('ada/memory/facts.md', 'The user likes tea.');
+put('broken/bot.json', '{');
+put('noproject/bot.json', JSON.stringify({ name: 'x' }));
+
+test('botsDir: configured (with ~) or under the config dir', () => {
+  assert.equal(botsDir({}, '/cfg'), '/cfg/bots');
+  assert.equal(botsDir({ botsDir: '/x/Bots' }, '/cfg'), '/x/Bots');
+  assert.ok(!botsDir({ botsDir: '~/Bots' }, '/cfg').includes('~'));
+});
+
+test('only folders with a name and a project are bots', () => {
+  assert.deepEqual(
+    listBots(dir).map((b) => b.slug),
+    ['ada'],
+  );
+  assert.equal(readBot(dir, '../ada'), null);
+  assert.deepEqual(listBots(join(dir, 'missing')), []);
+});
+
+test('the avatar stays inside the bot folder', () => {
+  const ada = readBot(dir, 'ada')!;
+  assert.match(avatarUrl(ada)!, /^data:image\/svg\+xml;base64,/);
+  put('secret.svg', '<svg/>');
+  assert.equal(avatarUrl({ ...ada, avatar: '../secret.svg' }), undefined);
+  assert.equal(avatarUrl({ ...ada, avatar: 'bot.md' }), undefined);
+});
+
+test('the project is found by id, name or folder name', () => {
+  const ada = readBot(dir, 'ada')!;
+  const p = (id: string, name: string, path: string) => ({ id, name, path });
+  assert.equal(botProject(ada, [p('a', 'a', '/x/a'), p('demo', 'D', '/x/d')])?.id, 'demo');
+  assert.equal(botProject(ada, [p('b', 'demo', '/x/b')])?.id, 'b');
+  assert.equal(botProject(ada, [p('c', 'C', '/x/demo')])?.id, 'c');
+  assert.equal(botProject(ada, []), undefined);
+});
+
+test('the prompt carries role, memory and delegation; memory is writable without asking', () => {
+  const ada = readBot(dir, 'ada')!;
+  const prompt = botPrompt(ada, 'demo');
+  assert.match(prompt, /Answer in German\./);
+  assert.match(prompt, /memory\/facts\.md\n\nThe user likes tea\./);
+  assert.match(prompt, /shub session start demo /);
+  const settings = withBotAccess({ permissions: { deny: ['Read(//secret)'] } }, ada);
+  assert.deepEqual(settings.permissions.deny, [
+    'Read(//secret)',
+    `Edit(/${dir}/ada/bot.json)`,
+    `Edit(/${dir}/ada/bot.md)`,
+    `Edit(/${dir}/ada/a.svg)`,
+  ]);
+  assert.deepEqual(settings.permissions.allow, [`Edit(/${dir}/ada/memory/**)`]);
+  assert.deepEqual(settings.permissions.additionalDirectories, [`${dir}/ada`]);
+});

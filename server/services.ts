@@ -94,7 +94,7 @@ export interface Sessions {
   closedClaudeIds(): Set<string>;
   /** Permission checks happen before; this just starts. */
   /** byUser: the user (web or CLI) asked, so the app's default permission mode applies. */
-  start(request: StartSessionRequest, startedBy: string, byUser?: boolean): Promise<Session>;
+  start(request: StartSessionRequest, startedBy: string, byUser?: boolean, bot?: string): Promise<Session>;
   /** `background`: the turn ended with background work still running; after this many ms without a hook
    *  the session is handed back (see SHELL_FALLBACK_MS / AGENT_FALLBACK_MS).
    *  `shells`: background shells still running after the turn (shown next to the status). */
@@ -129,6 +129,11 @@ export interface Sessions {
   /** A prompt with an MR/PR link pins it on the tab and names a session shub named after the MR/PR. */
   nameFromMr(id: string, prompt: string): void;
   sendKeys(id: string, keys: string[]): void;
+  /** Stopped or paused sessions come back; 409 when already running. */
+  resume(id: string, actor: string): Session;
+  isRunning(id: string): boolean;
+  submitText(id: string, text: string): void;
+  ensureClaude(id?: string): Promise<void>;
   /** Claude's SessionStart hook fired: types a command that waited for this session to come up. */
   started(id: string): void;
   oldSessions(projectId: string): OldSession[];
