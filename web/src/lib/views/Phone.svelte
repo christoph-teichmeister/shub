@@ -36,6 +36,7 @@
     sessionsOf,
     startSession,
     ui,
+    turnOf,
   } from '../stores/state.svelte.ts';
   import { serviceAction, serviceInspect, serviceLogs, watchServices } from '../stores/services.ts';
   import { pushEnabled, pushSupported, subscribePush } from '../stores/push.ts';
@@ -60,7 +61,9 @@
   const projectOf = (s: Session) => app.projects.find((p) => p.id === s.projectId) ?? null;
   // The global Claude is a side channel: a quiet row under "More", in the sections only while it really blocks.
   const globalClaude = $derived(app.sessions.find((s) => s.kind === 'global') ?? null);
-  const visible = $derived(app.sessions.filter((s) => s.kind !== 'shell' && (s.kind !== 'global' || blocksYou(s))));
+  const visible = $derived(
+    app.sessions.filter((s) => s.kind !== 'shell' && (s.kind !== 'global' || blocksYou(s))).map(turnOf),
+  );
   // Where you are needed first (needs you, your turn), then Claude at work; the quiet rest folds into one "More".
   const SECTIONS: { status: SessionStatus; title: string }[] = [
     { status: 'needs-you', title: 'Needs you' },
@@ -265,8 +268,8 @@
       <div class="grow">
         <h1 class="name">{open.name}</h1>
         <span class="sub status" class:needs={open.status === 'needs-you'}
-          ><StatusDot status={open.status} idle={idleWithAgents(open)} />{p?.name ?? 'Global Claude'} · {statusLabel(
-            open,
+          ><StatusDot status={turnOf(open).status} idle={idleWithAgents(open)} />{p?.name ?? 'Global Claude'} · {statusLabel(
+            turnOf(open),
           )}</span
         >
       </div>

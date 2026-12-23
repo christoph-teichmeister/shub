@@ -2256,6 +2256,10 @@ test('a finished crew member and its idle orchestrator read "waiting", not "your
   await page.goto('/#/p/ai-portal/s1');
   await expect(page.getByRole('region', { name: 'Crew' }).getByText('waiting')).toBeVisible();
   await expect(page.getByText('your turn', { exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/#/');
+  await expect(page.getByText('Ticket 12')).toBeAttached();
+  await expect(page.getByRole('heading', { name: /Your turn/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
