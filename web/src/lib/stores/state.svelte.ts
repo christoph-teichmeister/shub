@@ -79,7 +79,7 @@ export const app = $state({
   /** Bumped per session on session.messages so the chat view refetches. */
   messagesVersion: {} as Record<string, number>,
   /** Per bot session: the reply Claude is writing (session.stream), dropped by the chat once the transcript has it. */
-  streams: {} as Record<string, { id: string; text: string } | undefined>,
+  streams: {} as Record<string, { id: string; next: number; final: boolean; text: string } | undefined>,
   /** Sessions on their way out: tab and sidebar row fade and say "Closing" until they are dropped. */
   closing: {} as Record<string, boolean>,
   /** Bumped whenever the theme is re-applied (canvas consumers re-read tokens). */
@@ -427,6 +427,8 @@ function upsert<T extends { id: string }>(list: T[], item: T): void {
 function setStatus(sessionId: string, status: SessionStatus, statusSince?: string): void {
   const s = app.sessions.find((x) => x.id === sessionId);
   if (!s || s.status === status) return;
+  // A new turn, or one that ended with the reply cut off: what was streamed is over.
+  if (status === 'working' || !app.streams[sessionId]?.final) delete app.streams[sessionId];
   s.status = status;
   // Older servers send no statusSince: the change happened just now.
   s.statusSince = statusSince ?? new Date().toISOString();
@@ -476,7 +478,10 @@ function handleEvent(e: ServerEvent): void {
       return;
     case 'session.stream': {
       const s = app.streams[e.sessionId];
-      app.streams[e.sessionId] = { id: e.messageId, text: (s?.id === e.messageId ? s.text : '') + e.delta };
+      const text = e.index === 0 ? '' : s?.id === e.messageId && s.next === e.index ? s.text : null;
+      // A batch got lost (or the page opened mid-reply): show nothing rather than a garbled reply.
+      if (text === null) delete app.streams[e.sessionId];
+      else app.streams[e.sessionId] = { id: e.messageId, next: e.index + 1, final: e.final, text: text + e.delta };
       return;
     }
     case 'session.messages':
@@ -567,6 +572,8 @@ export function connectEvents(): () => void {
       app.reconnecting = false;
       retried = false;
       delay = 1000;
+      // Batches missed while away cannot be caught up: the transcript has the reply.
+      app.streams = {};
       if (everOpen) void loadAll();
       everOpen = true;
     };

@@ -169,9 +169,22 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
             return { ok: true };
           }
           if (req.params.event === 'MessageDisplay') {
-            const { message_id: messageId, delta } = await req.json<{ message_id?: unknown; delta?: unknown }>();
-            if (session.bot && typeof messageId === 'string' && typeof delta === 'string' && delta)
-              ctx.bus.emit({ type: 'session.stream', sessionId: session.id, messageId, delta });
+            const {
+              message_id: messageId,
+              index,
+              final,
+              delta,
+            } = await req.json<{ message_id?: unknown; index?: unknown; final?: unknown; delta?: unknown }>();
+            // The final batch may be empty and still has to arrive: it is what ends the message.
+            if (session.bot && typeof messageId === 'string' && typeof index === 'number' && typeof delta === 'string')
+              ctx.bus.emit({
+                type: 'session.stream',
+                sessionId: session.id,
+                messageId,
+                index,
+                final: final === true,
+                delta,
+              });
             return { ok: true };
           }
           if (!isHookEvent(req.params.event)) {

@@ -1002,7 +1002,7 @@ export type ServerEvent =
   /** The transcript has new lines: refetch GET /api/sessions/:id/messages. */
   | { type: 'session.messages'; sessionId: string }
   /** A bot's reply while Claude writes it: the next lines of message `messageId`, until the transcript has it. */
-  | { type: 'session.stream'; sessionId: string; messageId: string; delta: string }
+  | { type: 'session.stream'; sessionId: string; messageId: string; index: number; final: boolean; delta: string }
   | { type: 'projects.changed' }
   | { type: 'config.changed' }
   /** Lock, snooze or warning changed: refetch GET /api/breaks. */

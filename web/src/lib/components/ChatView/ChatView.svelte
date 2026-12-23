@@ -137,18 +137,22 @@
     return out;
   });
   // The reply as Claude writes it, until the transcript has it (its ids differ, so matched by text).
-  const live = $derived(bot ? (app.streams[session.id]?.text.trim() ?? '') : '');
+  const stream = $derived(bot ? app.streams[session.id] : undefined);
+  const live = $derived(stream?.text.trim() ?? '');
+  // Only a finished reply is looked up: a half one may start like an earlier one ("Done.").
   const written = $derived(
     !!live &&
+      !!stream?.final &&
       messages
         .slice(messages.findLastIndex((m) => m.role === 'user') + 1)
-        .some((m) => m.role === 'assistant' && (m.text.startsWith(live) || live.startsWith(m.text))),
+        .some((m) => m.role === 'assistant' && (live === m.text || live.endsWith(m.text))),
   );
   $effect(() => {
     if (written) delete app.streams[session.id];
   });
   $effect(() => {
-    if (live && stuck) void tick().then(toEnd);
+    // At once: a smooth scroll still under way reads as "scrolled up" and the next lines would not be followed.
+    if (live && stuck) void tick().then(() => list?.scrollTo({ top: list.scrollHeight }));
   });
   // Claude waiting for a permission or an answer is not typing.
   const typing = $derived(session.status === 'working' && !session.pendingPermission);

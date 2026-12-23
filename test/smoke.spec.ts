@@ -2337,8 +2337,11 @@ test('a bot opens as a chat on the desktop, its terminal one click away', async 
   await expect(page.getByRole('log', { name: 'Conversation' })).toBeVisible();
   // The bot is no project session: its entry at the top is the only one in the sidebar.
   await expect(page.getByRole('button', { name: /^Ada/ })).toHaveCount(1);
+  let index = 0;
   const delta = (text: string) =>
-    events.send(JSON.stringify({ type: 'session.stream', sessionId: 'b1', messageId: 'm1', delta: text }));
+    events.send(
+      JSON.stringify({ type: 'session.stream', sessionId: 'b1', messageId: 'm1', index: index++, delta: text }),
+    );
   events.send(JSON.stringify({ type: 'session.status', sessionId: 'b1', status: 'working' }));
   await expect(page.getByRole('status').filter({ hasText: 'Ada is typing' })).toBeVisible();
   delta('First line\n');

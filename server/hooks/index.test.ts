@@ -284,9 +284,13 @@ test("a bot's reply is passed on while Claude writes it, and only bots get the h
       params: { event: 'MessageDisplay' },
       json: async () => payload,
     } as unknown as Request);
-  await show({ message_id: 'm1', delta: 'Hello\n' });
-  await show({ message_id: 'm1', delta: '', final: true });
+  await show({ message_id: 'm1', index: 0, delta: 'Hello\n' });
+  await show({ message_id: 'm1', index: 1, delta: '', final: true });
   bot = undefined;
-  await show({ message_id: 'm2', delta: 'not a bot' });
-  assert.deepEqual(events, [{ type: 'session.stream', sessionId: 's1', messageId: 'm1', delta: 'Hello\n' }]);
+  await show({ message_id: 'm2', index: 0, delta: 'not a bot' });
+  const base = { type: 'session.stream', sessionId: 's1', messageId: 'm1' };
+  assert.deepEqual(events, [
+    { ...base, index: 0, final: false, delta: 'Hello\n' },
+    { ...base, index: 1, final: true, delta: '' },
+  ]);
 });

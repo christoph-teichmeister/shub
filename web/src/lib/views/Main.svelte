@@ -90,6 +90,10 @@
     botRoot ||
       (route.name === 'project' &&
         sessions.find((s) => s.id === route.sessionId || childrenOf(s.id).some((c) => c.id === route.sessionId))) ||
+      // The same for a bot's closed pane.
+      (route.name === 'project' &&
+        route.sessionId &&
+        app.sessions.find((s) => s.id === lastRootId && !!s.bot && s.projectId === route.projectId)) ||
       // A closed pane (terminal, second Claude) leaves the route naming nothing: stay on the session it was in.
       sessions.find((s) => s.id === lastRootId) ||
       sessions[0] ||
