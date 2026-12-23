@@ -5,8 +5,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '../../components/Button/Button.svelte';
   import Conflicts from '../../components/Conflicts/Conflicts.svelte';
-  import BotList from '../../components/BotList/BotList.svelte';
-  import { BOT_STATE_LABEL, botState } from '../../bots.ts';
+  import { botsBadge } from '../../bots.ts';
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
   import Icon from '../../components/Icon/Icon.svelte';
   import Kbd from '../../components/Kbd/Kbd.svelte';
@@ -35,7 +34,6 @@
     app,
     loadProjects,
     needsYouCount,
-    openBot,
     openChild,
     placeRolled,
     rolledUp,
@@ -76,6 +74,7 @@
 
   const globalSession = $derived(app.sessions.find((s) => s.kind === 'global') ?? null);
   const needsYou = $derived(needsYouCount() > 0);
+  const bots = $derived(botsBadge(app.bots, app.sessions));
   let helpAt = $state<{ x: number; y: number } | null>(null);
   const pendingApprovals = $derived(app.approvals.filter((a) => a.state === 'pending').length);
 
@@ -523,6 +522,11 @@
       </button>
     </div>
     <nav class="nav" aria-label="Views">
+      <a class="nav-item" href={href('bots')} title="Your project bots and their desks" class:selected={!!active?.bot}>
+        <Icon name="sparkle" /><span>Bots</span>
+        {#if bots.decisions}<StatusBadge text={String(bots.decisions)} tone="needs-you" />{/if}
+        {#if bots.unread}<span class="bots-dot" role="img" aria-label="Something new"></span>{/if}
+      </a>
       <a
         class="nav-item"
         href={href('overview')}
@@ -539,17 +543,6 @@
       <span class="approvals"><StatusBadge text="{pendingApprovals} approvals waiting" tone="needs-you" /></span>
     {/if}
   {/snippet}
-
-  {#if app.bots.length}
-    <BotList
-      bots={app.bots.map((bot) => ({
-        bot,
-        state: botState(bot, app.sessions),
-        selected: active?.bot === bot.slug,
-      }))}
-      onopen={openBot}
-    />
-  {/if}
 
   {#each pluginSections as section (section.plugin + section.id)}
     <SidebarSection
@@ -723,19 +716,16 @@
     {@render overviewButton()}
     {@render statsButton()}
     {@render gameButton()}
-    {#each app.bots as bot (bot.slug)}
-      <button
-        type="button"
-        class="rail-item"
-        class:selected={active?.bot === bot.slug}
-        title="{bot.name} · {BOT_STATE_LABEL[botState(bot, app.sessions)]}{bot.unread ? ' · unread' : ''}"
-        aria-label={bot.unread ? `${bot.name}, unread messages` : bot.name}
-        onclick={() => openBot(bot)}
-      >
-        {#if bot.avatar}<img class="rail-bot" src={bot.avatar} alt="" />{:else}<Icon name="sparkle" />{/if}
-        {#if bot.unread}<span class="rail-dot rail-unread"></span>{/if}
-      </button>
-    {/each}
+    <a
+      class="rail-item"
+      class:selected={!!active?.bot}
+      href={href('bots')}
+      title={bots.decisions ? `Bots · ${bots.decisions} open` : 'Bots'}
+      aria-label={bots.unread ? 'Bots, something new' : 'Bots'}
+    >
+      <Icon name="sparkle" />
+      {#if bots.unread || bots.decisions}<span class="rail-dot rail-unread"></span>{/if}
+    </a>
     {#if needsYouTotal}
       <button
         type="button"
@@ -976,11 +966,8 @@
     cursor: pointer;
   }
 
-  .rail-bot {
-    width: var(--size-tile);
-    height: var(--size-tile);
-    border-radius: var(--radius-round);
-    object-fit: cover;
+  a.rail-item {
+    text-decoration: none;
   }
 
   .rail-item:hover {
@@ -1008,9 +995,21 @@
     text-decoration: none;
   }
 
-  .nav-item:hover {
+  .nav-item:hover,
+  .nav-item.selected {
     background: var(--raised);
     color: var(--fg);
+  }
+
+  .nav-item span:first-of-type {
+    flex: 1 1 auto;
+  }
+
+  .bots-dot {
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: var(--radius-round);
+    background: var(--primary);
   }
 
   .strip {

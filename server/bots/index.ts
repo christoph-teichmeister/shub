@@ -9,7 +9,8 @@ import { findTranscript } from '../sessions/old.ts';
 import type { ShubModule } from '../module.ts';
 import type { Services } from '../services.ts';
 import { avatarUrl, AVATAR_MAX, botProject, botsDir, inHours, listBots, readBot } from './files.ts';
-import { botProfile, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
+import { readDesk } from './desk.ts';
+import { botProfile, createBot, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
 import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } from './heartbeat.ts';
 
 /** A turn is over (or never began). "needs you" without a permission question is one too (a handed-over command). */
@@ -48,22 +49,60 @@ export function create(
       .filter((s) => s.bot === slug)
       .at(-1);
 
-  async function start(slug: string, actor: string, from?: string): Promise<Session> {
+  async function start(slug: string, actor: string, from?: string, prompt?: string): Promise<Session> {
     const { name, project } = bot(slug);
     const found = botProject(bot(slug), services.config.get().projects);
     if (!found) throw new HttpError(409, `${name}: no project "${project}" on this machine`);
     mkdirSync(join(dir(), slug, 'memory'), { recursive: true });
-    return services.sessions.start({ projectId: found.id, kind: 'claude', name, from }, actor, true, slug);
+    return services.sessions.start({ projectId: found.id, kind: 'claude', name, from, prompt }, actor, true, slug);
   }
 
   // Two clicks (or desktop and phone) must not start two sessions of one bot.
   const waking = new Map<string, Promise<Session>>();
-  async function wake(slug: string, actor: string): Promise<Session> {
+  async function wake(slug: string, actor: string, prompt?: string): Promise<Session> {
     const session = sessionOf(slug);
-    if (!session) return start(slug, actor);
+    if (!session) return start(slug, actor, undefined, prompt);
     if (services.sessions.isRunning(session.id)) return session;
     await services.sessions.ensureClaude(session.id);
     return services.sessions.resume(session.id, actor);
+  }
+
+  function wakeOnce(slug: string, actor: string, prompt?: string): Promise<Session> {
+    let running = waking.get(slug);
+    if (!running) {
+      running = wake(slug, actor, prompt).finally(() => waking.delete(slug));
+      waking.set(slug, running);
+    }
+    return running;
+  }
+
+  /** What the user says at the desk, typed into the bot's session; a sleeping bot starts with it. */
+  async function tell(slug: string, actor: string, text: string): Promise<Session> {
+    const before = sessionOf(slug);
+    // Enter would answer the dialog instead.
+    if (before?.pendingPermission) throw new HttpError(409, 'the bot waits for a permission: open the chat first');
+    if (before && leaving.has(before.id)) throw new HttpError(409, 'the bot starts fresh, try again in a moment');
+    // A wake under way does not carry this text.
+    await waking.get(slug);
+    const running = sessionOf(slug);
+    if (!running) return wakeOnce(slug, actor, text);
+    await services.sessions.ensureClaude(running.id);
+    services.sessions.tell(running.id, actor, text);
+    return running;
+  }
+
+  /** The call-in, or the answer to a question that still stands on the desk. */
+  function said(slug: string, body: { text?: unknown; question?: unknown; choice?: unknown }): string {
+    if (typeof body.question === 'string') {
+      const found = readDesk(bot(slug).dir)?.decisions.find((d) => d.question === body.question);
+      if (!found || !found.choices.includes(body.choice as string))
+        throw new HttpError(409, 'the desk changed meanwhile: look again');
+      return `Antwort vom Desk auf "${found.question}": ${body.choice}`;
+    }
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!text || text.length > 4000) throw new HttpError(400, 'a call-in has 1 to 4000 characters');
+    // The prefix also keeps a leading "/" or "!" from being a command.
+    return `Zuruf: ${text}`;
   }
 
   const changed = () => ctx.bus.emit({ type: 'bots.changed' });
@@ -171,17 +210,29 @@ export function create(
             avatar: avatarUrl(b),
             report: readState(ctx.paths.stateDir, b.slug).report,
             unread: readState(ctx.paths.stateDir, b.slug).unread,
+            decisions: readDesk(b.dir)?.decisions.length ?? 0,
           }));
+        });
+        router.add(ROUTES.botCreate, async (req) => {
+          requireUser(req.caller);
+          const body = (await req.json<object | null>()) ?? {};
+          const slug = createBot(dir(), body, services.config.get().projects);
+          changed();
+          return { slug };
+        });
+        router.add(ROUTES.botDesk, (req) => {
+          requireUser(req.caller);
+          return { desk: readDesk(bot(req.params.slug).dir) };
+        });
+        router.add(ROUTES.botTell, async (req) => {
+          requireUser(req.caller);
+          const { slug } = bot(req.params.slug);
+          await tell(slug, req.caller.id, said(slug, (await req.json<object | null>()) ?? {}));
+          return { ok: true };
         });
         router.add(ROUTES.botWake, (req) => {
           requireUser(req.caller);
-          const { slug } = req.params;
-          let running = waking.get(slug);
-          if (!running) {
-            running = wake(slug, req.caller.id).finally(() => waking.delete(slug));
-            waking.set(slug, running);
-          }
-          return running;
+          return wakeOnce(req.params.slug, req.caller.id);
         });
         router.add(ROUTES.botSeen, (req) => {
           requireUser(req.caller);

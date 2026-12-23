@@ -343,6 +343,36 @@ export interface Bot {
   report?: { at: string; text: string };
   /** When the newest chat reply or report came that the user has not opened. */
   unread?: string;
+  /** Open questions on its desk. */
+  decisions: number;
+}
+
+/** One open question under "## Für dich" of a bot's desk.md. */
+export interface BotDecision {
+  question: string;
+  choices: string[];
+  /** The indented lines below: the bot's recommendation. */
+  advice: string;
+}
+
+/** A bot's desk.md, taken apart. The strings are Markdown that may quote strangers. */
+export interface BotDesk {
+  /** The "Stand:" line. */
+  updated?: string;
+  decisions: BotDecision[];
+  /** Whatever else stands under "Für dich". */
+  notes: string;
+  prepared: string;
+  working: string;
+  calls: string;
+}
+
+/** What "New bot" sends. `id` is the folder name. */
+export interface NewBot {
+  id: string;
+  name: string;
+  projectId: string;
+  role?: string;
 }
 
 /** A file of a bot's folder. `version` names what was read; a write must give it back. null: not there. */
@@ -953,6 +983,9 @@ export const ROUTES = {
 
   sessions: 'GET /api/sessions',
   bots: 'GET /api/bots', // -> Bot[]
+  botCreate: 'POST /api/bots', // NewBot, writes the bot folder; user only
+  botDesk: 'GET /api/bots/:slug/desk', // -> { desk: BotDesk | null }; user only
+  botTell: 'POST /api/bots/:slug/tell', // { text } (a call-in) or { question, choice }: typed into the bot's session; user only
   botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>: opened the chat; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // the bot writes memory/handoff.md, then its session is replaced; user only

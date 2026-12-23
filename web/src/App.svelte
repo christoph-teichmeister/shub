@@ -84,7 +84,7 @@
       const s = session ? app.sessions.find((x) => x.id === session) : undefined;
       if (s) go(...(s.projectId ? ['p', s.projectId, s.id] : ['g']));
       const found = app.bots.find((b) => b.slug === bot);
-      if (found) void openBot(found);
+      if (found) go('bot', found.slug);
     });
     const stopEvents = connectEvents();
     // The desktop UI tells the server it is in use (window focused, input in the last 5 min): the phone gets no push then.
@@ -148,9 +148,14 @@
   {/if}
 {/snippet}
 
-{#snippet botProfile()}
-  {#if route.name === 'bot'}
-    {#key route.slug}{@render lazy(import('./lib/views/BotProfile.svelte'), { slug: route.slug })}{/key}
+{#snippet botPage()}
+  {#if route.name === 'bots'}
+    {@render lazy(import('./lib/views/Bots.svelte'))}
+  {:else if route.name === 'bot'}
+    {#key route.slug + route.profile}{@render lazy(
+        route.profile ? import('./lib/views/BotProfile.svelte') : import('./lib/views/BotDesk.svelte'),
+        { slug: route.slug },
+      )}{/key}
   {/if}
 {/snippet}
 
@@ -174,8 +179,8 @@
   {@render lazy(import('./lib/views/Stats.svelte'))}
 {:else if route.name === 'overview' && !ui.phone}
   {@render lazy(import('./lib/views/Overview/Overview.svelte'))}
-{:else if ui.phone && route.name === 'bot'}
-  {@render botProfile()}
+{:else if ui.phone && (route.name === 'bot' || route.name === 'bots')}
+  {@render botPage()}
 {:else if ui.phone}
   <Phone />
 {:else}
@@ -185,8 +190,8 @@
       ? settings
       : route.name === 'plugin'
         ? pluginPage
-        : route.name === 'bot'
-          ? botProfile
+        : route.name === 'bot' || route.name === 'bots'
+          ? botPage
           : undefined}
   />
 {/if}

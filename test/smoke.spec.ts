@@ -542,7 +542,7 @@ test('app settings and project settings', async ({ page }) => {
 
   await page.goto('/#/settings/project/ai-portal');
   await expect(page.getByRole('heading', { name: 'Project settings' })).toBeVisible();
-  await expect(page.getByLabel('Name')).toHaveValue('ai-portal');
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('ai-portal');
   await expect(page.getByLabel('Group').locator('option')).toHaveText(['Work', 'Private', 'New group…']);
   await page.getByLabel('Group').selectOption('New group…');
   await page.getByLabel('New group name').fill('Side');
@@ -2038,10 +2038,10 @@ test('settings say "Saved" after a save and a failed save speaks plainly', async
 test('a project change that cannot be saved says which field needs a value', async ({ page }) => {
   await mockApi(page);
   await page.goto('/#/settings/project/ai-portal');
-  await expect(page.getByLabel('Name')).toHaveValue('ai-portal');
-  await page.getByLabel('Name').fill('');
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('ai-portal');
+  await page.getByRole('textbox', { name: 'Name' }).fill('');
   await expect(page.getByTestId('save-status')).toHaveText('Not saved: Name needs a value');
-  await page.getByLabel('Name').fill('ai-portal-2');
+  await page.getByRole('textbox', { name: 'Name' }).fill('ai-portal-2');
   await expect(page.getByTestId('save-status')).not.toContainText('Not saved');
 });
 
@@ -2319,13 +2319,21 @@ test('an orchestrator shows its crew and "your turn" list beside the terminal', 
   expect(errors).toEqual([]);
 });
 
+/** Bots entry in the sidebar, the bot's desk, then its chat. */
+async function openBotChat(page: Page) {
+  await page.getByRole('link', { name: /Bots/ }).click();
+  await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click();
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+}
+
 test('a bot opens as a chat on the desktop, its terminal one click away', async ({ page }) => {
-  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal' };
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
   const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
   const { calls } = await mockApi(page, {
     '/api/bots': [bot],
     '/api/sessions': [awake],
     'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/bots/ada/desk': { desk: null },
   });
   let events!: { send: (data: string) => void };
   await page.routeWebSocket('**/api/events', (ws) => {
@@ -2333,10 +2341,10 @@ test('a bot opens as a chat on the desktop, its terminal one click away', async 
     ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
   });
   await page.goto('/#/p/ai-portal');
-  await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click();
+  await openBotChat(page);
   await expect(page.getByRole('log', { name: 'Conversation' })).toBeVisible();
-  // The bot is no project session: its entry at the top is the only one in the sidebar.
-  await expect(page.getByRole('button', { name: /^Ada/ })).toHaveCount(1);
+  // The bot is no project session: no row of its own in the sidebar.
+  await expect(page.getByRole('button', { name: /^Ada/ })).toHaveCount(0);
   let index = 0;
   const delta = (text: string) =>
     events.send(
@@ -2355,12 +2363,13 @@ test('a bot opens as a chat on the desktop, its terminal one click away', async 
 });
 
 test('a bot chat shows a sent message at once, gives it back when sending fails', async ({ page }) => {
-  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal' };
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
   const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
   await mockApi(page, {
     '/api/bots': [bot],
     '/api/sessions': [awake],
     'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/bots/ada/desk': { desk: null },
   });
   let messages: object[] = [];
   await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
@@ -2372,7 +2381,7 @@ test('a bot chat shows a sent message at once, gives it back when sending fails'
     ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
   });
   await page.goto('/#/p/ai-portal');
-  await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click();
+  await openBotChat(page);
   const log = page.getByRole('log', { name: 'Conversation' });
   const input = page.getByRole('textbox', { name: 'Message to Ada' });
   await expect(log).toBeVisible();
@@ -2395,12 +2404,13 @@ test('a bot chat shows a sent message at once, gives it back when sending fails'
 });
 
 test('a chat takes a picture on the desktop, sends it alone and shows it in the conversation', async ({ page }) => {
-  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal' };
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
   const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
   const { calls } = await mockApi(page, {
     '/api/bots': [bot],
     '/api/sessions': [awake],
     'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/bots/ada/desk': { desk: null },
     '/api/sessions/b1/messages': [{ id: 'u1', role: 'user', text: '[Image #1] old one', images: ['/s/pastes/a.png'] }],
   });
   const png = Buffer.from(
@@ -2409,7 +2419,7 @@ test('a chat takes a picture on the desktop, sends it alone and shows it in the 
   );
   await page.route('**/api/image*', (r) => r.fulfill({ body: png, contentType: 'image/png' }));
   await page.goto('/#/p/ai-portal');
-  await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click();
+  await openBotChat(page);
   const log = page.getByRole('log', { name: 'Conversation' });
   await expect(log.getByRole('img', { name: 'Your attachment' })).toHaveAttribute('src', /^blob:/);
   await expect(log).not.toContainText('[Image #1]');
@@ -2423,16 +2433,72 @@ test('a chat takes a picture on the desktop, sends it alone and shows it in the 
 });
 
 test('an unread bot message is marked until its chat is opened', async ({ page }) => {
-  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', unread: '2026-01-01T00:00:00.000Z' };
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0, unread: '2026-01-01T00:00:00.000Z' };
   const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
   const { calls } = await mockApi(page, {
     '/api/bots': [bot],
     '/api/sessions': [awake],
     'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/bots/ada/desk': { desk: null },
   });
   await page.goto('/#/p/ai-portal');
+  await page.getByRole('link', { name: /Bots/ }).click();
   const list = page.getByRole('list', { name: 'Bots' });
   await expect(list.getByRole('img', { name: 'Unread messages' })).toBeVisible();
   await list.getByRole('button', { name: /Ada/ }).click();
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
   await expect.poll(() => calls.some((c) => c.path.startsWith('/api/bots/ada/seen'))).toBe(true);
 });
+
+for (const [device, size] of [
+  ['desktop', { width: 1280, height: 860 }],
+  ['phone', { width: 390, height: 844 }],
+] as const) {
+  test(`the bots page, a new bot and the desk on the ${device}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 1 };
+    const desk = {
+      updated: '2026-01-05 09:30',
+      decisions: [{ question: 'Ship the draft?', choices: ['Ship', 'Wait'], advice: 'Recommendation: **wait**.' }],
+      notes: '',
+      prepared: '- [notes](https://example.com/notes) <img src=x onerror=alert(1)> [bad](javascript:alert(1))',
+      working: '- reading the logs',
+      calls: '- tidy up: done',
+    };
+    const { calls } = await mockApi(page, {
+      '/api/bots': [bot],
+      '/api/bots/ada/desk': { desk },
+      'POST /api/bots': { status: 200, json: { slug: 'ada' } },
+      'POST /api/bots/ada/tell': { status: 200, json: { ok: true } },
+    });
+    await page.goto('/#/');
+    await page.getByRole('link', { name: /Bots/ }).click();
+    await expect(page.getByRole('list', { name: 'Bots' })).toContainText('1 open');
+    await page.screenshot({ path: `test-results/bots-${device}.png` });
+
+    await page.getByRole('button', { name: 'New bot' }).click();
+    await page.getByRole('textbox', { name: 'Name' }).fill('Bo Peep');
+    await expect(page.getByRole('textbox', { name: 'Id' })).toHaveValue('bo-peep');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect
+      .poll(() => calls.find((c) => c.method === 'POST' && c.path === '/api/bots')?.body)
+      .toMatchObject({
+        id: 'bo-peep',
+        projectId: 'ai-portal',
+      });
+
+    await expect(page.getByRole('heading', { name: 'Für dich' })).toBeVisible();
+    // Quoted text stays text: no element of its own, no script link.
+    await expect(page.locator('main img[src="x"], main a[href^="javascript"]')).toHaveCount(0);
+    await page.screenshot({ path: `test-results/desk-${device}.png` });
+    await page.getByRole('button', { name: 'Ship', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Wait', exact: true })).toBeDisabled();
+    await page.getByRole('textbox', { name: 'Zuruf' }).fill('look at the logs');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByRole('textbox', { name: 'Zuruf' })).toHaveValue('');
+    expect(calls.filter((c) => c.path === '/api/bots/ada/tell').map((c) => c.body)).toEqual([
+      { question: 'Ship the draft?', choice: 'Ship' },
+      { text: 'look at the logs' },
+    ]);
+  });
+}

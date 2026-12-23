@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../shared/api.ts';
-import { botState, contextLarge } from '../web/src/lib/bots.ts';
+import { botId, botsBadge, botState, contextLarge } from '../web/src/lib/bots.ts';
 
 const session = (over: Partial<Session>) => ({ bot: 'ada', status: 'your-turn', ...over }) as Session;
 
@@ -22,4 +22,12 @@ test('contextLarge', () => {
   assert.equal(contextLarge({ tokens: 100_000, window: 200_000 }), false);
   assert.equal(contextLarge({ tokens: 145_000, window: 200_000 }), true);
   assert.equal(contextLarge({ tokens: 150_000, window: 1_000_000 }), true);
+});
+
+test('the Bots entry counts open decisions; a new id comes from the name', () => {
+  const bots = [{ slug: 'ada', name: 'Ada', projectId: null, decisions: 2 }];
+  assert.deepEqual(botsBadge([...bots, ...bots], []), { decisions: 4, unread: false });
+  assert.equal(botsBadge([{ ...bots[0], unread: 'x' }], []).unread, true);
+  assert.equal(botId(' Zoë & the 2nd Bot! '), 'zoe-the-2nd-bot');
+  assert.equal(botId('!!'), '');
 });

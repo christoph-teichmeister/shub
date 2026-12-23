@@ -4,24 +4,22 @@
   import Icon from '../Icon/Icon.svelte';
 
   interface Props {
-    bots: { bot: Bot; state: BotState; selected?: boolean }[];
+    bots: { bot: Bot; state: BotState; project?: string }[];
     onopen: (bot: Bot) => void;
   }
   let { bots, onopen }: Props = $props();
 </script>
 
 <ul class="bots" aria-label="Bots">
-  {#each bots as { bot, state, selected } (bot.slug)}
+  {#each bots as { bot, state, project } (bot.slug)}
     <li>
-      <button
-        type="button"
-        class="bot {state}"
-        class:unread={bot.unread}
-        aria-current={selected ? 'page' : undefined}
-        onclick={() => onopen(bot)}
-      >
+      <button type="button" class="bot {state}" class:unread={bot.unread} onclick={() => onopen(bot)}>
         {#if bot.avatar}<img src={bot.avatar} alt="" />{:else}<span class="fallback"><Icon name="sparkle" /></span>{/if}
-        <span class="name">{bot.name}</span>
+        <span class="who">
+          <span class="name">{bot.name}</span>
+          <span class="project">{project ?? 'Project not on this machine'}</span>
+        </span>
+        {#if bot.decisions}<span class="decisions">{bot.decisions} open</span>{/if}
         {#if bot.unread}<span class="dot" role="img" aria-label="Unread messages"></span>{/if}
         <span class="state">{BOT_STATE_LABEL[state]}</span>
       </button>
@@ -55,8 +53,7 @@
     cursor: pointer;
   }
 
-  .bot:hover,
-  .bot[aria-current='page'] {
+  .bot:hover {
     background: var(--raised);
     color: var(--fg);
   }
@@ -85,9 +82,31 @@
     opacity: 0.6;
   }
 
-  .name {
+  .who {
+    display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
     min-width: 0;
+  }
+
+  .project {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .decisions {
+    flex: none;
+    padding: 0 var(--space-1-5);
+    border-radius: var(--radius-pill);
+    background: var(--status-needs-you-bg);
+    color: var(--status-needs-you-fg);
+    font-size: var(--text-xs);
+  }
+
+  .name {
     overflow: hidden;
     font-weight: var(--weight-semibold);
     text-overflow: ellipsis;

@@ -9,8 +9,8 @@
   import Preview from '../components/NotesPanel/Preview.svelte';
   import ConfirmDialog, { type Confirm } from './Main/ConfirmDialog.svelte';
   import { api } from '../stores/api.ts';
-  import { go } from '../stores/router.svelte.ts';
-  import { app, loadBots, openBot } from '../stores/state.svelte.ts';
+  import { href } from '../stores/router.svelte.ts';
+  import { app, loadBots } from '../stores/state.svelte.ts';
   import { toast, toastError } from '../stores/toasts.svelte.ts';
 
   let { slug }: { slug: string } = $props();
@@ -137,13 +137,8 @@
 <main class="profile">
   <div class="column">
     <header>
-      <IconButton
-        label="Back to chat"
-        icon="chevron-left"
-        size="lg"
-        onclick={() => (bot?.projectId ? void openBot(bot) : go())}
-      />
-      <span>Back to chat</span>
+      <IconButton label="Back to the desk" icon="chevron-left" size="lg" href={href('bot', slug)} />
+      <span>Back to the desk</span>
     </header>
 
     {#if !bot || !profile}

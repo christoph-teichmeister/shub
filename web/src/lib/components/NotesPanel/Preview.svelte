@@ -13,6 +13,7 @@
       class:italic={p.italic}
       class:strike={p.strike}
       href={p.href}
+      title={p.href}
       target={p.href ? '_blank' : undefined}
       rel={p.href ? 'noreferrer noopener' : undefined}>{p.text}</svelte:element
     >{/each}

@@ -133,6 +133,8 @@ export interface Sessions {
   resume(id: string, actor: string): Session;
   isRunning(id: string): boolean;
   submitText(id: string, text: string): void;
+  /** submitText, resuming a sleeping session first. */
+  tell(id: string, actor: string, text: string): void;
   ensureClaude(id?: string): Promise<void>;
   /** Claude's SessionStart hook fired: types a command that waited for this session to come up. */
   started(id: string): void;
