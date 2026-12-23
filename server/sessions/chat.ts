@@ -2,7 +2,7 @@
 //
 // Transcript facts (Claude Code, checked on real transcripts): one line per content block. `user` lines carry the
 // prompt (a string, or text blocks) or `tool_result` blocks; `assistant` lines carry one `text`, `thinking` or
-// `tool_use` block. Subagent lines have `isSidechain`, injected context `isMeta`; prompts that start with "<" are
+// `tool_use` block. Subagent lines have `isSidechain`, injected context `isMeta`, the summary written after a compaction `isCompactSummary`; prompts that start with "<" are
 // command wrappers (`<command-name>`, `<local-command-stdout>`); a prompt like "<div> breaks" is real.
 import { closeSync, openSync, readSync, statSync, watch, type FSWatcher } from 'node:fs';
 import type { ChatDelta, ChatMessage } from '../../shared/api.ts';
@@ -63,7 +63,13 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
       const paths = JSON.stringify(entry.message?.content ?? '').matchAll(/\[Image: source: ([^\]"]+)\]/g);
       if (last) for (const [, path] of paths) (last.images ??= []).push(path);
     }
-    if (entry.isSidechain || entry.isMeta || (entry.type !== 'user' && entry.type !== 'assistant')) continue;
+    if (
+      entry.isSidechain ||
+      entry.isMeta ||
+      entry.isCompactSummary ||
+      (entry.type !== 'user' && entry.type !== 'assistant')
+    )
+      continue;
     const content = queued ? queued.prompt : entry.message?.content;
     const blocks: Record<string, any>[] =
       typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
