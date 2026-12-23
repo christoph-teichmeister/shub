@@ -1,3 +1,10 @@
+<script module lang="ts">
+  /** A file attached in a chat: its path is already typed into Claude's prompt; `url` previews a picture. */
+  type Shot = { name: string; url?: string };
+  // Kept across session switches (the prompt keeps the paths too). ponytail: a reload forgets the thumbnails.
+  const kept = new Map<string, Shot[]>();
+</script>
+
 <script lang="ts">
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
@@ -26,14 +33,17 @@
   /** Messages that arrived while the chat was open: only those fly in. */
   const arrived = new Set<string>();
 
-  /** A file attached here: its path is already typed into Claude's prompt; `url` previews a picture. */
-  type Shot = { name: string; url?: string };
-  let shots = $state<Shot[]>([]);
-  let attaching = $state(false);
+  // svelte-ignore state_referenced_locally
+  let shots = $state<Shot[]>(kept.get(session.id) ?? []);
+  // svelte-ignore state_referenced_locally
+  $effect(() => void kept.set(session.id, [...shots]));
+  let attaching = $state(0); // uploads under way
+  // A permission or question dialog is open: a path typed or a bare Enter would answer it.
+  const asking = $derived(!!session.pendingPermission);
   let picker = $state<HTMLInputElement>();
   // The same route the terminal's paste and drop use: saved, and its path typed into the prompt.
   async function attach(files: Iterable<File>) {
-    attaching = true;
+    attaching++;
     try {
       for (const body of files) {
         await api('sessionPaste', { params: { id: session.id }, body });
@@ -42,22 +52,27 @@
     } catch (err) {
       toastError(err);
     } finally {
-      attaching = false;
+      attaching--;
     }
   }
   function take(e: Event, data: DataTransfer | null) {
-    if (!canType || !data?.files.length) return;
+    // Copied cells or office text come with a picture of themselves: the text is what was meant.
+    if (!canType || asking || !data?.files.length || (e.type === 'paste' && data.getData('text/plain'))) return;
     e.preventDefault();
     void attach([...data.files]);
   }
   // A sent picture, loaded through the API (a phone app's other machine needs its token).
   const picture = (path: string) => (img: HTMLImageElement) => {
     let url = '';
+    let gone = false;
     api<Blob>('image', { query: { path }, blob: true }).then(
-      (blob) => (img.src = url = URL.createObjectURL(blob)),
+      (blob) => !gone && (img.src = url = URL.createObjectURL(blob)),
       () => (img.alt = 'Picture no longer there'),
     );
-    return () => url && URL.revokeObjectURL(url);
+    return () => {
+      gone = true;
+      if (url) URL.revokeObjectURL(url);
+    };
   };
 
   /** Sent from here but not in the transcript yet (Claude Code writes it after the prompt hooks): shown at once.
@@ -115,9 +130,9 @@
         const prompts = d.messages.filter((m) => m.role === 'user');
         for (const m of loaded ? prompts.filter((p) => !messages.some((x) => x.id === p.id)) : prompts.slice(-1)) {
           const got = ` ${flat(m.text.replace(/\[Image #\d+\]/g, ''))}`;
-          const i = pending.findIndex((p) => got.endsWith(` ${flat(p.text)}`));
+          const i = pending.findIndex((p) => !p.text || got.endsWith(` ${flat(p.text)}`));
           if (i < 0) continue;
-          pending.splice(i, 1);
+          for (const s of pending.splice(i, 1)[0].shots) if (s.url) URL.revokeObjectURL(s.url);
           arrived.delete(m.id);
         }
         messages = merge(d);
@@ -150,11 +165,11 @@
   async function send(e: SubmitEvent) {
     e.preventDefault();
     const body = text.trim();
-    if ((!body && !shots.length) || sending || attaching) return;
+    if ((!body && (!shots.length || asking)) || sending || attaching) return;
     sending = true;
     const key = ++sent;
     // A command (/compact, !ls) never comes back from the transcript as a message: no bubble for it.
-    if (!/^(\/[\w:-]+(\s|$)|!)/.test(body)) pending.push({ key, text: body, shots });
+    if (shots.length || !/^(\/[\w:-]+(\s|$)|!)/.test(body)) pending.push({ key, text: body, shots });
     const sentShots = shots;
     shots = [];
     text = '';
@@ -329,7 +344,7 @@
         type="button"
         class="round ghost"
         aria-label="Attach a picture"
-        disabled={attaching}
+        disabled={!!attaching || asking}
         onclick={() => picker?.click()}><Icon name="plus" /></button
       >
       <input
@@ -348,7 +363,7 @@
         id="chat-msg"
         bind:value={text}
         rows="1"
-        placeholder="Message to {bot?.name ?? 'Claude'}…"
+        placeholder="Message to {bot?.name.replace(/ \(.*\)$/, '') ?? 'Claude'}…"
         enterkeyhint="enter"
         {onkeydown}></textarea>
       {#if session.status === 'working' && !text.trim() && !shots.length && !held && !sending}
@@ -366,7 +381,7 @@
           type="submit"
           class="round"
           aria-label="Send"
-          disabled={sending || attaching || (!text.trim() && !shots.length)}><Icon name="send" /></button
+          disabled={sending || !!attaching || (!text.trim() && (!shots.length || asking))}><Icon name="send" /></button
         >
       {/if}
     </form>

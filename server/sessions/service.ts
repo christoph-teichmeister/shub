@@ -910,7 +910,8 @@ export class SessionsService implements Sessions {
   async pasteFile(id: string, contentType: string, body: Readable, name = ''): Promise<string> {
     this.#requireRunning(id);
     const file = await this.savePaste(contentType, body, name);
-    this.#tmux.paste(tmuxName(id), file);
+    // Claude Code turns a pasted picture path into [Image #n]; any other path needs a space before what follows.
+    this.#tmux.paste(tmuxName(id), /\.(png|jpe?g|gif|webp)$/i.test(file) ? file : `${file} `);
     return file;
   }
 
