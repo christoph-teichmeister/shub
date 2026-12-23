@@ -78,9 +78,9 @@ pairing QR code. `SHUB_PUBLIC_URL` still works and wins over `publicUrl`. A syst
 
 ## Bots
 
-A bot is a chat partner for one project: a folder with its role and memory, and a disposable Claude session. Bots
-show in the sidebar (and on the phone overview) with avatar and status; a click opens the chat and starts or resumes
-the session. One folder per bot, in `~/.config/shub/bots/` or the folder `botsDir` in `local.json` names:
+A bot looks after one project: a folder with its role and memory, and a disposable Claude session. "Bots" in the
+sidebar (and on the phone overview) lists them with project, status, unread messages and open decisions, and has
+"New bot", which writes the folder for you. One folder per bot, in `~/.config/shub/bots/` or the folder `botsDir` in `local.json` names:
 
 ```
 <botsDir>/ada/
@@ -99,10 +99,16 @@ when the context gets large). Code work it hands to crew sessions.
 
 A bot's chat looks like a messenger: its avatar, messages flying in, typing dots while it works, and the reply
 appearing while Claude writes it (Claude Code's `MessageDisplay` hook, so line by line, not token by token; older
-Claude Code versions show each reply when it is complete). The bot entry at the top is its only place in the sidebar;
-the terminal is one click away in the chat.
+Claude Code versions show each reply when it is complete). A bot has no session row in the sidebar;
+the avatar above the chat leads back to its desk, the terminal is one click away.
 
-**Profile.** Tap the avatar or name above the chat for the bot's profile: picture, name, role, every memory file,
+**Desk.** A click on a bot opens its desk, rendered from `desk.md`: a `Stand:` line under the title, then
+`## Für dich` (at most three `- <question>? (<choice> / <choice>)` with a recommendation indented below, shown with
+buttons), `## Vorbereitet`, `## In Arbeit` and `## Zurufe`. A button or the "Zuruf" field types your answer into the
+bot's session, starting or resuming it. "Chat" on the desk opens the conversation. The desk's Markdown is rendered
+as text and http(s)/mailto links, never as HTML.
+
+**Profile.** The sliders button on the desk opens the bot's profile: picture, name, role, every memory file,
 working hours, heartbeat checks with their last output, and recent reports. All but the reports can be edited there; a file the bot
 changed meanwhile is not overwritten. A new name shows on the running session after "Fresh start".
 

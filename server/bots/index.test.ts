@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -24,7 +24,10 @@ const services = {
     list: () => sessions.filter((s) => s.status !== 'exited'),
     isRunning: () => true,
     submitText: (_id: string, text: string) => sent.push(text),
-    start: async (_req: unknown, _by: string, _user: boolean, bot: string) => {
+    tell: (_id: string, _actor: string, text: string) => sent.push(text),
+    ensureClaude: async () => {},
+    start: async (req: { prompt?: string }, _by: string, _user: boolean, bot: string) => {
+      if (req.prompt) sent.push(req.prompt);
       const session = { id: `demo-${sessions.length + 1}`, bot, status: 'new' } as Session;
       sessions.push(session);
       return session;
@@ -130,4 +133,34 @@ test('a finished turn is unread until the chat was opened', async () => {
   assert.equal(unread(), at);
   await seen(at);
   assert.equal(unread(), undefined);
+});
+
+test('a new bot gets a plain folder, and the desk talks to its session', async () => {
+  const post = (route: string, slug: string, body: unknown) => {
+    const [method, path] = route.replace(':slug', slug).split(' ');
+    const found = router.match(method, path)!;
+    const req = {
+      caller: { kind: 'user', id: 'user', rights: ['read'] },
+      params: found.params,
+      json: async () => body,
+    };
+    return found.route.handler(req as never, undefined as never) as Promise<unknown>;
+  };
+  const make = (body: object) => (async () => post(ROUTES.botCreate, '', body))();
+  for (const id of ['../up', 'a/b', '.hidden', '-x', 'A', ''])
+    await assert.rejects(make({ id, name: 'Bo', projectId: 'demo' }), /an id has/);
+  await assert.rejects(make({ id: 'bo', name: 'Bo', projectId: 'nope' }), /pick a project/);
+  await assert.rejects(make({ id: 'ada', name: 'Ada', projectId: 'demo' }), /already/);
+  await make({ id: 'bo', name: 'Bo', projectId: 'demo', role: 'Look after demo.' });
+  assert.equal(readFileSync(join(root, 'bots', 'bo', 'bot.md'), 'utf8'), 'Look after demo.\n');
+
+  writeFileSync(join(root, 'bots', 'bo', 'desk.md'), '## Für dich\n- Ship it? (Yes / No)\n');
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'Maybe' }), /changed/);
+  sent.length = 0;
+  // Asleep: the session starts with the answer. Awake: it is typed in.
+  await post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'Yes' });
+  await post(ROUTES.botTell, 'bo', { text: '/clear the deck' });
+  assert.deepEqual(sent, ['Antwort vom Desk auf "Ship it?": Yes', 'Zuruf: /clear the deck']);
+  sessions.at(-1)!.pendingPermission = { tool: 'Bash', summary: 'x' } as never;
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { text: 'hello' }), /permission/);
 });

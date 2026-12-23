@@ -19,9 +19,10 @@ import {
   type BotFile,
   type BotHours,
   type BotProfile,
+  type NewBot,
 } from '../../shared/api.ts';
 import { HttpError } from '../api/router.ts';
-import { AVATAR_MAX, type BotFolder, parseHours } from './files.ts';
+import { AVATAR_MAX, type BotFolder, parseHours, SLUG } from './files.ts';
 import { readState, reportsDir } from './heartbeat.ts';
 
 /** A longer file is neither shown nor editable: saving a cut-off text would lose the rest. */
@@ -170,6 +171,36 @@ function validChecks(checks: unknown): BotCheckEdit[] {
   });
   if (new Set(out.map((c) => c.name)).size !== out.length) throw bad('two checks have the same name');
   return out;
+}
+
+/** A new bot's folder: bot.json, bot.md and memory/. The id is the folder name, so nothing but a plain slug. */
+export function createBot(dir: string, body: Partial<NewBot>, projects: { id: string; name: string }[]): string {
+  const id = typeof body.id === 'string' ? body.id : '';
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const role = typeof body.role === 'string' ? body.role.trim() : '';
+  const project = projects.find((p) => p.id === body.projectId);
+  if (!SLUG.test(id)) throw new HttpError(400, 'an id has 1 to 40 characters: a-z, 0-9 and "-", not first');
+  if (!name || name.length > 40) throw new HttpError(400, 'a name has 1 to 40 characters');
+  if (!project) throw new HttpError(400, 'pick a project');
+  if (Buffer.byteLength(role) > FILE_MAX) throw new HttpError(400, 'text too long');
+  mkdirSync(dir, { recursive: true });
+  const folder = join(dir, id);
+  try {
+    mkdirSync(folder);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    throw new HttpError(409, `there is a folder "${id}" already`);
+  }
+  mkdirSync(join(folder, 'memory'));
+  if (role) write(join(folder, 'bot.md'), role + '\n');
+  // The name reads better and travels between machines; the id when two projects share it.
+  const unique = projects.filter((p) => p.name === project.name).length === 1;
+  // Last: without bot.json the folder is no bot yet.
+  write(
+    join(folder, 'bot.json'),
+    JSON.stringify({ name, project: unique ? project.name : project.id }, null, 2) + '\n',
+  );
+  return id;
 }
 
 /** Name, working hours and heartbeat checks. The checks are shell commands shub runs by itself: only the user's routes call this. */

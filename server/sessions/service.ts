@@ -901,6 +901,12 @@ export class SessionsService implements Sessions {
     this.#resendIfDropped(id);
   }
 
+  /** A message for a session that may be asleep: typed now, or once it is resumed and Claude is up. */
+  tell(id: string, actor: string, text: string): void {
+    checkText(text);
+    this.#typeInto(id, actor, () => this.submitText(id, text));
+  }
+
   /** Streams any file to <stateDir>/pastes and returns its path, without typing it anywhere. */
   savePaste(contentType: string, body: Readable, name = ''): Promise<string> {
     return savePaste(this.#ctx.paths.stateDir, contentType, body, name);

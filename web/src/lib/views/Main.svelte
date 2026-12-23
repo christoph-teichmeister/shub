@@ -501,7 +501,7 @@
         {@const bot = root && chatBot(root, app.bots)}
         {@const title = [project.path, project.resolvedIcon.host].filter(Boolean).join(' · ')}
         {#if bot}
-          <a class="project bot-link" href={href('bot', root!.bot)} title="Profile of {bot.name}">
+          <a class="project bot-link" href={href('bot', root!.bot)} title="Desk of {bot.name}">
             {#if bot.avatar}
               <img class="bot-face" src={bot.avatar} alt="" />
             {:else}

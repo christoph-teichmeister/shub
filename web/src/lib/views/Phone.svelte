@@ -1,8 +1,8 @@
 <script lang="ts">
   // Phone layout (viewport < 700 px), same routes as the desktop: #/ is the overview, #/p/<id>/<session> a terminal.
   import BotBar from '../components/BotBar/BotBar.svelte';
-  import BotList from '../components/BotList/BotList.svelte';
-  import { botState, chatBot, contextLarge } from '../bots.ts';
+  import StatusBadge from '../components/StatusBadge/StatusBadge.svelte';
+  import { botsBadge, chatBot, contextLarge } from '../bots.ts';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
   import ChoiceChip from '../components/ChoiceChip/ChoiceChip.svelte';
@@ -33,7 +33,6 @@
     freshStart,
     readReport,
     openedChat,
-    openBot,
     app,
     childrenOf,
     needsYouCount,
@@ -52,6 +51,7 @@
   import { store, stored } from '../stored.ts';
 
   const route = $derived(router.route);
+  const bots = $derived(botsBadge(app.bots, app.sessions));
   const open = $derived<Session | null>(
     route.name === 'global'
       ? (app.sessions.find((s) => s.kind === 'global') ?? null)
@@ -291,7 +291,7 @@
         </div>
       {/snippet}
       {#if open.bot}
-        <a class="bot-link" href={href('bot', open.bot)} aria-label="Profile of {chatBot(open, app.bots)?.name}"
+        <a class="bot-link" href={href('bot', open.bot)} aria-label="Desk of {chatBot(open, app.bots)?.name}"
           >{@render title()}</a
         >
       {:else}{@render title()}{/if}
@@ -473,9 +473,13 @@
     {#if fleet.list.length}<MachineSwitcher />{/if}
     <ConnectionBanner />
     <div class="usage-slot"><UsageMeters /></div>
-    {#if app.bots.length}
-      <BotList bots={app.bots.map((bot) => ({ bot, state: botState(bot, app.sessions) }))} onopen={openBot} />
-    {/if}
+    <a class="bots-entry" href={href('bots')}>
+      <Icon name="sparkle" />
+      <span class="grow">Bots</span>
+      {#if bots.decisions}<StatusBadge text="{bots.decisions} open" tone="needs-you" />{/if}
+      {#if bots.unread}<span class="bots-dot" role="img" aria-label="Something new"></span>{/if}
+      <Icon name="chevron-right" size="sm" />
+    </a>
 
     {#if pushOffer}
       <section class="offer" aria-label="Push notifications">
@@ -647,6 +651,25 @@
 </Dialog>
 
 <style>
+  .bots-entry {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    min-height: var(--size-touch);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: var(--hairline) solid var(--line);
+    color: var(--fg);
+    text-decoration: none;
+    font-weight: var(--weight-semibold);
+  }
+
+  .bots-dot {
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: var(--radius-round);
+    background: var(--primary);
+  }
+
   .bot-link {
     display: flex;
     flex: 1 1 auto;

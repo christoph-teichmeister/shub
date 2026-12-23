@@ -1,4 +1,4 @@
-// Hash router: #/, #/g, #/p/<projectId>[/<sessionId>], #/game, #/browser/<sessionId> (pop-out window), #/overview, #/stats, #/bot/<slug> (a bot's profile), #/plugin/<name>/<entryId> (a plugin's embedded page), #/styleguide, #/login, #/settings/...
+// Hash router: #/, #/g, #/p/<projectId>[/<sessionId>], #/game, #/browser/<sessionId> (pop-out window), #/overview, #/stats, #/bots, #/bot/<slug> (a bot's desk), #/bot/<slug>/profile, #/plugin/<name>/<entryId> (a plugin's embedded page), #/styleguide, #/login, #/settings/...
 // Plus one path route: /pair/<code> (the phone opens the QR link; the server serves index.html for it).
 // Settings: #/settings[/<area>], #/settings/project/<id|new>, #/settings/theme/<id|new>, #/settings/import.
 import { tick } from 'svelte';
@@ -12,7 +12,8 @@ export type Route =
   | { name: 'browser'; sessionId: string }
   | { name: 'overview' }
   | { name: 'stats' }
-  | { name: 'bot'; slug: string }
+  | { name: 'bots' }
+  | { name: 'bot'; slug: string; profile: boolean }
   | { name: 'plugin'; plugin: string; entryId: string }
   | { name: 'styleguide' }
   | { name: 'settings'; rest: string[] };
@@ -33,7 +34,9 @@ export function parseHash(hash: string): Route {
     case 'stats':
       return { name: 'stats' };
     case 'bot':
-      return parts[1] ? { name: 'bot', slug: parts[1] } : { name: 'home' };
+      return parts[1] ? { name: 'bot', slug: parts[1], profile: parts[2] === 'profile' } : { name: 'home' };
+    case 'bots':
+      return { name: 'bots' };
     case 'plugin':
       return parts[2] ? { name: 'plugin', plugin: parts[1], entryId: parts[2] } : { name: 'home' };
     case 'styleguide':

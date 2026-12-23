@@ -51,7 +51,7 @@ function parseHeartbeat(raw: any): BotHeartbeat | undefined {
   return { checks: unique, ...(Number.isInteger(wakes) && wakes >= 0 && { wakesPerDay: wakes }) };
 }
 
-const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
+export const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const AVATAR_TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',

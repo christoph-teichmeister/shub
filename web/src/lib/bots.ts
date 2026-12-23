@@ -19,6 +19,25 @@ export function botState(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[])
   return session.status === 'working' ? 'working' : 'awake';
 }
 
+/** What the "Bots" entry counts: open decisions, and whether anything there is unread or blocked. */
+export function botsBadge(bots: Bot[], sessions: Session[]): { decisions: number; unread: boolean } {
+  return {
+    decisions: bots.reduce((n, b) => n + b.decisions, 0),
+    unread: bots.some((b) => !!b.unread || botState(b, sessions) === 'needs-you'),
+  };
+}
+
+/** A folder name for a bot, from what it is called. */
+export const botId = (name: string): string =>
+  name
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+/, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+
 /** The bot a session is, as the chat shows it: name and avatar. */
 export const chatBot = (session: Session, bots: Bot[]): Pick<Bot, 'name' | 'avatar'> | undefined =>
   session.bot ? (bots.find((b) => b.slug === session.bot) ?? { name: session.name }) : undefined;
