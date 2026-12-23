@@ -240,6 +240,11 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     if (req.caller.level === 'prompts' && !list.every((k) => NAMED_KEYS.has(k) || /^[0-9]$/.test(k))) {
       throw new HttpError(403, 'this device may only send named keys and single digits');
     }
+    // A digit with no dialog open stays in Claude's input box and glues onto the next message: leave a trace.
+    const before = sessions.get(req.params.id);
+    if (before?.kind !== 'shell' && !before?.pendingPermission && list.some((k) => /^[0-9]$/.test(k))) {
+      console.warn(`shub: digit key to ${req.params.id} with no dialog open (${req.raw.headers['user-agent']})`);
+    }
     sessions.sendKeys(req.params.id, list);
     // Answering a permission dialog (1 allow, 2 always, 3 deny) hands the turn back to Claude now: PostToolUse
     // only fires when the tool ends, and never after a deny.
