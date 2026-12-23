@@ -57,7 +57,7 @@
   const detail = $derived.by(() => {
     const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
     if (session.pendingPermission) return session.pendingPermission.summary;
-    if (session.waitingFor) return `Waiting for ${session.waitingFor}`;
+    if (session.waitingFor) return session.waitingFor;
     const parts = [
       session.agents?.length && n(session.agents.length, 'subagent'),
       session.shells && n(session.shells, 'shell'),
