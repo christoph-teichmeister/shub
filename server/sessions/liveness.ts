@@ -31,3 +31,16 @@ export function livePaneShells(panePid: () => number): number {
     return 0;
   }
 }
+
+/** Is Claude's input box on screen and empty? From `capture-pane -p -e`; dim text is a placeholder. False whenever
+ *  the box is not there (a dialog, a menu, bash mode): then nothing may be assumed. */
+export function emptyInput(screen: string): boolean {
+  const lines = screen
+    .replace(/\x1b\[2m[^\x1b\n]*/g, '')
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;:?]*[a-zA-Z]/g, '')
+    .split('\n');
+  const rule = (line: string | undefined) => !!line?.startsWith('───');
+  const top = lines.findLastIndex((line, i) => line.startsWith('❯') && rule(lines[i - 1]));
+  const bottom = lines.findIndex((line, i) => i > top && rule(line));
+  return top >= 0 && bottom > top && !lines.slice(top, bottom).join('').slice(1).trim();
+}

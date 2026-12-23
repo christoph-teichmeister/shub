@@ -98,6 +98,8 @@ follows your permission mode. "Fresh start" opens a new session at once
 (offered when the context gets large); the old one writes `memory/handoff.md` out of sight, the new one gets it with
 your next message, and the old one is closed. Without a handoff (interrupted, a permission question, five minutes) the
 old chat is kept as a session of the project. Code work it hands to crew sessions.
+After a shub update or an edit of `bot.json` or `bot.md`, a running bot restarts on the same conversation once it is
+idle, so it picks the change up by itself.
 
 A bot's chat looks like a messenger: its avatar, messages flying in, typing dots while it works, and the reply
 appearing while Claude writes it (Claude Code's `MessageDisplay` hook, so line by line, not token by token; older
@@ -112,7 +114,7 @@ as text and http(s)/mailto links, never as HTML.
 
 **Profile.** The sliders button on the desk opens the bot's profile: picture, name, role, every memory file,
 working hours, heartbeat checks with their last output, and recent reports. All but the reports can be edited there; a file the bot
-changed meanwhile is not overwritten. A new name shows on the running session after "Fresh start".
+changed meanwhile is not overwritten. A new name shows on the session after "Fresh start".
 
 ![A bot's chat: avatar, bubbles and typing dots](docs/screenshots/bot-chat-typing.png)
 

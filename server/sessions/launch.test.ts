@@ -12,6 +12,7 @@ import {
   claudeArgs,
   CLAUDE_MISSING,
   defaultLauncher,
+  type LaunchSpec,
   RUN_HINT,
   isSimpleInput,
   permissionModeFor,
@@ -237,4 +238,11 @@ test('withToken puts the token in the env from a file and deletes the file, argv
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a bot session turns the system prompt snapshot off where Claude knows the flag', () => {
+  const spec = { kind: 'claude', claudeSessionId: 'x', settingsFile: 's', permissionMode: 'default', resume: true };
+  const line = (botPromptFile?: string) => defaultLauncher({ ...spec, botPromptFile } as LaunchSpec).join(' ');
+  assert.match(line('p.md'), /grep -q -e --system-prompt-snapshot && set -- --system-prompt-snapshot off/);
+  assert.doesNotMatch(line(), /snapshot/);
 });

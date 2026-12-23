@@ -42,8 +42,10 @@ export class Tmux {
     }
   }
 
-  newSession(name: string, cwd: string, env: Record<string, string>, argv: string[]): void {
+  /** `respawn`: replace what runs in the existing session; attached terminals stay. */
+  newSession(name: string, cwd: string, env: Record<string, string>, argv: string[], respawn = false): void {
     const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
+    if (respawn) return void this.run(['respawn-pane', '-k', '-t', `=${name}:`, '-c', cwd, ...envArgs, '--', ...argv]);
     // Several argv words: tmux execs them directly, no shell quoting of the prompt needed.
     this.run(['new-session', '-d', '-s', name, '-c', cwd, '-x', '200', '-y', '50', ...envArgs, '--', ...argv]);
   }
