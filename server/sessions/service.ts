@@ -42,7 +42,10 @@ import {
   slugify,
   withToken,
   type Launcher,
+  RUN_HINT,
+  bossHint,
 } from './launch.ts';
+import { botPrompt, botsDir, readBot, withBotAccess } from '../bots/files.ts';
 import { claudeDir, encodeCwd, findTranscript, listOldSessions, summarizeTranscript, UUID } from './old.ts';
 import { Tmux } from './tmux.ts';
 import { claimSession, remoteSessions, resumeGuard } from '../group/transcripts.ts';
@@ -218,6 +221,10 @@ export class SessionsService implements Sessions {
     return session;
   }
 
+  isRunning(id: string): boolean {
+    return this.#tmux.has(tmuxName(id));
+  }
+
   #requireRunning(id: string): Session {
     const session = this.require(id);
     if (!this.#tmux.has(tmuxName(id))) throw new HttpError(409, 'session is not running');
@@ -236,7 +243,8 @@ export class SessionsService implements Sessions {
     await this.#checkClaude();
   }
 
-  async start(request: StartSessionRequest, startedBy: string, byUser = false): Promise<Session> {
+  /** `bot`: the slug of the bot this session is; only the bots module passes it. */
+  async start(request: StartSessionRequest, startedBy: string, byUser = false, bot?: string): Promise<Session> {
     if (request.kind !== 'shell') await this.#checkClaude();
     if (request.kind === 'global') {
       const existing = this.get(GLOBAL_ID);
@@ -295,8 +303,8 @@ export class SessionsService implements Sessions {
     this.#db
       .prepare(
         `INSERT INTO sessions (id, kind, project_id, name, cwd, status, claude_session_id, permission_mode, started_by,
-         parent_id, links, created_at, last_activity_at, status_since, pending_permission, token, automated)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         parent_id, links, created_at, last_activity_at, status_since, pending_permission, token, automated, bot)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -323,6 +331,7 @@ export class SessionsService implements Sessions {
         null,
         null,
         request.automated ? 1 : 0,
+        bot ?? null,
       );
     try {
       this.#launch(this.#row(id)!, { prompt, resume: !!resumeId, fork: fork });
@@ -379,16 +388,22 @@ export class SessionsService implements Sessions {
     };
     const settingsFile = join(this.#ctx.paths.stateDir, 'sessions', row.id, 'settings.json');
     let tokenFile: string | undefined;
+    let botPromptFile: string | undefined;
+    const boss =
+      row.started_by.startsWith('session:') && row.started_by !== `session:${GLOBAL_ID}`
+        ? row.started_by.slice('session:'.length)
+        : undefined;
     if (row.kind !== 'shell') {
       mkdirSync(join(settingsFile, '..'), { recursive: true, mode: 0o700 });
-      writeFileSync(
-        settingsFile,
-        JSON.stringify(
-          hookSettings(this.#ctx.paths.appDir, this.#ctx.paths.stateDir, userStatusLine(row.cwd)),
-          null,
-          2,
-        ),
-      );
+      // Read anew on every launch, so a resume picks up the role and memory of today.
+      const bot = row.bot ? readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), row.bot) : null;
+      if (bot) {
+        botPromptFile = join(settingsFile, '..', 'bot-prompt.md');
+        const hint = boss ? `${RUN_HINT}\n\n${bossHint(boss)}` : RUN_HINT;
+        writeFileSync(botPromptFile, `${botPrompt(bot, row.project_id!)}\n\n${hint}`, { mode: 0o600 });
+      }
+      const settings = hookSettings(this.#ctx.paths.appDir, this.#ctx.paths.stateDir, userStatusLine(row.cwd));
+      writeFileSync(settingsFile, JSON.stringify(bot ? withBotAccess(settings, bot) : settings, null, 2));
       // Stored in clear (stateDir is 0700) so it can be revoked after a restart; auth only keeps its hash.
       let token = row.token;
       if (!token) {
@@ -411,10 +426,8 @@ export class SessionsService implements Sessions {
       prompt: opts.prompt,
       resume: opts.resume,
       fork: opts.fork,
-      boss:
-        row.started_by.startsWith('session:') && row.started_by !== `session:${GLOBAL_ID}`
-          ? row.started_by.slice('session:'.length)
-          : undefined,
+      boss,
+      botPromptFile,
     });
     // The token goes through a file, never tmux's argv (visible to other local users in `ps`).
     if (tokenFile) argv = withToken(argv, tokenFile);

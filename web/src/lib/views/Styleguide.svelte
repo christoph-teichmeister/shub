@@ -23,6 +23,8 @@
   import ServicesTree from '../components/ServicesTree/ServicesTree.svelte';
   import SessionRow from '../components/SessionRow/SessionRow.svelte';
   import WorktreeRow from '../components/WorktreeRow/WorktreeRow.svelte';
+  import BotBar from '../components/BotBar/BotBar.svelte';
+  import BotList from '../components/BotList/BotList.svelte';
   import AgentRow from '../components/AgentRow/AgentRow.svelte';
   import SessionTab from '../components/SessionTab/SessionTab.svelte';
   import Sidebar from '../components/Sidebar/Sidebar.svelte';
@@ -86,6 +88,7 @@
     'Status',
     'Projects',
     'Sidebar',
+    'Bots',
     'Tabs',
     'Menu and dialog',
     'Forms',
@@ -282,6 +285,23 @@
             /><ProjectIcon icon={p.resolvedIcon} name={p.name} size="lg" />{p.resolvedIcon.kind}</span
           >
         {/each}
+      </div>
+    </section>
+
+    <section id="bots" aria-labelledby="h-bots">
+      <h2 id="h-bots">Bots</h2>
+      <div class="box">
+        <BotList
+          bots={(['asleep', 'awake', 'working', 'needs-you'] as const).map((state) => ({
+            bot: { slug: state, name: `Ada ${state}`, projectId: null },
+            state,
+            selected: state === 'awake',
+          }))}
+          onopen={() => {}}
+        />
+        <BotBar large={false} onfresh={() => {}} onview={() => {}} />
+        <BotBar large busy onfresh={() => {}} />
+        <BotBar large={false} permission="Edit · bot.md" onfresh={() => {}} onview={() => {}} terminal />
       </div>
     </section>
 

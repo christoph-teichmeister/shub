@@ -1,0 +1,111 @@
+<script lang="ts">
+  import type { Bot } from '../../../../../shared/api.ts';
+  import { BOT_STATE_LABEL, type BotState } from '../../bots.ts';
+  import Icon from '../Icon/Icon.svelte';
+
+  interface Props {
+    bots: { bot: Bot; state: BotState; selected?: boolean }[];
+    onopen: (bot: Bot) => void;
+  }
+  let { bots, onopen }: Props = $props();
+</script>
+
+<ul class="bots" aria-label="Bots">
+  {#each bots as { bot, state, selected } (bot.slug)}
+    <li>
+      <button
+        type="button"
+        class="bot {state}"
+        aria-current={selected ? 'page' : undefined}
+        onclick={() => onopen(bot)}
+      >
+        {#if bot.avatar}<img src={bot.avatar} alt="" />{:else}<span class="fallback"><Icon name="sparkle" /></span>{/if}
+        <span class="name">{bot.name}</span>
+        <span class="state">{BOT_STATE_LABEL[state]}</span>
+      </button>
+    </li>
+  {/each}
+</ul>
+
+<style>
+  .bots {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .bot {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    width: 100%;
+    min-height: var(--size-touch);
+    padding: var(--space-1) var(--space-2-5);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-2);
+    font-size: var(--text-md);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .bot:hover,
+  .bot[aria-current='page'] {
+    background: var(--raised);
+    color: var(--fg);
+  }
+
+  img,
+  .fallback {
+    flex: none;
+    width: var(--size-tile-lg);
+    height: var(--size-tile-lg);
+    border-radius: var(--radius-round);
+  }
+
+  img {
+    object-fit: cover;
+  }
+
+  .fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--raised);
+  }
+
+  .asleep img,
+  .asleep .fallback {
+    opacity: 0.6;
+  }
+
+  .name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .state {
+    flex: none;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
+  .working .state {
+    color: var(--status-working);
+  }
+
+  .needs-you .state {
+    padding: 0 var(--space-1-5);
+    border-radius: var(--radius-pill);
+    background: var(--status-needs-you-bg);
+    color: var(--status-needs-you-fg);
+  }
+</style>

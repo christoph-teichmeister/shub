@@ -106,6 +106,7 @@ function normalize(raw: Partial<Config>): Config {
   if (!/^https:\/\/\S+$/.test(config.publicUrl ?? '')) delete config.publicUrl;
   if (typeof config.syncFolder !== 'string' || !config.syncFolder.trim()) delete config.syncFolder;
   if (typeof config.projectsRoot !== 'string' || !config.projectsRoot.trim()) delete config.projectsRoot;
+  if (typeof config.botsDir !== 'string' || !config.botsDir.trim()) delete config.botsDir;
   delete (config as { terminal?: unknown }).terminal;
   delete config.problem;
   return config;
@@ -121,6 +122,7 @@ export const LOCAL_KEYS: (keyof Config)[] = [
   'sync',
   'syncFolder',
   'projectsRoot',
+  'botsDir',
 ];
 
 /** The address the phone reaches shub at: SHUB_PUBLIC_URL, else the one the phone setup stored. No trailing slash. */

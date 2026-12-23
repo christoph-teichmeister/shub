@@ -22,6 +22,7 @@ export const MIGRATIONS = [
   'ALTER TABLE sessions ADD COLUMN automated INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE sessions ADD COLUMN todos TEXT',
   'ALTER TABLE sessions ADD COLUMN board TEXT',
+  'ALTER TABLE sessions ADD COLUMN bot TEXT',
 ];
 
 export interface Row {
@@ -55,6 +56,7 @@ export interface Row {
   status_since: string;
   todos: string | null;
   board: string | null;
+  bot: string | null;
 }
 
 export const toSession = (r: Row): Session => ({
@@ -90,4 +92,5 @@ export const toSession = (r: Row): Session => ({
   background: r.background_until !== null,
   agents: r.agents ? JSON.parse(r.agents) : [],
   context: r.context ? JSON.parse(r.context) : null,
+  ...(r.bot && { bot: r.bot }),
 });

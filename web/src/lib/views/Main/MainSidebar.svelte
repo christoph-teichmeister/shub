@@ -5,6 +5,8 @@
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '../../components/Button/Button.svelte';
   import Conflicts from '../../components/Conflicts/Conflicts.svelte';
+  import BotList from '../../components/BotList/BotList.svelte';
+  import { botState } from '../../bots.ts';
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
   import Icon from '../../components/Icon/Icon.svelte';
   import Kbd from '../../components/Kbd/Kbd.svelte';
@@ -33,6 +35,7 @@
     app,
     loadProjects,
     needsYouCount,
+    openBot,
     openChild,
     placeRolled,
     rolledUp,
@@ -528,6 +531,17 @@
       <span class="approvals"><StatusBadge text="{pendingApprovals} approvals waiting" tone="needs-you" /></span>
     {/if}
   {/snippet}
+
+  {#if app.bots.length}
+    <BotList
+      bots={app.bots.map((bot) => ({
+        bot,
+        state: botState(bot, app.sessions),
+        selected: active?.bot === bot.slug,
+      }))}
+      onopen={openBot}
+    />
+  {/if}
 
   {#each pluginSections as section (section.plugin + section.id)}
     <SidebarSection

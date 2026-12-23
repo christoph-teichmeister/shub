@@ -1,5 +1,8 @@
 <script lang="ts">
   // Phone layout (viewport < 700 px), same routes as the desktop: #/ is the overview, #/p/<id>/<session> a terminal.
+  import BotBar from '../components/BotBar/BotBar.svelte';
+  import BotList from '../components/BotList/BotList.svelte';
+  import { botState, contextLarge } from '../bots.ts';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
   import ChoiceChip from '../components/ChoiceChip/ChoiceChip.svelte';
@@ -27,6 +30,8 @@
   import { api } from '../stores/api.ts';
   import { href, router } from '../stores/router.svelte.ts';
   import {
+    freshStart,
+    openBot,
     app,
     childrenOf,
     needsYouCount,
@@ -125,6 +130,13 @@
     });
     if (s) location.hash = sessionHref(s);
   }
+  // A fresh start of the open bot replaces its session: follow it.
+  $effect(() => {
+    if (!app.jump) return;
+    if (app.jump.from === open?.id) location.hash = sessionHref(app.jump.to);
+    app.jump = null;
+  });
+
   // Claude sessions open as a chat, the live terminal stays one tap away (and is the only view of a shell).
   let terminalIds = $state<Record<string, boolean>>({});
   const chat = $derived(!!open && open.kind !== 'shell' && open.status !== 'paused' && !terminalIds[open.id]);
@@ -320,6 +332,13 @@
     {/key}
 
     {#snippet prompts()}
+      {#if open.bot}
+        <BotBar
+          large={contextLarge(open.context)}
+          busy={open.status === 'working' || open.status === 'needs-you'}
+          onfresh={() => void freshStart(open)}
+        />
+      {/if}
       <ChoiceChip session={open} phone />
       <CommandChip
         session={open}
@@ -438,6 +457,9 @@
     {#if fleet.list.length}<MachineSwitcher />{/if}
     <ConnectionBanner />
     <div class="usage-slot"><UsageMeters /></div>
+    {#if app.bots.length}
+      <BotList bots={app.bots.map((bot) => ({ bot, state: botState(bot, app.sessions) }))} onopen={openBot} />
+    {/if}
 
     {#if pushOffer}
       <section class="offer" aria-label="Push notifications">

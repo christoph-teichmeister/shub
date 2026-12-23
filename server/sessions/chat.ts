@@ -7,7 +7,8 @@
 import { closeSync, openSync, readSync, statSync, watch, type FSWatcher } from 'node:fs';
 import type { ChatDelta, ChatMessage } from '../../shared/api.ts';
 
-const TAIL = 512 * 1024;
+// Transcripts carry big non-message lines (attachments, request logs): 512 KB lost the first prompt of a new chat.
+const TAIL = 2 * 1024 * 1024;
 /** How far back a cut line is searched for its start: a prompt with a picture is one line of several MB (base64). */
 const LINE_MAX = 32 * 1024 * 1024;
 const LIMIT = 80;

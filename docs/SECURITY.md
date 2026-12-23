@@ -44,6 +44,12 @@ Not covered: anything a process does with your Unix user's rights outside shub. 
 | `spawned-session` | A session started by another session                                                 |
 | `plugin`          | A plugin process                                                                     |
 
+## Bots
+
+A bot's `bot.md` and `memory/` are part of its system prompt: whoever can write the bots folder (a synced folder, for
+instance) steers the bot. Its session may read the bot folder and edit `memory/` without asking; nothing else is
+widened, and only the user wakes or replaces a bot.
+
 ## Device levels
 
 Every paired device has a level. One gate in the server (`server/auth/levels.ts`, table `ROUTE_LEVELS` in `shared/api.ts`) checks it for every route; WebSockets follow it too.

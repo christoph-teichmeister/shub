@@ -55,6 +55,7 @@ const config = {
 };
 
 const API: Record<string, unknown> = {
+  '/api/bots': [],
   '/api/health': { ok: true, version: '2026.10.0', apiVersion: 1, machine: 'laptop' },
   '/api/breaks': {
     lockedUntil: null,
@@ -2316,4 +2317,21 @@ test('an orchestrator shows its crew and "your turn" list beside the terminal', 
   await page.getByRole('button', { name: /^Crew/ }).click();
   await expect(panel).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('a bot opens as a chat on the desktop, its terminal one click away', async ({ page }) => {
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal' };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  const { calls } = await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [awake],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+  });
+  await page.goto('/#/p/ai-portal');
+  await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click();
+  await expect(page.getByRole('log', { name: 'Conversation' })).toBeVisible();
+  await page.getByRole('button', { name: 'Fresh start' }).click();
+  await expect.poll(() => calls.some((c) => c.path === '/api/bots/ada/fresh')).toBe(true);
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await expect(page.getByRole('log', { name: 'Conversation' })).toBeHidden();
 });

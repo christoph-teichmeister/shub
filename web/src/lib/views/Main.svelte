@@ -9,6 +9,10 @@
     StartSessionRequest,
     Worktree,
   } from '../../../../shared/api.ts';
+  import BotBar from '../components/BotBar/BotBar.svelte';
+  import ChatView from '../components/ChatView/ChatView.svelte';
+  import QuestionForm from '../components/QuestionForm/QuestionForm.svelte';
+  import { contextLarge } from '../bots.ts';
   import AppShell from '../components/AppShell/AppShell.svelte';
   import { noteFile } from '../stores/noteFile.svelte.ts';
   import { viewsOf, type Views } from '../stores/views.svelte.ts';
@@ -48,6 +52,8 @@
     app,
     closeSession,
     compact,
+    freshStart,
+    sendKeys,
     sessionHref,
     sessionsOf,
     childrenOf,
@@ -139,6 +145,8 @@
       noteFile.target = null;
     }
   });
+  // A bot opens as a chat; its terminal stays one click away.
+  let botTerminals = $state<Record<string, boolean>>({});
   let renamingId = $state<string | null>(null);
   let menu = $state<{ session: Session; x: number; y: number } | null>(null);
   let worktreeMenu = $state<{ worktree: ChildWorktree; x: number; y: number } | null>(null);
@@ -414,6 +422,24 @@
 
 <svelte:window onkeydowncapture={onKeydown} />
 
+{#snippet botBar(s: Session)}
+  {@const ask = !botTerminals[s.id] && s.pendingPermission && !s.pendingPermission.questions}
+  <BotBar
+    large={contextLarge(s.context)}
+    permission={ask ? `${s.pendingPermission!.tool} · ${s.pendingPermission!.summary}` : undefined}
+    busy={s.status === 'working' || s.status === 'needs-you'}
+    terminal={botTerminals[s.id]}
+    onview={() => (botTerminals[s.id] = !botTerminals[s.id])}
+    onfresh={() => void freshStart(s)}
+  />
+  {#if ask}
+    <div class="answer">
+      <Button size="sm" variant="primary" onclick={() => sendKeys(s.id, ['1'])}>Yes</Button>
+      <Button size="sm" onclick={() => sendKeys(s.id, ['3'])}>No</Button>
+    </div>
+  {/if}
+{/snippet}
+
 <AppShell>
   {#snippet sidebar()}
     <MainSidebar
@@ -575,12 +601,26 @@
           </SplitView>
         {:else if active?.status === 'paused'}
           <PausedPanel session={active} />
+        {:else if active?.bot && !botTerminals[active.id]}
+          <div class="chat-column">
+            {#key active.id}
+              <ChatView session={active}>
+                <ChoiceChip session={active} />
+                <CommandChip session={active} onterminal={newShell} />
+                {#if active.pendingPermission?.questions}
+                  <QuestionForm session={active} questions={active.pendingPermission.questions} />
+                {/if}
+                {@render botBar(active)}
+              </ChatView>
+            {/key}
+          </div>
         {:else if active}
           {#key active.id}
             <TerminalView sessionId={active.id} accent={project.accent} label={active.name} focused={!ui.drawer} />
           {/key}
           <ChoiceChip session={active} />
           <CommandChip session={active} onterminal={newShell} />
+          {#if active.bot}{@render botBar(active)}{/if}
         {:else}
           <EmptyState
             title="No session yet"
@@ -799,6 +839,23 @@
 
   .tip {
     margin: 0;
+  }
+
+  .chat-column {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 52rem;
+    margin-inline: auto;
+  }
+
+  .answer {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding: 0 var(--space-3) var(--space-1);
   }
 
   .work {

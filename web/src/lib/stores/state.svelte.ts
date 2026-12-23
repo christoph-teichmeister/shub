@@ -1,5 +1,6 @@
 // Reactive app state, loaded over HTTP and kept fresh by the /api/events WebSocket.
 import type {
+  Bot,
   BreaksState,
   Approval,
   ChildWorktree,
@@ -44,6 +45,7 @@ export const app = $state({
   /** API version of the shown machine when it differs from this app's (an older or newer shub there). */
   apiMismatch: null as number | null,
   config: null as Config | null,
+  bots: [] as Bot[],
   projects: [] as ProjectView[],
   sessions: [] as Session[],
   /** Worktrees sessions created (GET /api/worktrees/children). */
@@ -305,6 +307,23 @@ export async function loadConfig(): Promise<void> {
   shownProblem = config?.problem;
 }
 export const loadBreaks = async () => (app.breaks = (await guard(api<BreaksState>('breaks'))) ?? app.breaks);
+// An older server (another machine) has no bots: none, silently.
+export const loadBots = async () => (app.bots = await api<Bot[]>('bots').catch(() => []));
+
+/** Opens a bot: its running session, else one the server resumes or starts. */
+export async function openBot(bot: Bot): Promise<void> {
+  const session = await api<Session>('botWake', { params: { slug: bot.slug } }).catch(toastError);
+  if (!session) return;
+  upsert(app.sessions, session);
+  location.hash = sessionHref(session);
+}
+
+export const freshStart = (s: Session) =>
+  api('botFresh', { params: { slug: s.bot! } }).then(
+    () => toast(`${s.name} saves what it learned, then starts fresh`),
+    toastError,
+  );
+
 export const loadProjects = async () => (app.projects = (await guard(api<ProjectView[]>('projects'))) ?? app.projects);
 let prunedKeys = false;
 async function loadSessions(): Promise<void> {
@@ -374,6 +393,7 @@ export async function loadAll(): Promise<void> {
   await Promise.all([
     loadConfig(),
     loadProjects(),
+    loadBots(),
     loadSessions(),
     loadChildren(),
     loadApprovals(),
@@ -431,10 +451,12 @@ function handleEvent(e: ServerEvent): void {
       return;
     case 'projects.changed':
       void loadProjects();
+      void loadBots();
       return;
     case 'config.changed':
       void loadConfig();
       void loadProjects();
+      void loadBots();
       return;
     case 'approval.created':
     case 'approval.decided':

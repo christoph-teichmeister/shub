@@ -102,6 +102,13 @@
     }
   }
 
+  // With a mouse and keyboard Enter sends and Shift+Enter breaks the line; on a phone Enter is a new line.
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !matchMedia('(pointer: fine)').matches) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+  }
+
   const STATUS = { running: 'running', ok: 'done', error: 'failed' } as const;
 
   // A run of tool calls is noise between two messages: one folded line, the calls inside.
@@ -169,8 +176,13 @@
         >
       {/if}
       <label class="visually-hidden" for="chat-msg">Message to Claude</label>
-      <textarea id="chat-msg" bind:value={text} rows="1" placeholder="Message to Claude…" enterkeyhint="enter"
-      ></textarea>
+      <textarea
+        id="chat-msg"
+        bind:value={text}
+        rows="1"
+        placeholder="Message to Claude…"
+        enterkeyhint="enter"
+        {onkeydown}></textarea>
       {#if session.status === 'working' && !text.trim()}
         <button
           type="button"
