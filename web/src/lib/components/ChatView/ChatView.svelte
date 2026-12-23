@@ -8,6 +8,7 @@
 <script lang="ts">
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
+  import { isSent } from '../../sent.ts';
   import { app, sendKeys } from '../../stores/state.svelte.ts';
   import { toastError } from '../../stores/toasts.svelte.ts';
   import Icon from '../Icon/Icon.svelte';
@@ -79,7 +80,6 @@
    *  ponytail: matched by text; a prompt a hook swallows for good stays until the chat is reopened. */
   let pending = $state<{ key: number; text: string; shots: Shot[] }[]>([]);
   let sent = 0;
-  const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
 
   let shown = $state(0);
   const onvisible = () => document.visibilityState === 'visible' && shown++;
@@ -125,12 +125,10 @@
             if (!known.has(m.id) && !(streamed && m.role === 'assistant' && m.text.startsWith(streamed)))
               arrived.add(m.id);
         }
-        // The transcript's copy of a sent message takes the bubble's place without flying in again. `includes`: an
-        // attached picture's "[Image #1]" sits beside the text. On the first load only the newest prompt can be it.
+        // The transcript's copy of a sent message takes the bubble's place without flying in again. On the first load only the newest prompt can be it.
         const prompts = d.messages.filter((m) => m.role === 'user');
         for (const m of loaded ? prompts.filter((p) => !messages.some((x) => x.id === p.id)) : prompts.slice(-1)) {
-          const got = ` ${flat(m.text.replace(/\[Image #\d+\]/g, ''))}`;
-          const i = pending.findIndex((p) => !p.text || got.endsWith(` ${flat(p.text)}`));
+          const i = pending.findIndex((p) => isSent(m.text, p.text));
           if (i < 0) continue;
           for (const s of pending.splice(i, 1)[0].shots) if (s.url) URL.revokeObjectURL(s.url);
           arrived.delete(m.id);
