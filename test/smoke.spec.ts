@@ -2353,3 +2353,43 @@ test('a bot opens as a chat on the desktop, its terminal one click away', async 
   await page.getByRole('button', { name: 'Terminal', exact: true }).click();
   await expect(page.getByRole('log', { name: 'Conversation' })).toBeHidden();
 });
+
+test('a bot chat shows a sent message at once, gives it back when sending fails', async ({ page }) => {
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal' };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [awake],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+  });
+  let messages: object[] = [];
+  await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
+  let status = 500;
+  await page.route('**/api/sessions/b1/paste', (r) => r.fulfill({ status, json: { error: 'no' } }));
+  let events!: { send: (data: string) => void };
+  await page.routeWebSocket('**/api/events', (ws) => {
+    events = ws;
+    ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
+  });
+  await page.goto('/#/p/ai-portal');
+  await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click();
+  const log = page.getByRole('log', { name: 'Conversation' });
+  const input = page.getByRole('textbox', { name: 'Message to Ada' });
+  await expect(log).toBeVisible();
+
+  await input.fill('hello there');
+  await input.press('Enter'); // the error toast may lie over the button
+  await expect(input).toHaveValue('hello there');
+  await expect(log.getByText('hello there')).toHaveCount(0);
+
+  status = 200;
+  await input.press('Enter'); // the error toast may lie over the button
+  await expect(input).toHaveValue('');
+  await expect(log.getByText('hello there')).toHaveCount(1);
+
+  messages = [...messages, { id: 'u1', role: 'user', text: 'hello there' }];
+  events.send(JSON.stringify({ type: 'session.messages', sessionId: 'b1' }));
+  // The transcript's copy replaced the bubble: still one, and it did not fly in again.
+  await expect(log.locator('.user:not(.fresh)')).toHaveText('hello there');
+  await expect(log.getByText('hello there')).toHaveCount(1);
+});

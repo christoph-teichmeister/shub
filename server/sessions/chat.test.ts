@@ -137,3 +137,31 @@ test('chatSince keeps a prompt whose line is longer than the tail (a picture is 
     ['u1:0', 'a1:0'],
   );
 });
+
+test('parseChat shows a prompt queued mid-turn, not queued notifications', () => {
+  const queued = (uuid: string, prompt: unknown, kind: string) => ({
+    type: 'attachment',
+    uuid,
+    attachment: { type: 'queued_command', prompt, origin: { kind } },
+  });
+  const out = parseChat(
+    jsonl(
+      queued('q1', 'and this', 'human'),
+      queued('q2', [{ type: 'text', text: '[Image #1] too' }, { type: 'image' }], 'human'),
+      queued('q3', '<task-notification>x</task-notification>', 'task-notification'),
+    ),
+  );
+  assert.deepEqual(out, [
+    { id: 'q1:0', role: 'user', text: 'and this', queued: true },
+    { id: 'q2:0', role: 'user', text: '[Image #1] too', queued: true },
+  ]);
+});
+
+test('chatSince without tools keeps the conversation behind a long run of calls', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'chat-')), 't.jsonl');
+  const calls = Array.from({ length: 90 }, (_, i) =>
+    assistant(`c${i}`, { type: 'tool_use', id: `t${i}`, name: 'Bash', input: {} }),
+  );
+  writeFileSync(file, jsonl(user('u1', 'go'), ...calls));
+  assert.deepEqual(chatSince(file, undefined, false).messages, [{ id: 'u1:0', role: 'user', text: 'go' }]);
+});
