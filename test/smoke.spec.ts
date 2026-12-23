@@ -2245,6 +2245,10 @@ test('an orchestrator whose crew works says so instead of "your turn"', async ({
   const { errors } = await mockApi(page, { '/api/sessions': [boss, worker] });
   await page.goto('/#/p/ai-portal/s1');
   await expect(page.getByText('crew working').first()).toBeVisible();
+  // Also while it sleeps on `shub session wait`.
+  boss.status = 'waiting';
+  await page.reload();
+  await expect(page.getByText('crew working').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 
