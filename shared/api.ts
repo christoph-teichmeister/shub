@@ -1114,12 +1114,17 @@ export type ServerEvent =
       context: { sessionId?: string; projectId?: string; entryId?: string };
     };
 
-/** One line of the phone chat view. A tool message is updated in place (same id) when its result arrives. */
+/** One question of an AskUserQuestion form, in full. */
 export interface AskedQuestion {
   question: string;
   multiSelect: boolean;
+  /** The labels, in the order of their digit keys. */
   options: string[];
+  /** Same order as `options`, '' where one has none; absent when none has. */
+  descriptions?: string[];
 }
+
+/** One line of the phone chat view. A tool message is updated in place (same id) when its result arrives. */
 
 export type ChatMessage =
   // images: paths of the pictures sent along; queued: typed while Claude worked, taken in mid-turn

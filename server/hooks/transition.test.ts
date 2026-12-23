@@ -127,6 +127,21 @@ test('a question carries its form for the phone; one the digit keys cannot reach
   assert.equal(ask([q, q, q, q, q]), undefined);
 });
 
+test('the form keeps long texts and descriptions whole, up to an upper bound', () => {
+  const long = 'word '.repeat(100).trim();
+  const options = [{ label: long, description: long }, { label: 'x'.repeat(10_000) }];
+  const t = transition('working', 'PermissionRequest', {
+    tool_name: 'AskUserQuestion',
+    tool_input: { questions: [{ question: long, options }] },
+  });
+  const [form] = t!.pendingPermission!.questions!;
+  assert.equal(form.question, long);
+  assert.equal(form.options[0], long);
+  assert.equal(form.options[1].length, 500);
+  assert.deepEqual(form.descriptions, [long, '']);
+  assert.equal(t!.pendingPermission!.summary.length, 200);
+});
+
 test('notification: permission prompt needs you, but no second push after a permission request', () => {
   const p = { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' };
   assert.equal(transition('working', 'Notification', p)?.notify?.kind, 'needsYou');
