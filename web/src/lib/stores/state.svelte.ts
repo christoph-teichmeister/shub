@@ -319,6 +319,9 @@ export async function openBot(bot: Bot): Promise<void> {
   location.hash = sessionHref(session);
 }
 
+export const readReport = (slug: string, at: string) =>
+  api('botSeen', { params: { slug }, query: { at } }).catch(toastError);
+
 export const freshStart = (s: Session) =>
   api('botFresh', { params: { slug: s.bot! } }).then(
     () => toast(`${s.name} saves what it learned, then starts fresh`),
@@ -462,6 +465,9 @@ function handleEvent(e: ServerEvent): void {
     case 'approval.created':
     case 'approval.decided':
       return upsert(app.approvals, e.approval);
+    case 'bots.changed':
+      void loadBots();
+      return;
     case 'services.changed':
       app.servicesVersion[e.sessionId] = (app.servicesVersion[e.sessionId] ?? 0) + 1;
       return;

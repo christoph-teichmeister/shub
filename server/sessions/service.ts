@@ -46,6 +46,7 @@ import {
   bossHint,
 } from './launch.ts';
 import { botPrompt, botsDir, readBot, withBotAccess } from '../bots/files.ts';
+import { reportsDir } from '../bots/heartbeat.ts';
 import { claudeDir, encodeCwd, findTranscript, listOldSessions, summarizeTranscript, UUID } from './old.ts';
 import { Tmux } from './tmux.ts';
 import { claimSession, remoteSessions, resumeGuard } from '../group/transcripts.ts';
@@ -400,10 +401,21 @@ export class SessionsService implements Sessions {
       if (bot) {
         botPromptFile = join(settingsFile, '..', 'bot-prompt.md');
         const hint = boss ? `${RUN_HINT}\n\n${bossHint(boss)}` : RUN_HINT;
-        writeFileSync(botPromptFile, `${botPrompt(bot, row.project_id!)}\n\n${hint}`, { mode: 0o600 });
+        writeFileSync(
+          botPromptFile,
+          `${botPrompt(bot, row.project_id!, reportsDir(this.#ctx.paths.stateDir, bot.slug))}\n\n${hint}`,
+          { mode: 0o600 },
+        );
       }
       const settings = hookSettings(this.#ctx.paths.appDir, this.#ctx.paths.stateDir, userStatusLine(row.cwd));
-      writeFileSync(settingsFile, JSON.stringify(bot ? withBotAccess(settings, bot) : settings, null, 2));
+      writeFileSync(
+        settingsFile,
+        JSON.stringify(
+          bot ? withBotAccess(settings, bot, reportsDir(this.#ctx.paths.stateDir, bot.slug)) : settings,
+          null,
+          2,
+        ),
+      );
       // Stored in clear (stateDir is 0700) so it can be revoked after a restart; auth only keeps its hash.
       let token = row.token;
       if (!token) {

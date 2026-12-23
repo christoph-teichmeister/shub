@@ -15,6 +15,7 @@
     app,
     connectEvents,
     loadAll,
+    openBot,
     loadChildren,
     needsYouCount,
     reloadForUpdate,
@@ -56,12 +57,13 @@
 
   onMount(() => {
     if (route.name === 'pair' || route.name === 'login') return;
-    // A tapped notification: ?machine=<origin> (from another machine) and ?session=<id>.
+    // A tapped notification: ?machine=<origin> (from another machine), ?session=<id> and ?bot=<slug>.
     const params = new URLSearchParams(location.search);
     const machine = params.get('machine');
     const session = params.get('session');
+    const bot = params.get('bot');
     if (machine) select(machine);
-    if (machine || session) history.replaceState(null, '', location.pathname + location.hash);
+    if (machine || session || bot) history.replaceState(null, '', location.pathname + location.hash);
     // The loader looks at every machine for a newer app; a new one reloads the page behind the update curtain.
     const checkApp = () =>
       checkAppUpdate(fleet.list.map((m) => m.origin)).then((r) => r.updated && r.version && reloadForUpdate(r.version));
@@ -81,6 +83,8 @@
     void loadAll().then(() => {
       const s = session ? app.sessions.find((x) => x.id === session) : undefined;
       if (s) go(...(s.projectId ? ['p', s.projectId, s.id] : ['g']));
+      const found = app.bots.find((b) => b.slug === bot);
+      if (found) void openBot(found);
     });
     const stopEvents = connectEvents();
     // The desktop UI tells the server it is in use (window focused, input in the last 5 min): the phone gets no push then.

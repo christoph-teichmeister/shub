@@ -87,12 +87,31 @@ the session. One folder per bot, in `~/.config/shub/bots/` or the folder `botsDi
   bot.json   {"name": "Ada", "project": "<project id, name or folder name>", "avatar": "ada.svg"}
   bot.md     who the bot is and what it may do
   memory/    Markdown files the bot writes and reads
+  checks/    scripts the heartbeat runs (optional)
 ```
 
 `bot.md` and `memory/` are appended to the system prompt. The bot writes its memory without asking and cannot edit
 `bot.json`, `bot.md` or its avatar; everything else
 follows your permission mode. "Fresh start" has the bot write `memory/handoff.md`, then replaces its session (offered
 when the context gets large). Code work it hands to crew sessions.
+
+![A bot's heartbeat report above its chat](docs/screenshots/bots-heartbeat.png)
+
+**Heartbeat.** A bot can watch things for you. Add check commands to its `bot.json`:
+
+```json
+"heartbeat": {
+  "checks": [{ "name": "reviews", "command": "sh checks/reviews.sh" }],
+  "quietHours": [22, 7],
+  "wakesPerDay": 6
+}
+```
+
+Every ten minutes shub runs each command in the bot folder (no tokens spent). A line it did not print the time before
+is news; the first run is the baseline, a non-zero exit is a failed check. Print one stable line per item (an id and
+its title, not "3 minutes ago"). Only on news does Claude run, unattended and read-only; its report appears above the
+bot's chat, the bot reads "Needs you" and you get a notification. Tell it in the chat what to do. `quietHours` and
+`wakesPerDay` are optional (defaults above).
 
 ## Configuration
 

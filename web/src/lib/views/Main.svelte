@@ -53,6 +53,7 @@
     closeSession,
     compact,
     freshStart,
+    readReport,
     sendKeys,
     sessionHref,
     sessionsOf,
@@ -424,7 +425,10 @@
 
 {#snippet botBar(s: Session)}
   {@const ask = !botTerminals[s.id] && s.pendingPermission && !s.pendingPermission.questions}
+  {@const report = app.bots.find((b) => b.slug === s.bot)?.report}
   <BotBar
+    {report}
+    onread={() => void readReport(s.bot!, report!.at)}
     large={contextLarge(s.context)}
     permission={ask ? `${s.pendingPermission!.tool} · ${s.pendingPermission!.summary}` : undefined}
     busy={s.status === 'working' || !!s.pendingPermission}
@@ -599,6 +603,7 @@
               {/if}
             {/snippet}
           </SplitView>
+          {#if active?.bot}{@render botBar(active)}{/if}
         {:else if active?.status === 'paused'}
           <PausedPanel session={active} />
         {:else if active?.bot && !botTerminals[active.id]}

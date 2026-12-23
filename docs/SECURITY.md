@@ -50,6 +50,20 @@ A bot's `bot.md` and `memory/` are part of its system prompt: whoever can write 
 instance) steers the bot. Its session may read the bot folder and edit `memory/` without asking; nothing else is
 widened, and only the user wakes or replaces a bot.
 
+**Heartbeat checks** (`heartbeat.checks` in `bot.json`) are shell commands shub runs every ten minutes as your user,
+with no prompt: whoever can write `bot.json` or the scripts it names runs code on this machine. Keep the bots folder
+as private as your shell profile. The bot's session is denied edits with Claude's
+file tools to everything in its folder but `memory/` (a shell command you allow it can still write there), so keep
+check scripts in the bot folder.
+
+**Unattended runs.** What checks find (mails, tickets, comments) is untrusted text, so the run that reads it is
+restricted by an allowlist, not by its prompt: `claude -p --restricted --tools Read,Grep,Glob --strict-mcp-config
+--setting-sources "" --permission-mode dontAsk`. It has no shell, no file edits, no web, no MCP servers and none of
+your allow rules, hooks or plugins; it reads the project and the bot folder, and its answer is all that comes out.
+That answer is shown as plain text and saved in `<stateDir>/bot-reports/<slug>/`; it is never typed into a session.
+The bot's own session may read the reports when you refer to one, under your normal permission mode. The push names
+the checks only, not what they found.
+
 ## Device levels
 
 Every paired device has a level. One gate in the server (`server/auth/levels.ts`, table `ROUTE_LEVELS` in `shared/api.ts`) checks it for every route; WebSockets follow it too.

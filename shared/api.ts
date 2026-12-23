@@ -339,6 +339,8 @@ export interface Bot {
   projectId: string | null;
   /** data: URL of the avatar file, if it has one. */
   avatar?: string;
+  /** What its heartbeat found and the user has not read: the bot needs you. */
+  report?: { at: string; text: string };
 }
 
 export interface Session {
@@ -907,6 +909,7 @@ export const ROUTES = {
 
   sessions: 'GET /api/sessions',
   bots: 'GET /api/bots', // -> Bot[]
+  botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // the bot writes memory/handoff.md, then its session is replaced; user only
   sessionStart: 'POST /api/sessions', // StartSessionRequest -> Session | { approval: Approval }
@@ -1014,6 +1017,8 @@ export type ServerEvent =
   | { type: 'conflicts.changed' }
   /** A session created a worktree (GET /api/worktrees/children). */
   | { type: 'worktrees.changed' }
+  /** A bot's heartbeat report appeared or was read: refetch GET /api/bots. */
+  | { type: 'bots.changed' }
   | { type: 'usage.updated'; usage: Usage }
   | {
       type: 'plugin.action';

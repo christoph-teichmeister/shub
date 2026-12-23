@@ -8,6 +8,7 @@ const session = (over: Partial<Session>) => ({ bot: 'ada', status: 'your-turn', 
 test('botState follows the newest session of the bot', () => {
   const bot = { slug: 'ada' };
   assert.equal(botState(bot, []), 'asleep');
+  assert.equal(botState({ ...bot, report: { at: '', text: 'news' } }, []), 'needs-you');
   assert.equal(botState(bot, [session({ status: 'paused' })]), 'asleep');
   assert.equal(botState(bot, [session({})]), 'awake');
   assert.equal(botState(bot, [session({ status: 'working' })]), 'working');
