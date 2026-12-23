@@ -284,8 +284,10 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
             });
           }
           const updated = services.sessions.get(session.id) ?? session;
-          if (change.notify?.kind === 'yourTurn') services.notify.yourTurn(updated);
-          if (change.notify?.kind === 'needsYou') services.notify.needsYou(updated, change.notify.text);
+          // A listener may have closed it on this very status (a bot's replaced session): nothing to point to.
+          const gone = services.sessions.get(session.id)?.status === 'exited';
+          if (!gone && change.notify?.kind === 'yourTurn') services.notify.yourTurn(updated);
+          if (!gone && change.notify?.kind === 'needsYou') services.notify.needsYou(updated, change.notify.text);
           return { ok: true };
         });
       },

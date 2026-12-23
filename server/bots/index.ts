@@ -1,6 +1,6 @@
 // Bots module: lists the bot folders, wakes a bot's session, replaces it on "Fresh start" and runs the heartbeats.
 // Fresh start: the new session is there at once; the old one writes its handoff unseen and is closed then.
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROUTES, type Bot, type Session, type SessionStatus } from '../../shared/api.ts';
 import { HttpError, requireRight, requireUser } from '../api/router.ts';
@@ -26,7 +26,8 @@ import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } fro
 
 /** An old session that has not written its handoff by then is kept for the user. */
 const HANDOFF_MS = 5 * 60_000;
-const HANDOFF_MAX = 20_000;
+/** Claude Code cuts longer hook output down to a preview. */
+const HANDOFF_MAX = 9_000;
 
 /** A turn is over (or never began). "needs you" without a permission question is one too (a handed-over command). */
 const idle = (s: Session): boolean =>
@@ -152,57 +153,86 @@ export function create(
     return !!session;
   }
 
-  function giveUp(id: string): void {
-    const pending = leaving.get(id);
-    if (!pending) return;
-    leaving.delete(id);
-    clearTimeout(pending.timer);
-    if (!keep(id, pending.actor)) return;
+  const handoffFile = (slug: string) => join(dir(), slug, 'memory', 'handoff.md');
+  const changedSince = (file: string, at: number) =>
+    (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? -Infinity) >= at;
+
+  /** The new session reads this with its next message. */
+  function handOver(pending: Leaving): void {
+    const text = readFileSync(handoffFile(pending.slug), 'utf8');
+    // The handoff request asks for the rest of memory/ too, and the new session's prompt was built before that.
+    const folder = join(dir(), pending.slug, 'memory');
+    const also = readdirSync(folder).filter(
+      (f) => f.endsWith('.md') && f !== 'handoff.md' && changedSince(join(folder, f), pending.at),
+    );
     note(
       pending.next,
-      `Your previous session wrote no handoff. Its conversation is kept as session ${id}; do not rely on memory/handoff.md being current.`,
+      [
+        'Your previous session just finished its handoff (memory/handoff.md, newer than what your memory above says):',
+        text.slice(0, HANDOFF_MAX),
+        text.length > HANDOFF_MAX && '(cut here: read memory/handoff.md for the rest)',
+        also.length && `It also changed these, read them: ${also.map((f) => `memory/${f}`).join(', ')}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    );
+  }
+
+  /** The old session's part is over: with its handoff it is closed, without one it is kept. */
+  function settle(id: string, written: boolean): void {
+    const pending = leaving.get(id);
+    if (!pending) return;
+    // Before anything else: closing the session below comes back here as session.closed.
+    leaving.delete(id);
+    clearTimeout(pending.timer);
+    if (written) {
+      handOver(pending);
+      if (services.sessions.list().some((s) => s.id === id)) services.sessions.close(id, pending.actor);
+      return;
+    }
+    const kept = keep(id, pending.actor);
+    note(
+      pending.next,
+      `Your previous session wrote no handoff, do not rely on memory/handoff.md being current. Its conversation ${kept ? `is kept as session ${id}` : `(session ${id}) was closed`}.`,
     );
     services.notify.info(
       'No handoff written',
-      'The old chat of the bot is kept in its project.',
+      kept ? 'The old chat of the bot is kept in its project.' : 'The old chat of the bot was closed before it saved.',
       '/',
       `bot-${pending.slug}`,
     );
   }
 
   ctx.bus.on((e) => {
-    if (e.type !== 'session.status') return;
+    if (e.type !== 'session.status' && e.type !== 'session.closed') return;
     const pending = leaving.get(e.sessionId);
     if (!pending) return;
+    // Gone by itself (Claude or its terminal died, or somebody closed it): a note it wrote still counts.
+    if (e.type === 'session.closed') return settle(e.sessionId, changedSince(handoffFile(pending.slug), pending.at));
     if (e.status === 'working') pending.busy = true;
     const session = services.sessions.list().find((s) => s.id === e.sessionId);
     if (!session) return;
-    // A question or a stopped Claude: nobody would see either in a session that is out of sight.
-    if (session.status === 'paused' || (session.status === 'needs-you' && session.pendingPermission))
-      return giveUp(e.sessionId);
+    // A question, a handed-over command or a stopped Claude: nobody would see it in a session that is out of sight.
+    const asks = session.status === 'needs-you' && (session.pendingPermission || session.pendingCommands?.length);
+    if (asks || session.status === 'paused') return settle(e.sessionId, false);
     if (!idle(session)) return;
     // Only the turn that answered the handoff request counts.
     const asked = prompted(session).startsWith(HANDOFF_PROMPT.slice(0, 40));
-    const file = join(dir(), pending.slug, 'memory', 'handoff.md');
-    const handoff = statSync(file, { throwIfNoEntry: false });
-    const written = asked && !!handoff && handoff.mtimeMs >= pending.at;
-    if (!written) return pending.busy ? giveUp(e.sessionId) : undefined;
-    leaving.delete(e.sessionId);
-    clearTimeout(pending.timer);
-    note(
-      pending.next,
-      `Your previous session just finished its handoff (memory/handoff.md, newer than what your memory above says):\n\n${readFileSync(file, 'utf8').slice(0, HANDOFF_MAX)}`,
-    );
-    services.sessions.close(e.sessionId, pending.actor);
+    const written = asked && changedSince(handoffFile(pending.slug), pending.at);
+    if (written || pending.busy) settle(e.sessionId, written);
   });
 
   /** Old sessions a restart of shub left behind: still the bot's, but never to be seen as such again. */
   function tidy(slug: string): void {
-    const old = services.sessions
-      .list()
-      .filter((s) => s.bot === slug)
-      .slice(0, -1);
-    for (const s of old) if (!leaving.has(s.id)) keep(s.id, 'shub:bots');
+    const all = services.sessions.list().filter((s) => s.bot === slug);
+    const newest = all.pop();
+    for (const s of all) {
+      if (leaving.has(s.id) || !keep(s.id, 'shub:bots')) continue;
+      note(
+        newest!.id,
+        `shub restarted while your previous session was saving: read memory/handoff.md, it may be newer than what your memory above says. That conversation is kept as session ${s.id}.`,
+      );
+    }
   }
 
   async function fresh(slug: string, actor: string): Promise<Session> {
@@ -225,10 +255,15 @@ export function create(
       next.id,
       'Your previous session is still writing memory/handoff.md. What your memory above says there may be outdated; you get the new one with a later message.',
     );
-    const timer = setTimeout(() => giveUp(session.id), HANDOFF_MS);
+    const timer = setTimeout(() => settle(session.id, false), HANDOFF_MS);
     timer.unref();
     leaving.set(session.id, { slug, next: next.id, at: Date.now() - 1000, actor, busy: false, timer });
-    services.sessions.submitText(session.id, HANDOFF_PROMPT);
+    try {
+      services.sessions.submitText(session.id, HANDOFF_PROMPT);
+    } catch (err) {
+      console.error(`shub: asking bot ${slug} for its handoff failed`, err);
+      settle(session.id, false);
+    }
     return next;
   }
 

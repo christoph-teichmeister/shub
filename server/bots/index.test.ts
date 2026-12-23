@@ -115,6 +115,20 @@ test('no handoff: the old chat leaves the bot and is kept', async () => {
   assert.equal(bots()[0].id, next.id);
 });
 
+test('an old session that dies on its way out is not waited for', async () => {
+  const old = sessions.filter((s) => s.bot === 'ada' && s.status !== 'exited')[0];
+  turn(old, 'your-turn');
+  const next = await call(ROUTES.botFresh);
+  writeFileSync(join(root, 'bots', 'ada', 'memory', 'prefs.md'), 'tea');
+  handoff('x'.repeat(20_000));
+  old.status = 'exited';
+  bus.emit({ type: 'session.closed', sessionId: old.id });
+  assert.match(noteOf(next.id), /cut here[^]*memory\/prefs\.md/);
+  assert.ok(noteOf(next.id).length < 10_000);
+  turn(next, 'your-turn');
+  await call(ROUTES.botFresh); // not "still saving"
+});
+
 test('a report is read only by the one who saw it', async () => {
   const state = join(root, 'state');
   writeState(state, 'ada', { ...readState(state, 'ada'), report: { at: 'T2', text: 'news' } });

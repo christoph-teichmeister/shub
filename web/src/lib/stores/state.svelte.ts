@@ -1,4 +1,5 @@
 // Reactive app state, loaded over HTTP and kept fresh by the /api/events WebSocket.
+import { replacedBy } from '../bots.ts';
 import type {
   Bot,
   BreaksState,
@@ -456,7 +457,11 @@ function handleEvent(e: ServerEvent): void {
     case 'session.closed':
       void loadChildren();
       // Also for closes from the CLI or another device: let the fade-out play before the session goes.
-      toastResume(app.sessions.find((s) => s.id === e.sessionId));
+      {
+        // A bot's replaced chat closes in the background: nothing to offer back.
+        const closed = app.sessions.find((s) => s.id === e.sessionId);
+        if (closed && !replacedBy(closed, app.sessions)) toastResume(closed);
+      }
       app.closing[e.sessionId] = true;
       setTimeout(() => {
         app.sessions = app.sessions.filter((s) => s.id !== e.sessionId);

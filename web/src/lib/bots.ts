@@ -38,6 +38,13 @@ export const botId = (name: string): string =>
     .slice(0, 40)
     .replace(/-+$/, '');
 
+/** The session that replaced this bot session (a fresh start), if one did. */
+export function replacedBy(session: Session, sessions: Session[]): Session | undefined {
+  if (!session.bot) return;
+  const newest = sessions.filter((s) => s.bot === session.bot && s.status !== 'exited').at(-1);
+  return newest && newest.id !== session.id ? newest : undefined;
+}
+
 /** The bot a session is, as the chat shows it: name and avatar. */
 export const chatBot = (session: Session, bots: Bot[]): Pick<Bot, 'name' | 'avatar'> | undefined =>
   session.bot ? (bots.find((b) => b.slug === session.bot) ?? { name: session.name }) : undefined;
