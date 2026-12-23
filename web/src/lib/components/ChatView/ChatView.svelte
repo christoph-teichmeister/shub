@@ -10,7 +10,9 @@
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
-  import { readingMs } from '../../typing.ts';
+  import { countWords, readingMs } from '../../typing.ts';
+  import { parseDraft } from '../../draft.ts';
+  import Typed from './Typed.svelte';
   import { app, sendKeys } from '../../stores/state.svelte.ts';
   import { toastError } from '../../stores/toasts.svelte.ts';
   import Icon from '../Icon/Icon.svelte';
@@ -35,6 +37,11 @@
   let behind = $state(false); // scrolled up while new messages arrive: offer the way back down
   /** Messages that arrived while the chat was open: only those fly in. */
   const arrived = new Set<string>();
+  /** Bot replies that type themselves in: the word each has reached. History is never in it. */
+  const typed = new Map<string, number>();
+  // What was streamed before this chat opened is not typed again.
+  // svelte-ignore state_referenced_locally
+  let streamWords = countWords(parseDraft(app.streams[session.id]?.text.trim() ?? ''));
 
   // svelte-ignore state_referenced_locally
   let shots = $state<Shot[]>(kept.get(session.id) ?? []);
@@ -124,8 +131,13 @@
           // What was streamed is already on screen: it must not fly in a second time.
           const streamed = app.streams[session.id]?.text.trim().slice(0, 40);
           for (const m of d.messages)
-            if (!known.has(m.id) && !(streamed && m.role === 'assistant' && m.text.startsWith(streamed)))
+            if (known.has(m.id)) continue;
+            else if (streamed && m.role === 'assistant' && m.text.startsWith(streamed))
+              typed.set(m.id, streamWords); // carries on where the stream's bubble got to
+            else {
               arrived.add(m.id);
+              if (m.role === 'assistant') typed.set(m.id, 0);
+            }
         }
         // The transcript's copy of a sent message takes the bubble's place without flying in again. On the first load only the newest prompt can be it.
         const prompts = d.messages.filter((m) => m.role === 'user');
@@ -260,6 +272,9 @@
   $effect(() => {
     if (written) delete app.streams[session.id];
   });
+  $effect(() => {
+    if (!live) streamWords = 0;
+  });
   // Claude waiting for a permission or an answer is not typing.
   const typing = $derived(session.status === 'working' && !session.pendingPermission);
   const names = (calls: Tool[]) => [...new Set(calls.map((c) => c.name).filter(Boolean))].join(', ');
@@ -309,7 +324,13 @@
           {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
           <div class="row" class:fresh={arrived.has(m.id)}>
             {#if first}{@render face()}{:else}<span class="face gap"></span>{/if}
-            <div class="assistant"><Preview md={m.text} bare /></div>
+            <div class="assistant">
+              {#if typed.has(m.id)}
+                <Typed md={m.text} from={typed.get(m.id)} onword={(n) => typed.set(m.id, n)} />
+              {:else}
+                <Preview md={m.text} bare />
+              {/if}
+            </div>
           </div>
         {:else if m.role === 'assistant'}
           <div class="assistant"><Preview md={m.text} bare /></div>
@@ -348,7 +369,7 @@
       {#if live && !written}
         <div class="row fresh">
           {@render face(true)}
-          <div class="assistant"><Preview md={live} bare /></div>
+          <div class="assistant"><Typed md={live} from={streamWords} onword={(n) => (streamWords = n)} /></div>
         </div>
       {:else if bot && typing && !reading}
         <div class="row">
