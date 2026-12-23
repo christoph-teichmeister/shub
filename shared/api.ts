@@ -5,6 +5,8 @@
 export const API_VERSION = 1;
 /** From this many context tokens on, a session is offered /compact; idle ones (waiting, paused) get it automatically. */
 export const COMPACT_AT = 160_000;
+/** Orchestrators (they started sessions) are compacted from here on, after every turn: each report wakes them. */
+export const ORCHESTRATOR_COMPACT_AT = 100_000;
 
 // ---------- projects and config ----------
 
