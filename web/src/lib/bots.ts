@@ -11,7 +11,8 @@ export const BOT_STATE_LABEL: Record<BotState, string> = {
   awake: 'Awake',
 };
 
-export function botState(bot: Pick<Bot, 'slug'>, sessions: Session[]): BotState {
+export function botState(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[]): BotState {
+  if (bot.report) return 'needs-you';
   const session = sessions.filter((s) => s.bot === bot.slug).at(-1);
   if (!session || session.status === 'paused' || session.status === 'exited') return 'asleep';
   if (blocksYou(session)) return 'needs-you';

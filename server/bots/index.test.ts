@@ -7,6 +7,7 @@ import { ROUTES, type Session, type SessionStatus } from '../../shared/api.ts';
 import { Router } from '../api/router.ts';
 import { EventBus, type Context } from '../context.ts';
 import type { Services } from '../services.ts';
+import { readState, writeState } from './heartbeat.ts';
 import { create, HANDOFF_PROMPT } from './index.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'shub-bots-'));
@@ -34,7 +35,8 @@ const services = {
 
 const router = new Router();
 let prompt = HANDOFF_PROMPT;
-create({ bus, paths: { configDir: root } } as unknown as Context, services, () => prompt).module.routes!(router);
+create({ bus, paths: { configDir: root, stateDir: join(root, 'state') } } as unknown as Context, services, () => prompt)
+  .module.routes!(router);
 const call = (route: string) => {
   const [method, path] = route.replace(':slug', 'ada').split(' ');
   const found = router.match(method, path)!;
@@ -83,4 +85,22 @@ test('wake starts once; fresh start replaces the session only after the handoff 
   assert.equal(sent.length, 3);
   assert.equal(sessions.length, 2);
   assert.equal(first.status, 'exited');
+});
+
+test('a report is read only by the one who saw it', async () => {
+  const state = join(root, 'state');
+  writeState(state, 'ada', { ...readState(state, 'ada'), report: { at: 'T2', text: 'news' } });
+  const seen = (at: string) => {
+    const found = router.match('POST', '/api/bots/ada/seen')!;
+    const req = {
+      caller: { kind: 'user', id: 'user', rights: [] },
+      params: found.params,
+      query: new URLSearchParams({ at }),
+    };
+    return found.route.handler(req as never, undefined as never);
+  };
+  await seen('T1');
+  assert.equal(readState(state, 'ada').report?.at, 'T2');
+  await seen('T2');
+  assert.equal(readState(state, 'ada').report, undefined);
 });

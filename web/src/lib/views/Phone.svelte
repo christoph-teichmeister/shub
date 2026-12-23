@@ -31,6 +31,7 @@
   import { href, router } from '../stores/router.svelte.ts';
   import {
     freshStart,
+    readReport,
     openBot,
     app,
     childrenOf,
@@ -333,7 +334,10 @@
 
     {#snippet prompts()}
       {#if open.bot}
+        {@const report = app.bots.find((b) => b.slug === open.bot)?.report}
         <BotBar
+          {report}
+          onread={() => void readReport(open.bot!, report!.at)}
           large={contextLarge(open.context)}
           busy={open.status === 'working' || !!open.pendingPermission}
           onfresh={() => void freshStart(open)}

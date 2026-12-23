@@ -50,6 +50,20 @@ test('the project is found by id, name or folder name', () => {
   assert.equal(botProject(ada, []), undefined);
 });
 
+test('heartbeat: only complete checks, bad settings are dropped', () => {
+  put(
+    'hb/bot.json',
+    JSON.stringify({
+      name: 'H',
+      project: 'demo',
+      heartbeat: { checks: [{ name: 'a', command: 'b' }, { name: 'x' }], quietHours: ['22'], wakesPerDay: 3 },
+    }),
+  );
+  assert.deepEqual(readBot(dir, 'hb')!.heartbeat, { checks: [{ name: 'a', command: 'b' }], wakesPerDay: 3 });
+  assert.equal(readBot(dir, 'ada')!.heartbeat, undefined);
+  rmSync(join(dir, 'hb'), { recursive: true });
+});
+
 test('the prompt carries role, memory and delegation; memory is writable without asking', () => {
   const ada = readBot(dir, 'ada')!;
   const prompt = botPrompt(ada, 'demo');
@@ -61,6 +75,7 @@ test('the prompt carries role, memory and delegation; memory is writable without
     'Read(//secret)',
     `Edit(/${dir}/ada/bot.json)`,
     `Edit(/${dir}/ada/bot.md)`,
+    `Edit(/${dir}/ada/checks/**)`,
     `Edit(/${dir}/ada/a.svg)`,
   ]);
   assert.deepEqual(settings.permissions.allow, [`Edit(/${dir}/ada/memory/**)`]);

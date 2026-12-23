@@ -302,6 +302,15 @@
         <BotBar large={false} onfresh={() => {}} onview={() => {}} />
         <BotBar large busy onfresh={() => {}} />
         <BotBar large={false} permission="Edit · bot.md" onfresh={() => {}} onview={() => {}} terminal />
+        <BotBar
+          large={false}
+          report={{
+            at: '2026-10-09T09:30:00Z',
+            text: 'Two new comments on !12. Draft answer: "Fixed in the next push."',
+          }}
+          onread={() => {}}
+          onfresh={() => {}}
+        />
       </div>
     </section>
 

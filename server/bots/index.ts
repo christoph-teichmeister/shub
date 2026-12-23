@@ -1,4 +1,4 @@
-// Bots module: lists the bot folders, wakes a bot's session and replaces it on "Fresh start".
+// Bots module: lists the bot folders, wakes a bot's session, replaces it on "Fresh start" and runs the heartbeats.
 import { mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROUTES, type Bot, type Session, type SessionStatus } from '../../shared/api.ts';
@@ -9,6 +9,7 @@ import { findTranscript } from '../sessions/old.ts';
 import type { ShubModule } from '../module.ts';
 import type { Services } from '../services.ts';
 import { avatarUrl, botProject, botsDir, listBots, readBot } from './files.ts';
+import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } from './heartbeat.ts';
 
 /** A turn is over (or never began). "needs you" without a permission question is one too (a handed-over command). */
 const idle = (s: Session): boolean =>
@@ -26,7 +27,12 @@ function lastPrompt(session: Session): string {
   return found ? (chatSince(found.file).messages.findLast((m) => m.role === 'user')?.text ?? '') : '';
 }
 
-export function create(ctx: Context, services: Services, prompted = lastPrompt): { module: ShubModule } {
+export function create(
+  ctx: Context,
+  services: Services,
+  prompted = lastPrompt,
+  runner?: Runner,
+): { module: ShubModule } {
   const dir = () => botsDir(services.config.get(), ctx.paths.configDir);
   const bot = (slug: string) => {
     const found = readBot(dir(), slug);
@@ -101,9 +107,35 @@ export function create(ctx: Context, services: Services, prompted = lastPrompt):
     return session;
   }
 
+  const changed = () => ctx.bus.emit({ type: 'bots.changed' });
+  const heartbeat = new Heartbeat(
+    {
+      stateDir: ctx.paths.stateDir,
+      projectPath: (b) => botProject(b, services.config.get().projects)?.path ?? null,
+      changed: (b, message, failed) => {
+        changed();
+        if (services.breaks?.locked()) return;
+        // Check names only: what they found may be confidential and a push shows on the lock screen.
+        services.notify.info(b.name, message, failed ? '/' : `/?bot=${b.slug}`, `bot-${b.slug}`);
+      },
+    },
+    runner,
+  );
+  const beat = () => {
+    for (const b of listBots(dir()))
+      heartbeat.beat(b).catch((err) => console.error(`shub: heartbeat of bot ${b.slug}`, err));
+  };
+  let timers: NodeJS.Timeout[] = [];
+
   return {
     module: {
       name: 'bots',
+      start() {
+        // The first beat soon after start, not only ten minutes later.
+        timers = [setTimeout(beat, 30_000), setInterval(beat, HEARTBEAT_EVERY_MS)];
+        for (const t of timers) t.unref();
+      },
+      stop: () => timers.forEach((t) => clearTimeout(t)),
       routes: (router) => {
         router.add(ROUTES.bots, (req): Bot[] => {
           requireRight(req.caller, 'read');
@@ -113,6 +145,7 @@ export function create(ctx: Context, services: Services, prompted = lastPrompt):
             name: b.name,
             projectId: botProject(b, projects)?.id ?? null,
             avatar: avatarUrl(b),
+            report: readState(ctx.paths.stateDir, b.slug).report,
           }));
         });
         router.add(ROUTES.botWake, (req) => {
@@ -124,6 +157,17 @@ export function create(ctx: Context, services: Services, prompted = lastPrompt):
             waking.set(slug, running);
           }
           return running;
+        });
+        router.add(ROUTES.botSeen, (req) => {
+          requireUser(req.caller);
+          const { slug } = bot(req.params.slug);
+          const state = readState(ctx.paths.stateDir, slug);
+          // Only what the user saw: a report that arrived meanwhile stays.
+          if (state.report && state.report.at === req.query.get('at')) {
+            writeState(ctx.paths.stateDir, slug, { ...state, report: undefined });
+            changed();
+          }
+          return { ok: true };
         });
         router.add(ROUTES.botFresh, (req) => {
           requireUser(req.caller);
