@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carriesLoad, isNear, reasons } from './index.ts';
+import { carriesLoad, isNear, orchestration, reasons } from './index.ts';
 
 const s = { enabled: true, sessions: 5, decisionsPerHour: 10, streakMinutes: 45 };
 
@@ -22,4 +22,14 @@ test('sessions shub started itself and automated ones do not count as load', () 
   assert.equal(carriesLoad({ kind: 'claude', status: 'working', startedBy: 'system' }), false);
   assert.equal(carriesLoad({ kind: 'shell', status: 'working', startedBy: 'chris' }), false);
   assert.equal(carriesLoad({ kind: 'claude', status: 'working', startedBy: 'plugin:x', automated: true }), false);
+});
+
+test('orchestrators and their crew are no load', () => {
+  const skip = orchestration([
+    { id: 'boss', startedBy: 'chris' },
+    { id: 'worker', startedBy: 'session:boss' },
+    { id: 'idle-boss', startedBy: 'chris', board: {} },
+    { id: 'mine', startedBy: 'chris', board: null },
+  ]);
+  assert.deepEqual([...skip].sort(), ['boss', 'idle-boss', 'worker']);
 });
