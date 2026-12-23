@@ -2,7 +2,7 @@
   // Phone layout (viewport < 700 px), same routes as the desktop: #/ is the overview, #/p/<id>/<session> a terminal.
   import BotBar from '../components/BotBar/BotBar.svelte';
   import BotList from '../components/BotList/BotList.svelte';
-  import { botState, contextLarge } from '../bots.ts';
+  import { botState, chatBot, contextLarge } from '../bots.ts';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
   import ChoiceChip from '../components/ChoiceChip/ChoiceChip.svelte';
@@ -68,7 +68,7 @@
   // The global Claude is a side channel: a quiet row under "More", in the sections only while it really blocks.
   const globalClaude = $derived(app.sessions.find((s) => s.kind === 'global') ?? null);
   const visible = $derived(
-    app.sessions.filter((s) => s.kind !== 'shell' && (s.kind !== 'global' || blocksYou(s))).map(turnOf),
+    app.sessions.filter((s) => s.kind !== 'shell' && !s.bot && (s.kind !== 'global' || blocksYou(s))).map(turnOf),
   );
   // Where you are needed first (needs you, your turn), then Claude at work; the quiet rest folds into one "More".
   const SECTIONS: { status: SessionStatus; title: string }[] = [
@@ -278,6 +278,7 @@
   <div class="term-page">
     <header class="bar">
       <IconButton label="Back to overview" icon="chevron-left" size="lg" href={href()} />
+      {#if chatBot(open, app.bots)?.avatar}<img class="bot-face" src={chatBot(open, app.bots)?.avatar} alt="" />{/if}
       <div class="grow">
         <h1 class="name">{open.name}</h1>
         <span class="sub status" class:needs={open.status === 'needs-you'}
@@ -404,7 +405,9 @@
 
     {#if chat}
       {#key open.id}
-        <ChatView session={open} onattach={() => fileInput?.click()} {attaching}>{@render prompts()}</ChatView>
+        <ChatView session={open} bot={chatBot(open, app.bots)} onattach={() => fileInput?.click()} {attaching}
+          >{@render prompts()}</ChatView
+        >
       {/key}
     {:else}
       {@render prompts()}
@@ -635,6 +638,13 @@
 </Dialog>
 
 <style>
+  .bot-face {
+    width: var(--size-tile-lg);
+    height: var(--size-tile-lg);
+    border-radius: var(--radius-round);
+    object-fit: cover;
+  }
+
   .panes {
     display: flex;
     gap: var(--space-2);

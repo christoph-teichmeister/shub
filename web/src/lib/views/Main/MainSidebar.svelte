@@ -6,7 +6,7 @@
   import Button from '../../components/Button/Button.svelte';
   import Conflicts from '../../components/Conflicts/Conflicts.svelte';
   import BotList from '../../components/BotList/BotList.svelte';
-  import { botState } from '../../bots.ts';
+  import { BOT_STATE_LABEL, botState } from '../../bots.ts';
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
   import Icon from '../../components/Icon/Icon.svelte';
   import Kbd from '../../components/Kbd/Kbd.svelte';
@@ -102,7 +102,9 @@
   let wasActive = new Set<string>();
   // `.pre`: runs before the DOM update, so the project never leaves the list for a frame (which would drop it without a glide).
   $effect.pre(() => {
-    const live = new Set(app.sessions.filter((s) => s.kind !== 'shell' && s.projectId).map((s) => s.projectId!));
+    const live = new Set(
+      app.sessions.filter((s) => s.kind !== 'shell' && !s.bot && s.projectId).map((s) => s.projectId!),
+    );
     for (const id of wasActive) if (!live.has(id)) leftAt[id] = Date.now();
     for (const id of live) delete leftAt[id];
     wasActive = live;
@@ -244,7 +246,13 @@
   const dormantCount = $derived(app.projects.filter((p) => p.visibility === 'dormant').length);
 
   // ---------- Child worktrees: created by a session, nested under it ----------
-  const placed = $derived(placeChildren(app.children, app.sessions));
+  const placed = $derived(
+    placeChildren(
+      app.children,
+      // A bot has no row to nest under: its worktrees show like those of a closed session.
+      app.sessions.filter((s) => !s.bot),
+    ),
+  );
   // Worktree children start folded under their session (or project); opened ones stay open until a reload.
   let openChildren = $state<Record<string, boolean>>({});
   const childrenOpen = (key: string, list: ChildWorktree[]) =>
@@ -715,6 +723,18 @@
     {@render overviewButton()}
     {@render statsButton()}
     {@render gameButton()}
+    {#each app.bots as bot (bot.slug)}
+      <button
+        type="button"
+        class="rail-item"
+        class:selected={active?.bot === bot.slug}
+        title="{bot.name} · {BOT_STATE_LABEL[botState(bot, app.sessions)]}"
+        aria-label={bot.name}
+        onclick={() => openBot(bot)}
+      >
+        {#if bot.avatar}<img class="rail-bot" src={bot.avatar} alt="" />{:else}<Icon name="sparkle" />{/if}
+      </button>
+    {/each}
     {#if needsYouTotal}
       <button
         type="button"
@@ -953,6 +973,13 @@
     background: transparent;
     color: var(--fg-2);
     cursor: pointer;
+  }
+
+  .rail-bot {
+    width: var(--size-tile);
+    height: var(--size-tile);
+    border-radius: var(--radius-round);
+    object-fit: cover;
   }
 
   .rail-item:hover {

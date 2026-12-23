@@ -8,6 +8,7 @@ export function overviewSessions(all: Session[], projectId: string | null = null
     .filter(
       (s) =>
         !s.parentId &&
+        !s.bot &&
         s.kind !== 'shell' &&
         s.kind !== 'global' &&
         s.status !== 'exited' &&

@@ -19,6 +19,10 @@ export function botState(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[])
   return session.status === 'working' ? 'working' : 'awake';
 }
 
+/** The bot a session is, as the chat shows it: name and avatar. */
+export const chatBot = (session: Session, bots: Bot[]): Pick<Bot, 'name' | 'avatar'> | undefined =>
+  session.bot ? (bots.find((b) => b.slug === session.bot) ?? { name: session.name }) : undefined;
+
 /** Past this a fresh start pays off: well before Claude Code compacts on its own (200k) or each turn gets dear (1M). */
 export const contextLarge = (context: ContextFill | null | undefined): boolean =>
   !!context && context.tokens >= Math.min(150_000, context.window * 0.7);

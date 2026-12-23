@@ -407,7 +407,7 @@ export class SessionsService implements Sessions {
           { mode: 0o600 },
         );
       }
-      const settings = hookSettings(this.#ctx.paths.appDir, this.#ctx.paths.stateDir, userStatusLine(row.cwd));
+      const settings = hookSettings(this.#ctx.paths.appDir, this.#ctx.paths.stateDir, userStatusLine(row.cwd), !!bot);
       writeFileSync(
         settingsFile,
         JSON.stringify(

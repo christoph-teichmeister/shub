@@ -78,11 +78,13 @@ export function hookSettings(
   appDir: string,
   stateDir: string,
   statusLine?: Record<string, unknown>,
+  /** A bot's chat shows the reply while Claude writes it. Only there: the terminal waits for this hook on each batch. */
+  stream = false,
 ): { permissions: { deny: string[] }; [key: string]: any } {
   appDir = stableAppDir(appDir);
   const script = shellQuote(join(appDir, 'server', 'hooks', 'report.sh'));
   const hooks: Record<string, object[]> = Object.fromEntries(
-    LAUNCH_HOOK_EVENTS.map((event) => [
+    [...LAUNCH_HOOK_EVENTS, ...(stream ? ['MessageDisplay'] : [])].map((event) => [
       event,
       [{ hooks: [{ type: 'command', command: `sh ${script} ${event}`, timeout: 5 }] }],
     ]),
@@ -164,6 +166,25 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
             }
             if (session.context && typeof window === 'number' && window > 0)
               services.sessions.setContext(session.id, { ...session.context, window });
+            return { ok: true };
+          }
+          if (req.params.event === 'MessageDisplay') {
+            const {
+              message_id: messageId,
+              index,
+              final,
+              delta,
+            } = await req.json<{ message_id?: unknown; index?: unknown; final?: unknown; delta?: unknown }>();
+            // The final batch may be empty and still has to arrive: it is what ends the message.
+            if (session.bot && typeof messageId === 'string' && typeof index === 'number' && typeof delta === 'string')
+              ctx.bus.emit({
+                type: 'session.stream',
+                sessionId: session.id,
+                messageId,
+                index,
+                final: final === true,
+                delta,
+              });
             return { ok: true };
           }
           if (!isHookEvent(req.params.event)) {
