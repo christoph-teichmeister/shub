@@ -495,16 +495,22 @@
     <TabBar label="Panes">
       {#snippet leading()}
         {@const bot = root && chatBot(root, app.bots)}
-        <span class="project" title={[project.path, project.resolvedIcon.host].filter(Boolean).join(' · ')}>
-          {#if bot?.avatar}
-            <img class="bot-face" src={bot.avatar} alt="" />
-          {:else if bot}
-            <Icon name="sparkle" />
-          {:else}
+        {@const title = [project.path, project.resolvedIcon.host].filter(Boolean).join(' · ')}
+        {#if bot}
+          <a class="project bot-link" href={href('bot', root!.bot)} title="Profile of {bot.name}">
+            {#if bot.avatar}
+              <img class="bot-face" src={bot.avatar} alt="" />
+            {:else}
+              <Icon name="sparkle" />
+            {/if}
+            <h1 class="label">{bot.name}</h1>
+          </a>
+        {:else}
+          <span class="project" {title}>
             <ProjectIcon icon={project.resolvedIcon} name={project.name} size="sm" />
-          {/if}
-          <h1 class="label">{bot?.name ?? project.name}</h1>
-        </span>
+            <h1 class="label">{project.name}</h1>
+          </span>
+        {/if}
       {/snippet}
       {#each panes.filter((s) => !inSplit(s)) as s (s.id)}
         <SessionTab
@@ -838,6 +844,11 @@
 <WorktreesDialog bind:this={worktreesDialog} onconfirm={(c) => (confirm = c)} onnewsession={newSession} />
 
 <style>
+  .bot-link {
+    color: inherit;
+    text-decoration: none;
+  }
+
   .bot-face {
     width: var(--size-tile);
     height: var(--size-tile);

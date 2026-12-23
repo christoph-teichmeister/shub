@@ -278,15 +278,22 @@
   <div class="term-page">
     <header class="bar">
       <IconButton label="Back to overview" icon="chevron-left" size="lg" href={href()} />
-      {#if chatBot(open, app.bots)?.avatar}<img class="bot-face" src={chatBot(open, app.bots)?.avatar} alt="" />{/if}
-      <div class="grow">
-        <h1 class="name">{open.name}</h1>
-        <span class="sub status" class:needs={open.status === 'needs-you'}
-          ><StatusDot status={turnOf(open).status} idle={idleWithAgents(open)} />{p?.name ?? 'Global Claude'} · {statusLabel(
-            turnOf(open),
-          )}</span
+      {#snippet title()}
+        {#if chatBot(open, app.bots)?.avatar}<img class="bot-face" src={chatBot(open, app.bots)?.avatar} alt="" />{/if}
+        <div class="grow">
+          <h1 class="name">{chatBot(open, app.bots)?.name ?? open.name}</h1>
+          <span class="sub status" class:needs={open.status === 'needs-you'}
+            ><StatusDot status={turnOf(open).status} idle={idleWithAgents(open)} />{p?.name ?? 'Global Claude'} · {statusLabel(
+              turnOf(open),
+            )}</span
+          >
+        </div>
+      {/snippet}
+      {#if open.bot}
+        <a class="bot-link" href={href('bot', open.bot)} aria-label="Profile of {chatBot(open, app.bots)?.name}"
+          >{@render title()}</a
         >
-      </div>
+      {:else}{@render title()}{/if}
       {#if open.kind !== 'shell'}
         <IconButton
           label="More"
@@ -636,6 +643,16 @@
 </Dialog>
 
 <style>
+  .bot-link {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+    color: inherit;
+    text-decoration: none;
+  }
+
   .bot-face {
     width: var(--size-tile-lg);
     height: var(--size-tile-lg);

@@ -48,7 +48,7 @@ const AVATAR_TYPES: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
 };
-const AVATAR_MAX = 256 * 1024;
+export const AVATAR_MAX = 256 * 1024;
 /** More memory than this stays out of the system prompt; the bot is told to read the files itself. */
 const MEMORY_MAX = 60_000;
 

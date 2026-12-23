@@ -343,6 +343,35 @@ export interface Bot {
   report?: { at: string; text: string };
 }
 
+/** A file of a bot's folder. `version` names what was read; a write must give it back. null: not there. */
+export interface BotFile {
+  path: string;
+  text: string;
+  version: string | null;
+  /** Too long to show or edit. */
+  tooLarge?: boolean;
+}
+
+export interface BotCheckEdit {
+  name: string;
+  command: string;
+}
+
+/** What the profile page shows beyond `Bot`. */
+export interface BotProfile {
+  /** As written in bot.json. */
+  project: string;
+  /** Of bot.json. */
+  version: string;
+  role: BotFile;
+  memory: BotFile[];
+  /** `lines`: what the check last printed and shub handled (null: nothing yet); `fails`: failures in a row. */
+  checks: (BotCheckEdit & { fails: number; lines: string[] | null })[];
+  wakesToday: number;
+  /** Newest first. */
+  reports: { at: string; text: string }[];
+}
+
 export interface Session {
   /** Set when this session is a bot (its folder name). */
   bot?: string;
@@ -912,6 +941,11 @@ export const ROUTES = {
   botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // the bot writes memory/handoff.md, then its session is replaced; user only
+  botProfile: 'GET /api/bots/:slug/profile', // -> BotProfile; user only, as are the writes below
+  botSave: 'PATCH /api/bots/:slug', // { base: BotProfile.version, name?, checks?: BotCheckEdit[] } writes bot.json
+  botFileSave: 'PUT /api/bots/:slug/file', // { path: 'bot.md' | 'memory/…', text, base: BotFile.version | null }
+  botFileDelete: 'DELETE /api/bots/:slug/file', // ?path=memory/…&base=
+  botAvatar: 'PUT /api/bots/:slug/avatar', // the picture as body, its type as content-type, at most 256 KB
   sessionStart: 'POST /api/sessions', // StartSessionRequest -> Session | { approval: Approval }
   sessionUpdate: 'PATCH /api/sessions/:id', // { name } rename, { automated: boolean } (user only), { waitingFor: string | null, waitCheck?, waitEveryMinutes?, waitOnDone? } wait / stop
   sessionsReorder: 'POST /api/sessions/reorder', // { positions: { [id]: number | null } } -> Session[], user only

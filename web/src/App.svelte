@@ -148,6 +148,12 @@
   {/if}
 {/snippet}
 
+{#snippet botProfile()}
+  {#if route.name === 'bot'}
+    {#key route.slug}{@render lazy(import('./lib/views/BotProfile.svelte'), { slug: route.slug })}{/key}
+  {/if}
+{/snippet}
+
 {#if import.meta.env.DEV && route.name === 'styleguide'}
   <!-- Dev only: the DEV constant lets the build drop the demo chunk. -->
   {@render lazy(import('./lib/views/Styleguide.svelte'))}
@@ -168,11 +174,21 @@
   {@render lazy(import('./lib/views/Stats.svelte'))}
 {:else if route.name === 'overview' && !ui.phone}
   {@render lazy(import('./lib/views/Overview/Overview.svelte'))}
+{:else if ui.phone && route.name === 'bot'}
+  {@render botProfile()}
 {:else if ui.phone}
   <Phone />
 {:else}
   <!-- One Main for both, so switching between settings and a project keeps the sidebar mounted. -->
-  <Main children={route.name === 'settings' ? settings : route.name === 'plugin' ? pluginPage : undefined} />
+  <Main
+    children={route.name === 'settings'
+      ? settings
+      : route.name === 'plugin'
+        ? pluginPage
+        : route.name === 'bot'
+          ? botProfile
+          : undefined}
+  />
 {/if}
 {#if gameOpened}{#await import('./lib/views/Game.svelte') then { default: Game }}<Game active={showGame} />{/await}{/if}
 {#if !signIn && route.name !== 'styleguide' && route.name !== 'browser'}<Overlays /><BreakLock />{/if}
