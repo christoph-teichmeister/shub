@@ -2239,6 +2239,15 @@ test('a minimized project flies back up when Alt+N starts a session in it', asyn
   expect(errors).toEqual([]);
 });
 
+test('an orchestrator whose crew works says so instead of "your turn"', async ({ page }) => {
+  const boss: Session = { ...session, status: 'your-turn' };
+  const worker: Session = { ...session, id: 's2', name: 'Ticket 12', status: 'working', startedBy: 'session:s1' };
+  const { errors } = await mockApi(page, { '/api/sessions': [boss, worker] });
+  await page.goto('/#/p/ai-portal/s1');
+  await expect(page.getByText('crew working').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('an orchestrator shows its crew and "your turn" list beside the terminal', async ({ page }) => {
   const boss: Session = {
     ...session,

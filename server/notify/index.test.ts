@@ -57,12 +57,22 @@ test('phone push is skipped while the desktop UI is active, unless the setting i
   const services = {
     state: { db, migrate: (_: string, s: string[]) => s.forEach((x) => db.exec(x)) },
     config: { get: () => ({ notifications }) },
+    sessions: { list: () => crew },
   } as unknown as Services;
+  const crew: Partial<Session>[] = [];
   const notify = new NotifyService(ctx, services);
   const pushes: unknown[] = [];
   notify.push = async (p) => void pushes.push(p);
   const session = { id: 's', name: 'S' } as Session;
 
+  // Waiting for its crew is not your turn, unless it left you something to do.
+  crew.push({ startedBy: 'session:s', parentId: null, status: 'working' });
+  notify.yourTurn(session);
+  assert.equal(pushes.length, 0);
+  notify.yourTurn({ ...session, todos: ['review'] });
+  assert.equal(pushes.length, 1);
+  crew.length = 0;
+  pushes.length = 0;
   notify.yourTurn(session);
   assert.equal(pushes.length, 1);
   notify.desktopActive();

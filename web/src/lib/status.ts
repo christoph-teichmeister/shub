@@ -45,6 +45,7 @@ const commandCount = (n: number) => `${n} ${n === 1 ? 'command' : 'commands'}`;
  *  a finished turn names the background shells still running. */
 export function statusLabel(s: Session): string {
   if (s.pausing) return 'pausing…';
+  if (s.crewWorking) return 'crew working';
   if (s.status === 'needs-you' && s.pendingCommands?.length) return `▶ ${commandCount(s.pendingCommands.length)}`;
   const agents = s.agents?.length ?? 0;
   if (idleWithAgents(s)) return `idle · ${agents} ${agents === 1 ? 'agent' : 'agents'}`;

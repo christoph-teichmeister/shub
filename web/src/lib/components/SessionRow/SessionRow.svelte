@@ -133,7 +133,7 @@
             ? 'starting…'
             : session.bootSlow
               ? 'no response'
-              : session.status === 'working'
+              : session.status === 'working' && !session.crewWorking
                 ? elapsed(session.statusSince, clock.now)
                 : statusLabel(session)}</span
       >
