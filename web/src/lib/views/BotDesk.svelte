@@ -114,7 +114,7 @@
     {:else}
       <section aria-label="Für dich">
         <h2>Für dich</h2>
-        {#each desk.decisions as d (d.question)}
+        {#each desk.decisions as d, n (n)}
           <article>
             <p class="question">{d.question}</p>
             {#if d.advice}<Preview md={d.advice} bare />{/if}
