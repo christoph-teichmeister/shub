@@ -46,7 +46,7 @@
   const line = $derived(
     session.pendingPermission
       ? `${session.pendingPermission.tool}: ${session.pendingPermission.summary}`
-      : (note ?? (session.waitingFor ? `Waiting for ${session.waitingFor}` : (agent ?? ''))),
+      : (note ?? session.waitingFor ?? agent ?? ''),
   );
 </script>
 
