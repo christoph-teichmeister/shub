@@ -568,7 +568,7 @@
                 title: 'M0 quick wins',
                 items: [
                   { title: '#12 Wrong year at new year', url: 'https://example.com/12', stage: 4, status: 'live' },
-                  { title: '#14 Export file name', stage: 2, status: 'in review' },
+                  { title: '#14 Export file name', stage: 2, status: 'in review', state: 'wait' },
                 ],
               },
             ],

@@ -313,6 +313,9 @@ export interface Board {
   groups: { title: string; items: BoardItem[] }[];
 }
 
+export const BOARD_STATES = ['wait', 'work', 'test', 'done', 'open'] as const;
+export type BoardState = (typeof BOARD_STATES)[number];
+
 export interface BoardItem {
   title: string;
   url?: string;
@@ -320,6 +323,8 @@ export interface BoardItem {
   stage?: number;
   /** Where it stands, a few words. */
   status?: string;
+  /** Colour and grouping; absent: derived from `stage` (all reached: done, some: work, else open). */
+  state?: BoardState;
 }
 
 export interface Session {

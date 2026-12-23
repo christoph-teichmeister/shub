@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { Board, Session } from '../../../../../shared/api.ts';
+  import type { Board as Progress, Session } from '../../../../../shared/api.ts';
   import { STATUS_LABEL, statusLabel } from '../../status.ts';
   import { openReview } from '../../stores/chromePane.svelte.ts';
+  import Board from './Board.svelte';
   import IconButton from '../IconButton/IconButton.svelte';
   import Resizer, { savedSize } from '../Resizer/Resizer.svelte';
   import StatusDot from '../StatusDot/StatusDot.svelte';
@@ -11,7 +12,7 @@
     sessionId: string;
     todos: string[];
     crew: Session[];
-    board?: Board | null;
+    board?: Progress | null;
     hrefFor: (s: Session) => string;
     onhide: () => void;
   }
@@ -20,8 +21,6 @@
 
   // Text and http(s) links in turns: odd parts are the links. Trailing punctuation stays text.
   const parts = (text: string) => text.split(/(https?:\/\/[^\s<>]*[^\s<>.,;:!?)\]'"])/);
-  // "#12 Fix date" links only the "#12", the rest reads as text.
-  const ref = (title: string) => /^([#!]\d+)(\s.*)$/.exec(title);
   const sorted = $derived(
     [...crew].sort((a, b) => Number(b.status === 'needs-you') - Number(a.status === 'needs-you')),
   );
@@ -75,35 +74,7 @@
       <p class="none">No started sessions are open</p>
     {/if}
     {#if board}
-      <div class="board">
-        {#if board.stages.length}
-          <p class="none">Stages: {board.stages.join(', ')}</p>
-        {/if}
-        {#each board.groups as group, g (g)}
-          <h4>{group.title}</h4>
-          <ul class="card">
-            {#each group.items as item, i (i)}
-              {@const lead = ref(item.title)}
-              <li class="item">
-                <span class="title">
-                  {#if item.url && lead}{@render link(item.url, lead[1]!)}{lead[2]}{:else if item.url}{@render link(
-                      item.url,
-                      item.title,
-                    )}{:else}{item.title}{/if}
-                </span>
-                {#if item.stage !== undefined}
-                  <span class="dots" role="img" aria-label="Stage {item.stage} of {board.stages.length}">
-                    {#each board.stages as stage, n (n)}<i class:reached={n < item.stage} title={stage}></i>{/each}
-                  </span>
-                {/if}
-                {#if item.status}
-                  <span class="status" class:started={item.stage !== 0}>{item.status}</span>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        {/each}
-      </div>
+      <Board {board} {link} />
     {/if}
   </div>
 </section>
@@ -206,89 +177,6 @@
 
   .hot .status {
     color: var(--status-needs-you);
-  }
-
-  .board {
-    container-type: inline-size;
-    margin-top: var(--space-3);
-  }
-
-  h4 {
-    margin: var(--space-4) 0 var(--space-1-5);
-    font-size: var(--text-base);
-    font-weight: var(--weight-semibold);
-  }
-
-  .card {
-    padding: var(--space-1) var(--space-3);
-    border: var(--hairline) solid var(--line);
-    border-radius: var(--radius-lg);
-    background: var(--bg);
-  }
-
-  .item {
-    display: flex;
-    align-items: center;
-    column-gap: var(--space-2-5);
-    padding: var(--space-2) 0;
-    border-top: var(--hairline) solid var(--line);
-  }
-
-  .item:first-child {
-    border-top: 0;
-  }
-
-  .title {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .title a {
-    color: inherit;
-  }
-
-  .item .status {
-    flex: none;
-    max-width: 45%;
-    text-align: right;
-  }
-
-  .item .status.started {
-    color: var(--status-needs-you);
-  }
-
-  .dots {
-    flex: none;
-    display: flex;
-    gap: var(--space-1);
-  }
-
-  .dots i {
-    width: var(--space-1-5);
-    height: var(--space-1-5);
-    border-radius: var(--radius-round);
-    background: var(--line);
-  }
-
-  .dots i.reached {
-    background: var(--link);
-  }
-
-  /* The panel at its default width: dots and status go below the title. */
-  @container (max-width: 30rem) {
-    .item {
-      flex-wrap: wrap;
-    }
-
-    .title {
-      flex-basis: 100%;
-    }
-
-    .item .status {
-      max-width: none;
-      text-align: left;
-    }
   }
 
   .links {

@@ -2251,7 +2251,12 @@ test('an orchestrator shows its crew and "your turn" list beside the terminal', 
           title: 'M0 quick wins',
           items: [
             { title: '#12 Wrong year at new year', url: 'https://example.com/12', stage: 4, status: 'live' },
-            { title: '#14 Export file name must not contain the old year anywhere', stage: 2, status: 'in review' },
+            {
+              title: '#14 Export file name must not contain the old year anywhere',
+              stage: 2,
+              status: 'in review',
+              state: 'wait',
+            },
           ],
         },
       ],
@@ -2274,8 +2279,8 @@ test('an orchestrator shows its crew and "your turn" list beside the terminal', 
   await expect(panel.getByRole('link', { name: 'MR !7' })).toBeVisible();
   await expect(panel.getByText('needs you')).toBeVisible();
   await expect(panel.getByRole('link', { name: '#12', exact: true })).toBeVisible();
-  await expect(panel.getByText('Wrong year at new year')).toBeVisible();
-  await expect(panel.getByRole('img', { name: 'Stage 2 of 4' })).toBeVisible();
+  await expect(panel.getByText('1 Waiting')).toBeVisible();
+  await expect(panel.getByRole('row', { name: /Wrong year at new year/ })).toBeVisible();
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await panel.getByRole('button', { name: 'Hide crew' }).click();
   await expect(panel).toHaveCount(0);

@@ -14,6 +14,7 @@ test('parseBoard refuses script links, stages out of range and junk', () => {
   const one = (item: object) => () => parseBoard({ stages: ['a'], groups: [{ title: 'g', items: [item] }] });
   assert.throws(one({ title: 't', url: 'javascript:alert(1)' }), /http/);
   assert.throws(one({ title: 't', stage: 2 }), /stage/);
+  assert.throws(one({ title: 't', state: 'blocked' }), /state/);
   assert.throws(one({}), /title/);
   assert.throws(() => parseBoard(null), /groups/);
 });
