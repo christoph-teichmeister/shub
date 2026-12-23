@@ -24,7 +24,8 @@ export const HANDOFF_PROMPT =
 /** The last thing typed into a session, from its transcript. */
 function lastPrompt(session: Session): string {
   const found = session.claudeSessionId ? findTranscript(session.claudeSessionId, session.cwd) : null;
-  return found ? (chatSince(found.file).messages.findLast((m) => m.role === 'user')?.text ?? '') : '';
+  const prompt = found && chatSince(found.file).messages.findLast((m) => m.role === 'user' && !m.queued);
+  return prompt && 'text' in prompt ? prompt.text : '';
 }
 
 export function create(

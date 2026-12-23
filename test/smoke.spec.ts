@@ -2354,9 +2354,7 @@ test('a bot opens as a chat on the desktop, its terminal one click away', async 
   await expect(page.getByRole('log', { name: 'Conversation' })).toBeHidden();
 });
 
-test('a bot chat shows a sent message at once, gives it back when sending fails and hides tool calls', async ({
-  page,
-}) => {
+test('a bot chat shows a sent message at once, gives it back when sending fails', async ({ page }) => {
   const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal' };
   const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
   await mockApi(page, {
@@ -2364,7 +2362,7 @@ test('a bot chat shows a sent message at once, gives it back when sending fails 
     '/api/sessions': [awake],
     'POST /api/bots/ada/wake': { status: 200, json: awake },
   });
-  let messages: object[] = [{ id: 't1', role: 'tool', name: 'Bash', summary: 'ls', status: 'ok' }];
+  let messages: object[] = [];
   await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
   let status = 500;
   await page.route('**/api/sessions/b1/paste', (r) => r.fulfill({ status, json: { error: 'no' } }));
@@ -2378,7 +2376,6 @@ test('a bot chat shows a sent message at once, gives it back when sending fails 
   const log = page.getByRole('log', { name: 'Conversation' });
   const input = page.getByRole('textbox', { name: 'Message to Ada' });
   await expect(log).toBeVisible();
-  await expect(log).not.toContainText('tool call');
 
   await input.fill('hello there');
   await input.press('Enter'); // the error toast may lie over the button

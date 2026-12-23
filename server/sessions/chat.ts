@@ -65,7 +65,8 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
       const id = `${entry.uuid}:${i}`;
       if (b.type === 'text' && typeof b.text === 'string') {
         const text = b.text.trim();
-        if (text && !(entry.type === 'user' && WRAPPER.test(text))) out.push({ id, role: entry.type, text });
+        if (text && !(entry.type === 'user' && WRAPPER.test(text)))
+          out.push({ id, role: entry.type, text, ...(queued && { queued: true as const }) });
       } else if (b.type === 'tool_use' && entry.type === 'assistant' && !tools.has(b.id ?? id)) {
         const tool = {
           id: b.id ?? id,
@@ -91,9 +92,10 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
 /**
  * The chat of a transcript file by byte offset. Without `after` (or when it is past the end, or more than the tail
  * behind) it is the last messages (`reset`); otherwise only those of the lines complete since `after`. `offset` is
- * where the next call continues: after the last complete line.
+ * where the next call continues: after the last complete line. Without `tools` (a bot's chat) tool calls are left out
+ * before the limit, so a long run of them cannot push the conversation out.
  */
-export function chatSince(file: string, after?: number): ChatDelta {
+export function chatSince(file: string, after?: number, tools = true): ChatDelta {
   const size = statSync(file).size;
   const full = after === undefined || after > size || size - after > TAIL;
   const fd = openSync(file, 'r');
@@ -109,7 +111,9 @@ export function chatSince(file: string, after?: number): ChatDelta {
     const to = buf.lastIndexOf(10) + 1;
     const text = to > from ? buf.toString('utf8', from, to) : '';
     return {
-      messages: parseChat(text, full ? LIMIT : Infinity, !full),
+      messages: parseChat(text, Infinity, !full)
+        .filter((m) => tools || m.role !== 'tool')
+        .slice(full ? -LIMIT : 0),
       offset: start + Math.max(from, to),
       reset: full,
     };

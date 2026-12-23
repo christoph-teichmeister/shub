@@ -83,7 +83,8 @@
         // attached picture's "[Image #1]" sits beside the text. On the first load only the newest prompt can be it.
         const prompts = d.messages.filter((m) => m.role === 'user');
         for (const m of loaded ? prompts.filter((p) => !messages.some((x) => x.id === p.id)) : prompts.slice(-1)) {
-          const i = pending.findIndex((p) => flat(m.text).includes(flat(p.text)));
+          const got = ` ${flat(m.text.replace(/\[Image #\d+\]/g, ''))}`;
+          const i = pending.findIndex((p) => got.endsWith(` ${flat(p.text)}`));
           if (i < 0) continue;
           pending.splice(i, 1);
           arrived.delete(m.id);
@@ -91,7 +92,7 @@
         messages = merge(d);
         loaded = true;
         if (stuck) void tick().then(toEnd);
-        else if (d.messages.some((m) => !(bot && m.role === 'tool'))) behind = true;
+        else if (d.messages.length) behind = true;
       },
       () => (loaded = true),
     );
@@ -114,6 +115,7 @@
   // Only Control types text (paste); a Prompts phone answers questions with the buttons.
   const canType = $derived(!app.me?.caller?.level || app.me.caller.level === 'control');
   let sending = $state(false);
+  let held = $state(false); // no Stop right after a send: the second tap of a double tap would hit it
   async function send(e: SubmitEvent) {
     e.preventDefault();
     const body = text.trim();
@@ -121,7 +123,7 @@
     sending = true;
     const key = ++sent;
     // A command (/compact, !ls) never comes back from the transcript as a message: no bubble for it.
-    if (!/^[/!]/.test(body)) pending.push({ key, text: body });
+    if (!/^(\/[\w:-]+(\s|$)|!)/.test(body)) pending.push({ key, text: body });
     text = '';
     stuck = true;
     void tick().then(toEnd);
@@ -132,9 +134,12 @@
       pending = pending.filter((p) => p.key !== key);
       // Back into the input, ahead of anything typed meanwhile.
       text = text.trim() ? `${body}\n${text}` : body;
+      store(DRAFT, text); // the chat may be closed by now, its draft effect with it
       toastError(err);
     } finally {
       sending = false;
+      held = true;
+      setTimeout(() => (held = false), 600);
     }
   }
 
@@ -155,8 +160,6 @@
     for (const m of messages) {
       const last = out.at(-1);
       if (m.role !== 'tool') out.push(m);
-      else if (bot)
-        continue; // a messenger shows no tool calls, the typing dots say it works
       else if (last?.role === 'tools') last.calls.push(m);
       else out.push({ id: m.id, role: 'tools', calls: [m] });
     }
@@ -274,12 +277,15 @@
         placeholder="Message to {bot?.name ?? 'Claude'}…"
         enterkeyhint="enter"
         {onkeydown}></textarea>
-      {#if session.status === 'working' && !text.trim()}
+      {#if session.status === 'working' && !text.trim() && !held && !sending}
         <button
           type="button"
           class="round stop"
           aria-label="Stop Claude"
-          onclick={() => sendKeys(session.id, ['Escape'])}><Icon name="stop" /></button
+          onclick={() => {
+            pending = []; // Stop hands a still queued message back to Claude's input: it was not sent
+            void sendKeys(session.id, ['Escape']);
+          }}><Icon name="stop" /></button
         >
       {:else}
         <button type="submit" class="round" aria-label="Send" disabled={sending || !text.trim()}

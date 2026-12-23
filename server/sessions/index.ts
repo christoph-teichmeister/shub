@@ -287,8 +287,8 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
       if (file) followTranscript(file, () => ctx.bus.emit({ type: 'session.messages', sessionId: s.id }));
       if (!file) return [];
       const after = req.query.get('after');
-      if (after === null) return chatSince(file).messages;
-      return chatSince(file, after === '' || isNaN(Number(after)) ? undefined : Number(after));
+      if (after === null) return chatSince(file, undefined, !s.bot).messages;
+      return chatSince(file, after === '' || isNaN(Number(after)) ? undefined : Number(after), !s.bot);
     } catch {
       return []; // removed since it was found
     }

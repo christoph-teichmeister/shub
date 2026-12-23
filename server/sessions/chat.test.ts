@@ -152,7 +152,16 @@ test('parseChat shows a prompt queued mid-turn, not queued notifications', () =>
     ),
   );
   assert.deepEqual(out, [
-    { id: 'q1:0', role: 'user', text: 'and this' },
-    { id: 'q2:0', role: 'user', text: '[Image #1] too' },
+    { id: 'q1:0', role: 'user', text: 'and this', queued: true },
+    { id: 'q2:0', role: 'user', text: '[Image #1] too', queued: true },
   ]);
+});
+
+test('chatSince without tools keeps the conversation behind a long run of calls', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'chat-')), 't.jsonl');
+  const calls = Array.from({ length: 90 }, (_, i) =>
+    assistant(`c${i}`, { type: 'tool_use', id: `t${i}`, name: 'Bash', input: {} }),
+  );
+  writeFileSync(file, jsonl(user('u1', 'go'), ...calls));
+  assert.deepEqual(chatSince(file, undefined, false).messages, [{ id: 'u1:0', role: 'user', text: 'go' }]);
 });
