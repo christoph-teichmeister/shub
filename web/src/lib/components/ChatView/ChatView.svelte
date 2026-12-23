@@ -16,14 +16,18 @@
     /** Opens the picture picker; the button only shows when given. */
     onattach?: () => void;
     attaching?: boolean;
+    /** A bot's chat looks like a messenger: its avatar beside its messages, typing dots while it works. */
+    bot?: { name: string; avatar?: string | null };
   }
-  let { session, children, onattach, attaching = false }: Props = $props();
+  let { session, children, onattach, attaching = false, bot }: Props = $props();
 
   let messages = $state<ChatMessage[]>([]);
   let loaded = $state(false);
   let list = $state<HTMLElement>();
   let stuck = true;
   let behind = $state(false); // scrolled up while new messages arrive: offer the way back down
+  /** Messages that arrived while the chat was open: only those fly in. */
+  const arrived = new Set<string>();
 
   let shown = $state(0);
   const onvisible = () => document.visibilityState === 'visible' && shown++;
@@ -59,6 +63,14 @@
         if (stale) return;
         const d = Array.isArray(next) ? { messages: next, offset: 0, reset: true } : next;
         offset = d.reset && Array.isArray(next) ? '' : String(d.offset);
+        if (loaded) {
+          const known = new Set(messages.map((m) => m.id));
+          // What was streamed is already on screen: it must not fly in a second time.
+          const streamed = app.streams[session.id]?.text.trim().slice(0, 40);
+          for (const m of d.messages)
+            if (!known.has(m.id) && !(streamed && m.role === 'assistant' && m.text.startsWith(streamed)))
+              arrived.add(m.id);
+        }
         messages = merge(d);
         loaded = true;
         if (stuck) void tick().then(toEnd);
@@ -124,16 +136,47 @@
     }
     return out;
   });
+  // The reply as Claude writes it, until the transcript has it (its ids differ, so matched by text).
+  const live = $derived(bot ? (app.streams[session.id]?.text.trim() ?? '') : '');
+  const written = $derived(
+    !!live &&
+      messages
+        .slice(messages.findLastIndex((m) => m.role === 'user') + 1)
+        .some((m) => m.role === 'assistant' && (m.text.startsWith(live) || live.startsWith(m.text))),
+  );
+  $effect(() => {
+    if (written) delete app.streams[session.id];
+  });
+  $effect(() => {
+    if (live && stuck) void tick().then(toEnd);
+  });
+  // Claude waiting for a permission or an answer is not typing.
+  const typing = $derived(session.status === 'working' && !session.pendingPermission);
+  $effect(() => {
+    if (bot && typing && stuck) void tick().then(toEnd);
+  });
   const names = (calls: Tool[]) => [...new Set(calls.map((c) => c.name).filter(Boolean))].join(', ');
 </script>
 
 <svelte:document onvisibilitychange={onvisible} />
 
-<div class="chat">
+{#snippet face()}
+  {#if bot?.avatar}<img class="face" src={bot.avatar} alt="" />{:else}<span class="face"><Icon name="sparkle" /></span
+    >{/if}
+{/snippet}
+
+<div class="chat" class:messenger={bot}>
   <div class="list" bind:this={list} {onscroll} role="log" aria-label="Conversation">
-    {#each items as m (m.id)}
+    {#each items as m, i (m.id)}
       {#if m.role === 'user'}
-        <p class="user">{m.text}</p>
+        <p class="user" class:fresh={arrived.has(m.id)}>{m.text}</p>
+      {:else if m.role === 'assistant' && bot}
+        <!-- The avatar once per turn: at the first message after yours. -->
+        {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
+        <div class="row" class:fresh={arrived.has(m.id)}>
+          {#if first}{@render face()}{:else}<span class="face gap"></span>{/if}
+          <div class="assistant"><Preview md={m.text} bare /></div>
+        </div>
       {:else if m.role === 'assistant'}
         <div class="assistant"><Preview md={m.text} bare /></div>
       {:else}
@@ -142,7 +185,7 @@
         <details class="group" class:failed={bad > 0}>
           <summary>
             <span class="name">{m.calls.length} {m.calls.length === 1 ? 'tool call' : 'tool calls'}</span>
-            <span class="summary">{names(m.calls)}</span>
+            {#if !bot}<span class="summary">{names(m.calls)}</span>{/if}
             <span class="state">{bad ? `${bad} failed` : busy ? 'running' : 'done'}</span>
           </summary>
           {#each m.calls as c (c.id)}
@@ -158,8 +201,21 @@
         </details>
       {/if}
     {:else}
-      {#if loaded}<p class="empty">No messages yet. Write one below.</p>{/if}
+      {#if loaded && !live && !(bot && typing)}<p class="empty">No messages yet. Write one below.</p>{/if}
     {/each}
+    {#if live && !written}
+      <div class="row fresh">
+        {@render face()}
+        <div class="assistant"><Preview md={live} bare /></div>
+      </div>
+    {:else if bot && typing}
+      <div class="row">
+        {@render face()}
+        <div class="assistant typing" role="status">
+          <span class="visually-hidden">{bot.name} is typing</span><i></i><i></i><i></i>
+        </div>
+      </div>
+    {/if}
   </div>
 
   {#if behind}
@@ -175,12 +231,12 @@
           ><Icon name="plus" /></button
         >
       {/if}
-      <label class="visually-hidden" for="chat-msg">Message to Claude</label>
+      <label class="visually-hidden" for="chat-msg">Message to {bot?.name ?? 'Claude'}</label>
       <textarea
         id="chat-msg"
         bind:value={text}
         rows="1"
-        placeholder="Message to Claude…"
+        placeholder="Message to {bot?.name ?? 'Claude'}…"
         enterkeyhint="enter"
         {onkeydown}></textarea>
       {#if session.status === 'working' && !text.trim()}
@@ -315,6 +371,102 @@
 
   .failed .state {
     color: var(--danger);
+  }
+
+  /* Messenger (a bot's chat): bubbles on both sides, tool calls a quiet line under the avatar gutter. */
+  .messenger .list {
+    gap: var(--space-2);
+  }
+
+  .messenger .user {
+    background: var(--primary);
+    color: var(--primary-fg);
+  }
+
+  .row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+
+  .face {
+    flex: none;
+    width: var(--size-tile-lg);
+    height: var(--size-tile-lg);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-round);
+    background: var(--raised);
+    object-fit: cover;
+  }
+
+  .face.gap {
+    height: 0;
+    background: none;
+  }
+
+  .row .assistant {
+    min-width: 0;
+    max-width: 85%;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-xs) var(--radius-xl) var(--radius-xl) var(--radius-xl);
+    background: var(--raised);
+  }
+
+  .messenger .group {
+    margin-left: calc(var(--size-tile-lg) + var(--space-2));
+    font-size: var(--text-xs);
+  }
+
+  .messenger .group .name {
+    font-weight: normal;
+  }
+
+  .typing {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--size-tile-lg);
+  }
+
+  .typing i {
+    width: var(--space-1-5);
+    height: var(--space-1-5);
+    border-radius: var(--radius-round);
+    background: var(--muted);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .messenger .fresh {
+      animation: fly-in var(--duration-base) var(--ease-standard);
+    }
+
+    .typing i {
+      animation: typing 1.2s var(--ease-standard) infinite;
+    }
+
+    .typing i:nth-of-type(2) {
+      animation-delay: 0.15s;
+    }
+
+    .typing i:nth-of-type(3) {
+      animation-delay: 0.3s;
+    }
+  }
+
+  @keyframes fly-in {
+    from {
+      opacity: 0;
+      transform: translateY(var(--space-4)) scale(0.96);
+    }
+  }
+
+  @keyframes typing {
+    30% {
+      opacity: 0.4;
+      transform: translateY(calc(-1 * var(--space-1)));
+    }
   }
 
   .empty {

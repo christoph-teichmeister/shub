@@ -2327,9 +2327,24 @@ test('a bot opens as a chat on the desktop, its terminal one click away', async 
     '/api/sessions': [awake],
     'POST /api/bots/ada/wake': { status: 200, json: awake },
   });
+  let events!: { send: (data: string) => void };
+  await page.routeWebSocket('**/api/events', (ws) => {
+    events = ws;
+    ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
+  });
   await page.goto('/#/p/ai-portal');
   await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click();
   await expect(page.getByRole('log', { name: 'Conversation' })).toBeVisible();
+  // The bot is no project session: its entry at the top is the only one in the sidebar.
+  await expect(page.getByRole('button', { name: /^Ada/ })).toHaveCount(1);
+  const delta = (text: string) =>
+    events.send(JSON.stringify({ type: 'session.stream', sessionId: 'b1', messageId: 'm1', delta: text }));
+  events.send(JSON.stringify({ type: 'session.status', sessionId: 'b1', status: 'working' }));
+  await expect(page.getByRole('status').filter({ hasText: 'Ada is typing' })).toBeVisible();
+  delta('First line\n');
+  delta('Second line');
+  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('Second line');
+  events.send(JSON.stringify({ type: 'session.status', sessionId: 'b1', status: 'your-turn' }));
   await page.getByRole('button', { name: 'Fresh start' }).click();
   await expect.poll(() => calls.some((c) => c.path === '/api/bots/ada/fresh')).toBe(true);
   await page.getByRole('button', { name: 'Terminal', exact: true }).click();

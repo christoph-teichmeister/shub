@@ -12,7 +12,7 @@
   import BotBar from '../components/BotBar/BotBar.svelte';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import QuestionForm from '../components/QuestionForm/QuestionForm.svelte';
-  import { contextLarge } from '../bots.ts';
+  import { chatBot, contextLarge } from '../bots.ts';
   import AppShell from '../components/AppShell/AppShell.svelte';
   import { noteFile } from '../stores/noteFile.svelte.ts';
   import { viewsOf, type Views } from '../stores/views.svelte.ts';
@@ -78,9 +78,18 @@
   );
   const sessions = $derived(project ? placeRolled(sessionsOf(project.id)) : []);
   // The session open in the control center; the route may name one of its panes (second Claude, terminal).
+  // A bot's session is not in the project's list: only a route that names it opens it.
+  const botRoot = $derived(
+    route.name === 'project'
+      ? (app.sessions.find(
+          (s) => !!s.bot && (s.id === route.sessionId || childrenOf(s.id).some((c) => c.id === route.sessionId)),
+        ) ?? null)
+      : null,
+  );
   const root = $derived<Session | null>(
-    (route.name === 'project' &&
-      sessions.find((s) => s.id === route.sessionId || childrenOf(s.id).some((c) => c.id === route.sessionId))) ||
+    botRoot ||
+      (route.name === 'project' &&
+        sessions.find((s) => s.id === route.sessionId || childrenOf(s.id).some((c) => c.id === route.sessionId))) ||
       // A closed pane (terminal, second Claude) leaves the route naming nothing: stay on the session it was in.
       sessions.find((s) => s.id === lastRootId) ||
       sessions[0] ||
@@ -448,7 +457,7 @@
   {#snippet sidebar()}
     <MainSidebar
       bind:this={mainSidebar}
-      {project}
+      project={root?.bot ? null : project}
       {root}
       {active}
       onnewsession={(p) => newSession(p)}
@@ -481,9 +490,16 @@
   {:else}
     <TabBar label="Panes">
       {#snippet leading()}
+        {@const bot = root && chatBot(root, app.bots)}
         <span class="project" title={[project.path, project.resolvedIcon.host].filter(Boolean).join(' · ')}>
-          <ProjectIcon icon={project.resolvedIcon} name={project.name} size="sm" />
-          <h1 class="label">{project.name}</h1>
+          {#if bot?.avatar}
+            <img class="bot-face" src={bot.avatar} alt="" />
+          {:else if bot}
+            <Icon name="sparkle" />
+          {:else}
+            <ProjectIcon icon={project.resolvedIcon} name={project.name} size="sm" />
+          {/if}
+          <h1 class="label">{bot?.name ?? project.name}</h1>
         </span>
       {/snippet}
       {#each panes.filter((s) => !inSplit(s)) as s (s.id)}
@@ -609,7 +625,7 @@
         {:else if active?.bot && !botTerminals[active.id]}
           <div class="chat-column">
             {#key active.id}
-              <ChatView session={active}>
+              <ChatView session={active} bot={chatBot(active, app.bots)}>
                 <ChoiceChip session={active} />
                 <CommandChip session={active} onterminal={newShell} />
                 {#if active.pendingPermission?.questions}
@@ -818,6 +834,13 @@
 <WorktreesDialog bind:this={worktreesDialog} onconfirm={(c) => (confirm = c)} onnewsession={newSession} />
 
 <style>
+  .bot-face {
+    width: var(--size-tile);
+    height: var(--size-tile);
+    border-radius: var(--radius-round);
+    object-fit: cover;
+  }
+
   .usage-slot {
     width: 16rem;
     flex: 0 1 auto;

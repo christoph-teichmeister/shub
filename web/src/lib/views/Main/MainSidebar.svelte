@@ -102,7 +102,9 @@
   let wasActive = new Set<string>();
   // `.pre`: runs before the DOM update, so the project never leaves the list for a frame (which would drop it without a glide).
   $effect.pre(() => {
-    const live = new Set(app.sessions.filter((s) => s.kind !== 'shell' && s.projectId).map((s) => s.projectId!));
+    const live = new Set(
+      app.sessions.filter((s) => s.kind !== 'shell' && !s.bot && s.projectId).map((s) => s.projectId!),
+    );
     for (const id of wasActive) if (!live.has(id)) leftAt[id] = Date.now();
     for (const id of live) delete leftAt[id];
     wasActive = live;

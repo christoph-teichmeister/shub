@@ -265,3 +265,28 @@ test('two subagent hooks arriving together both land in the agent list', async (
   await Promise.all([start('a1'), start('a2')]);
   assert.deepEqual(agents.map((a) => a.id).sort(), ['a1', 'a2']);
 });
+
+test("a bot's reply is passed on while Claude writes it, and only bots get the hook", async () => {
+  assert.equal(hookSettings('/app', '/state').hooks.MessageDisplay, undefined);
+  assert.match(
+    hookSettings('/app', '/state', undefined, true).hooks.MessageDisplay[0].hooks[0].command,
+    /MessageDisplay$/,
+  );
+  const events: unknown[] = [];
+  let bot: string | undefined = 'ada';
+  const services = { sessions: { get: () => ({ id: 's1', bot }) } } as unknown as Services;
+  let handler!: (req: Request) => Promise<unknown>;
+  const router = { add: (_spec: string, h: typeof handler) => (handler = h) } as unknown as Router;
+  create({ bus: { emit: (e: unknown) => events.push(e) } } as unknown as Context, services).module.routes!(router);
+  const show = (payload: object) =>
+    handler({
+      caller: { id: 'session:s1' },
+      params: { event: 'MessageDisplay' },
+      json: async () => payload,
+    } as unknown as Request);
+  await show({ message_id: 'm1', delta: 'Hello\n' });
+  await show({ message_id: 'm1', delta: '', final: true });
+  bot = undefined;
+  await show({ message_id: 'm2', delta: 'not a bot' });
+  assert.deepEqual(events, [{ type: 'session.stream', sessionId: 's1', messageId: 'm1', delta: 'Hello\n' }]);
+});

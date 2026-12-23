@@ -95,6 +95,13 @@ the session. One folder per bot, in `~/.config/shub/bots/` or the folder `botsDi
 follows your permission mode. "Fresh start" has the bot write `memory/handoff.md`, then replaces its session (offered
 when the context gets large). Code work it hands to crew sessions.
 
+A bot's chat looks like a messenger: its avatar, messages flying in, typing dots while it works, and the reply
+appearing while Claude writes it (Claude Code's `MessageDisplay` hook, so line by line, not token by token; older
+Claude Code versions show each reply when it is complete). The bot entry at the top is its only place in the sidebar;
+the terminal is one click away in the chat.
+
+![A bot's chat: avatar, bubbles and typing dots](docs/screenshots/bot-chat-typing.png)
+
 ![A bot's heartbeat report above its chat](docs/screenshots/bots-heartbeat.png)
 
 **Heartbeat.** A bot can watch things for you. Add check commands to its `bot.json`:

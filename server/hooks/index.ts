@@ -78,11 +78,13 @@ export function hookSettings(
   appDir: string,
   stateDir: string,
   statusLine?: Record<string, unknown>,
+  /** A bot's chat shows the reply while Claude writes it. Only there: the terminal waits for this hook on each batch. */
+  stream = false,
 ): { permissions: { deny: string[] }; [key: string]: any } {
   appDir = stableAppDir(appDir);
   const script = shellQuote(join(appDir, 'server', 'hooks', 'report.sh'));
   const hooks: Record<string, object[]> = Object.fromEntries(
-    LAUNCH_HOOK_EVENTS.map((event) => [
+    [...LAUNCH_HOOK_EVENTS, ...(stream ? ['MessageDisplay'] : [])].map((event) => [
       event,
       [{ hooks: [{ type: 'command', command: `sh ${script} ${event}`, timeout: 5 }] }],
     ]),
@@ -164,6 +166,12 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
             }
             if (session.context && typeof window === 'number' && window > 0)
               services.sessions.setContext(session.id, { ...session.context, window });
+            return { ok: true };
+          }
+          if (req.params.event === 'MessageDisplay') {
+            const { message_id: messageId, delta } = await req.json<{ message_id?: unknown; delta?: unknown }>();
+            if (session.bot && typeof messageId === 'string' && typeof delta === 'string' && delta)
+              ctx.bus.emit({ type: 'session.stream', sessionId: session.id, messageId, delta });
             return { ok: true };
           }
           if (!isHookEvent(req.params.event)) {
