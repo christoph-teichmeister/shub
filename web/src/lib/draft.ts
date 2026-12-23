@@ -1,5 +1,5 @@
 // The Markdown of a notes draft: headings, paragraphs, lists (nested by indent, task items), quotes, fenced code,
-// rules, and inline `code`, **bold**, *italic*, ~~strike~~ and [links](https://…). Parsed into blocks the view
+// rules, GFM tables, and inline `code`, **bold**, *italic*, ~~strike~~ and [links](https://…). Parsed into blocks the view
 // renders as elements, so nothing goes through {@html}. Unlike markdown.ts (release notes) "#58" is no PR link.
 
 export interface Span {
@@ -25,7 +25,9 @@ export type Block =
   | { kind: 'quote'; text: Span[] }
   | { kind: 'code'; text: string; lang: string }
   | { kind: 'list'; ordered: boolean; items: Item[] }
+  | { kind: 'table'; align: Align[]; head: Span[][]; rows: Span[][][] }
   | { kind: 'rule' };
+export type Align = 'left' | 'center' | 'right' | undefined;
 
 const INLINE =
   /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^*\s](?:[^*]*[^*\s])?)\*|(?<![\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)/g;
@@ -47,6 +49,24 @@ export function spans(line: string, flags: Omit<Span, 'text'> = {}): Span[] {
   return out;
 }
 
+/** The cells of a table line; the outer pipes are optional, `\|` is a pipe inside a cell. */
+const cells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||(?<!\\)\|$/g, '')
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replaceAll('\\|', '|'));
+
+/** A table starts where a line with a pipe is followed by a `|---|` row with as many cells; else null. */
+function tableAlign(head: string, rule = ''): Align[] | null {
+  if (!head.includes('|') || !rule.includes('|')) return null;
+  const marks = cells(rule);
+  if (marks.length !== cells(head).length || !marks.every((c) => /^:?-+:?$/.test(c))) return null;
+  return marks.map((c) =>
+    c.endsWith(':') ? (c.startsWith(':') ? 'center' : 'right') : c[0] === ':' ? 'left' : undefined,
+  );
+}
+
 export function parseDraft(md: string): Block[] {
   const blocks: Block[] = [];
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
@@ -57,10 +77,20 @@ export function parseDraft(md: string): Block[] {
     const fence = /^```\s*([\w+-]*)/.exec(line);
     const heading = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line);
     const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(raw);
+    const align = tableAlign(line, lines[i + 1]);
     if (fence) {
       const body: string[] = [];
       while (++i < lines.length && !lines[i].trim().startsWith('```')) body.push(lines[i]);
       blocks.push({ kind: 'code', text: body.join('\n'), lang: fence[1] });
+    } else if (align) {
+      const row = (text: string) => {
+        const found = cells(text);
+        return align.map((_, c) => spans(found[c] ?? ''));
+      };
+      const rows: Span[][][] = [];
+      for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(row(lines[i]));
+      i--;
+      blocks.push({ kind: 'table', align, head: row(line), rows });
     } else if (!line) blocks.push({ kind: 'p', text: [] });
     else if (heading) blocks.push({ kind: 'heading', level: heading[1].length, text: spans(heading[2]) });
     else if (/^([-*_])(\s*\1){2,}$/.test(line)) blocks.push({ kind: 'rule' });
