@@ -2334,6 +2334,7 @@ test('a bot opens as a chat on the desktop, its terminal one click away', async 
     '/api/sessions': [awake],
     'POST /api/bots/ada/wake': { status: 200, json: awake },
     '/api/bots/ada/desk': { desk: null },
+    'POST /api/bots/ada/fresh': { status: 200, json: { ...awake, id: 'b2', status: 'new' } },
   });
   let events!: { send: (data: string) => void };
   await page.routeWebSocket('**/api/events', (ws) => {
@@ -2358,6 +2359,8 @@ test('a bot opens as a chat on the desktop, its terminal one click away', async 
   events.send(JSON.stringify({ type: 'session.status', sessionId: 'b1', status: 'your-turn' }));
   await page.getByRole('button', { name: 'Fresh start' }).click();
   await expect.poll(() => calls.some((c) => c.path === '/api/bots/ada/fresh')).toBe(true);
+  // The new chat is on screen at once, without a reload.
+  await expect(page).toHaveURL(/\/b2$/);
   await page.getByRole('button', { name: 'Terminal', exact: true }).click();
   await expect(page.getByRole('log', { name: 'Conversation' })).toBeHidden();
 });
