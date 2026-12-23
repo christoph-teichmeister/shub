@@ -56,7 +56,13 @@ test('the prompt carries role, memory and delegation; memory is writable without
   assert.match(prompt, /Answer in German\./);
   assert.match(prompt, /memory\/facts\.md\n\nThe user likes tea\./);
   assert.match(prompt, /shub session start demo /);
-  const settings = withBotAccess({ hooks: {} }, ada);
+  const settings = withBotAccess({ permissions: { deny: ['Read(//secret)'] } }, ada);
+  assert.deepEqual(settings.permissions.deny, [
+    'Read(//secret)',
+    `Edit(/${dir}/ada/bot.json)`,
+    `Edit(/${dir}/ada/bot.md)`,
+    `Edit(/${dir}/ada/a.svg)`,
+  ]);
   assert.deepEqual(settings.permissions.allow, [`Edit(/${dir}/ada/memory/**)`]);
   assert.deepEqual(settings.permissions.additionalDirectories, [`${dir}/ada`]);
 });

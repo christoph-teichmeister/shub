@@ -7,7 +7,7 @@ import { ROUTES, type Session, type SessionStatus } from '../../shared/api.ts';
 import { Router } from '../api/router.ts';
 import { EventBus, type Context } from '../context.ts';
 import type { Services } from '../services.ts';
-import { create } from './index.ts';
+import { create, HANDOFF_PROMPT } from './index.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'shub-bots-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -33,7 +33,8 @@ const services = {
 } as unknown as Services;
 
 const router = new Router();
-create({ bus, paths: { configDir: root } } as unknown as Context, services).module.routes!(router);
+let prompt = HANDOFF_PROMPT;
+create({ bus, paths: { configDir: root } } as unknown as Context, services, () => prompt).module.routes!(router);
 const call = (route: string) => {
   const [method, path] = route.replace(':slug', 'ada').split(' ');
   const found = router.match(method, path)!;
@@ -61,12 +62,25 @@ test('wake starts once; fresh start replaces the session only after the handoff 
   assert.equal(sessions.length, 1);
   assert.equal(first.status, 'your-turn');
 
+  // The note was written but the turn interrupted: a later, other turn must not replace the session.
+  await call(ROUTES.botFresh);
+  turn(first, 'working');
+  writeFileSync(join(root, 'bots', 'ada', 'memory', 'handoff.md'), 'where we stand');
+  prompt = 'one more thing';
+  turn(first, 'your-turn');
+  assert.equal(sessions.length, 1);
+  prompt = HANDOFF_PROMPT;
+
+  sessions.push({ id: 'crew', status: 'working', startedBy: `session:${first.id}` } as Session);
+  await assert.rejects(async () => call(ROUTES.botFresh), /close the sessions/);
+  sessions.pop();
+
   await call(ROUTES.botFresh);
   turn(first, 'working');
   writeFileSync(join(root, 'bots', 'ada', 'memory', 'handoff.md'), 'where we stand');
   turn(first, 'your-turn');
   await new Promise((r) => setImmediate(r));
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 3);
   assert.equal(sessions.length, 2);
   assert.equal(first.status, 'exited');
 });

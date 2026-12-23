@@ -308,7 +308,8 @@ export async function loadConfig(): Promise<void> {
 }
 export const loadBreaks = async () => (app.breaks = (await guard(api<BreaksState>('breaks'))) ?? app.breaks);
 // An older server (another machine) has no bots: none, silently.
-export const loadBots = async () => (app.bots = await api<Bot[]>('bots').catch(() => []));
+export const loadBots = async () =>
+  (app.bots = await api<Bot[]>('bots').catch((err) => (err instanceof ApiError && err.status === 404 ? [] : app.bots)));
 
 /** Opens a bot: its running session, else one the server resumes or starts. */
 export async function openBot(bot: Bot): Promise<void> {

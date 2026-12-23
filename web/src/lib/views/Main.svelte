@@ -427,7 +427,7 @@
   <BotBar
     large={contextLarge(s.context)}
     permission={ask ? `${s.pendingPermission!.tool} · ${s.pendingPermission!.summary}` : undefined}
-    busy={s.status === 'working' || s.status === 'needs-you'}
+    busy={s.status === 'working' || !!s.pendingPermission}
     terminal={botTerminals[s.id]}
     onview={() => (botTerminals[s.id] = !botTerminals[s.id])}
     onfresh={() => void freshStart(s)}

@@ -112,10 +112,18 @@ ${read(join(bot.dir, 'bot.md')) || 'No role written yet.'}
 ${memory(bot.dir)}`;
 }
 
-/** The bot may read its folder and write its memory without asking. */
-export function withBotAccess<T extends object>(settings: T, bot: BotFolder) {
+/**
+ * On top of shub's own rules (its deny list stays): the bot reads its folder and writes its memory without asking,
+ * but never changes who it is, not even in a mode that accepts edits.
+ */
+export function withBotAccess<T extends { permissions: { deny: string[] } }>(settings: T, bot: BotFolder) {
+  const identity = ['bot.json', 'bot.md', ...(bot.avatar ? [bot.avatar] : [])];
   return {
     ...settings,
-    permissions: { additionalDirectories: [bot.dir], allow: [`Edit(/${join(bot.dir, 'memory')}/**)`] },
+    permissions: {
+      deny: [...settings.permissions.deny, ...identity.map((file) => `Edit(/${resolve(bot.dir, file)})`)],
+      allow: [`Edit(/${join(bot.dir, 'memory')}/**)`],
+      additionalDirectories: [bot.dir],
+    },
   };
 }

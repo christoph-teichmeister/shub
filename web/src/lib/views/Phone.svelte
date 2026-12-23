@@ -335,7 +335,7 @@
       {#if open.bot}
         <BotBar
           large={contextLarge(open.context)}
-          busy={open.status === 'working' || open.status === 'needs-you'}
+          busy={open.status === 'working' || !!open.pendingPermission}
           onfresh={() => void freshStart(open)}
         />
       {/if}

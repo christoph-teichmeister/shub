@@ -89,7 +89,8 @@ the session. One folder per bot, in `~/.config/shub/bots/` or the folder `botsDi
   memory/    Markdown files the bot writes and reads
 ```
 
-`bot.md` and `memory/` are appended to the system prompt. The bot writes its memory without asking; everything else
+`bot.md` and `memory/` are appended to the system prompt. The bot writes its memory without asking and cannot edit
+`bot.json`, `bot.md` or its avatar; everything else
 follows your permission mode. "Fresh start" has the bot write `memory/handoff.md`, then replaces its session (offered
 when the context gets large). Code work it hands to crew sessions.
 
