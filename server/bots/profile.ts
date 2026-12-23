@@ -15,14 +15,13 @@ import {
 import { dirname, join, sep } from 'node:path';
 import {
   DEFAULT_BOT_HOURS,
-  WEEKDAYS,
   type BotCheckEdit,
   type BotFile,
   type BotHours,
   type BotProfile,
 } from '../../shared/api.ts';
 import { HttpError } from '../api/router.ts';
-import { AVATAR_MAX, type BotFolder } from './files.ts';
+import { AVATAR_MAX, type BotFolder, parseHours } from './files.ts';
 import { readState, reportsDir } from './heartbeat.ts';
 
 /** A longer file is neither shown nor editable: saving a cut-off text would lose the rest. */
@@ -92,17 +91,6 @@ function memoryFiles(bot: BotFolder, folder = 'memory'): string[] {
 
 const botJson = (bot: BotFolder): string => readFileSync(inside(bot, join(bot.dir, 'bot.json')), 'utf8');
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-/** null when it is no valid `hours` entry. */
-function parseHours(raw: any): BotHours | null {
-  const days = Array.isArray(raw?.days) ? WEEKDAYS.filter((d) => raw.days.includes(d)) : [];
-  const { from, to } = raw ?? {};
-  if (typeof from !== 'string' || typeof to !== 'string') return null;
-  if (!days.length || !TIME.test(from) || !TIME.test(to) || from >= to) return null;
-  return { days, from, to };
-}
-
 export function botProfile(bot: BotFolder, stateDir: string, now = new Date()): BotProfile {
   const state = readState(stateDir, bot.slug);
   const reports = reportsDir(stateDir, bot.slug);
@@ -111,7 +99,7 @@ export function botProfile(bot: BotFolder, stateDir: string, now = new Date()): 
   return {
     project: bot.project,
     version: hash(json),
-    hours: parseHours(JSON.parse(json).hours) ?? DEFAULT_BOT_HOURS,
+    hours: bot.hours ?? DEFAULT_BOT_HOURS,
     role: readFile(bot, 'bot.md'),
     memory: memoryFiles(bot).map((path) => readFile(bot, path)),
     checks: (bot.heartbeat?.checks ?? []).map(({ name, command }) => ({

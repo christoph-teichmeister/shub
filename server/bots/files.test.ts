@@ -3,17 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import {
-  avatarUrl,
-  botProject,
-  botPrompt,
-  botsDir,
-  DEFAULT_HOURS,
-  inHours,
-  listBots,
-  readBot,
-  withBotAccess,
-} from './files.ts';
+import { DEFAULT_BOT_HOURS } from '../../shared/api.ts';
+import { avatarUrl, botProject, botPrompt, botsDir, inHours, listBots, readBot, withBotAccess } from './files.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'shub-bots-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -82,10 +73,10 @@ test('working hours: from bot.json, else Monday to Friday 07-17', () => {
     put('h/bot.json', JSON.stringify({ name: 'H', project: 'demo', hours: value }));
     return readBot(dir, 'h')!.hours;
   };
-  const night = { days: ['sat'], from: '00:00', to: '24:00' };
+  const night = { days: ['sat'], from: '00:00', to: '23:59' };
   assert.deepEqual(hours(night), night);
   for (const bad of [undefined, { ...night, days: [] }, { ...night, from: '7:00' }, { ...night, to: '00:00' }])
-    assert.deepEqual(hours(bad), DEFAULT_HOURS);
+    assert.deepEqual(hours(bad), DEFAULT_BOT_HOURS);
   rmSync(join(dir, 'h'), { recursive: true });
   // 2026-10-09 is a Friday.
   const at = (day: number, h: number, m = 0) => inHours(undefined, new Date(2026, 9, day, h, m));

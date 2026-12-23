@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, extname, join, resolve, sep } from 'node:path';
-import type { Config } from '../../shared/api.ts';
+import { DEFAULT_BOT_HOURS, WEEKDAYS, type BotHours, type Config } from '../../shared/api.ts';
 import { expandHome } from '../config/index.ts';
 
 export interface BotFolder {
@@ -14,41 +14,30 @@ export interface BotFolder {
   avatar?: string;
   heartbeat?: BotHeartbeat;
   /** When it works on its own; the default when bot.json has none. */
-  hours?: Hours;
-}
-
-export interface Hours {
-  days: string[];
-  /** "HH:MM", local time; `to` is after `from` (no night shifts). */
-  from: string;
-  to: string;
-}
-
-const WEEK = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-export const DEFAULT_HOURS: Hours = { days: WEEK.slice(1, 6), from: '07:00', to: '17:00' };
-const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/;
-
-function parseHours(raw: any): Hours {
-  const { days, from, to } = raw ?? {};
-  const valid =
-    Array.isArray(days) &&
-    days.length > 0 &&
-    days.every((d) => WEEK.includes(d)) &&
-    CLOCK.test(from) &&
-    CLOCK.test(to) &&
-    from < to;
-  return valid ? { days, from, to } : DEFAULT_HOURS;
-}
-
-export function inHours({ days, from, to }: Hours = DEFAULT_HOURS, now = new Date()): boolean {
-  const time = now.toTimeString().slice(0, 5);
-  return days.includes(WEEK[now.getDay()]) && time >= from && time < to;
+  hours?: BotHours;
 }
 
 export interface BotHeartbeat {
   /** Shell commands run in the bot folder; a line they print that they did not print before is news. */
   checks: { name: string; command: string }[];
   wakesPerDay?: number;
+}
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** null when it is no valid `hours` entry. */
+export function parseHours(raw: any): BotHours | null {
+  const days = Array.isArray(raw?.days) ? WEEKDAYS.filter((d) => raw.days.includes(d)) : [];
+  const { from, to } = raw ?? {};
+  if (typeof from !== 'string' || typeof to !== 'string') return null;
+  if (!days.length || !TIME.test(from) || !TIME.test(to) || from >= to) return null;
+  return { days, from, to };
+}
+
+export function inHours({ days, from, to }: BotHours = DEFAULT_BOT_HOURS, now = new Date()): boolean {
+  const time = now.toTimeString().slice(0, 5);
+  // WEEKDAYS starts on Monday, getDay() on Sunday.
+  return days.includes(WEEKDAYS[(now.getDay() + 6) % 7]) && time >= from && time < to;
 }
 
 function parseHeartbeat(raw: any): BotHeartbeat | undefined {
@@ -90,7 +79,7 @@ export function readBot(dir: string, slug: string): BotFolder | null {
       dir: folder,
       name: name.trim().slice(0, 40),
       project,
-      hours: parseHours(hours),
+      hours: parseHours(hours) ?? DEFAULT_BOT_HOURS,
       ...(typeof avatar === 'string' && { avatar }),
       ...(parseHeartbeat(heartbeat) && { heartbeat: parseHeartbeat(heartbeat) }),
     };
