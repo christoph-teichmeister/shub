@@ -106,6 +106,9 @@ appearing while Claude writes it (Claude Code's `MessageDisplay` hook, so line b
 Claude Code versions show each reply when it is complete). A bot has no session row in the sidebar;
 the avatar above the chat leads back to its desk, the terminal is one click away.
 
+An SVG avatar may move: its own CSS animations run (switch them off under `prefers-reduced-motion`), and while the bot
+works it can show that with an empty `<g id="working"/>` before the drawing and `#working:target ~ …` rules.
+
 **Desk.** A click on a bot opens its desk, rendered from `desk.md`: a `Stand:` line under the title, then
 `## Für dich` (at most three `- <question>? (<choice> / <choice>)` with a recommendation indented below, shown with
 buttons), `## Vorbereitet`, `## In Arbeit` and `## Zurufe`. Beside them (below on a phone) "Crew" lists the sessions

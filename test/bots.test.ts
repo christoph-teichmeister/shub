@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../shared/api.ts';
-import { botId, botsBadge, botState, contextLarge } from '../web/src/lib/bots.ts';
+import { avatarSrc, botId, botsBadge, botState, contextLarge } from '../web/src/lib/bots.ts';
 
 const session = (over: Partial<Session>) => ({ bot: 'ada', status: 'your-turn', ...over }) as Session;
 
@@ -30,4 +30,10 @@ test('the Bots entry counts open decisions; a new id comes from the name', () =>
   assert.equal(botsBadge([{ ...bots[0], unread: 'x' }], []).unread, true);
   assert.equal(botId(' Zoë & the 2nd Bot! '), 'zoe-the-2nd-bot');
   assert.equal(botId('!!'), '');
+});
+
+test('only an SVG avatar gets the working fragment', () => {
+  assert.equal(avatarSrc('data:image/svg+xml;base64,AA', true), 'data:image/svg+xml;base64,AA#working');
+  assert.equal(avatarSrc('data:image/svg+xml;base64,AA', false), 'data:image/svg+xml;base64,AA');
+  assert.equal(avatarSrc('data:image/png;base64,AA', true), 'data:image/png;base64,AA');
 });
