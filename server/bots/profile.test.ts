@@ -55,6 +55,18 @@ test('writes stay inside the bot folder', () => {
   assert.equal(readFileSync(join(root, 'outside', 'secret.md'), 'utf8'), 'secret');
 });
 
+test('a broken memory folder is refused, not a crash', () => {
+  const odd = join(root, 'odd');
+  mkdirSync(odd);
+  writeFileSync(join(odd, 'bot.json'), JSON.stringify({ name: 'Odd', project: 'demo' }));
+  const save = () => saveFile(readBot(root, 'odd')!, 'memory/a.md', 'x', null);
+  symlinkSync(join(root, 'nowhere'), join(odd, 'memory'));
+  assert.throws(save, { status: 400 });
+  rmSync(join(odd, 'memory'));
+  writeFileSync(join(odd, 'memory'), 'a file');
+  assert.throws(save, { status: 400 });
+});
+
 test('a file changed meanwhile is not overwritten or deleted', () => {
   const { version } = file('memory/a.md');
   writeFileSync(join(dir, 'memory', 'a.md'), 'the bot wrote this');

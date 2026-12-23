@@ -9,6 +9,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
@@ -36,7 +37,13 @@ const AVATAR_EXT: Record<string, string> = {
 };
 
 const hash = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex').slice(0, 16);
-const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+const stat = (path: string) => {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false });
+  } catch {
+    return undefined; // ENOTDIR: below a file there is nothing
+  }
+};
 
 /** bot.md or a file under memory/; no hidden names, no "..", nothing else. */
 function target(bot: BotFolder, path: unknown): string {
@@ -50,12 +57,16 @@ function target(bot: BotFolder, path: unknown): string {
 /** The path, if neither it nor a folder on the way to it is a symlink out of the bot folder. */
 function inside(bot: BotFolder, file: string): string {
   if (stat(file) && !stat(file)!.isFile()) throw new HttpError(400, 'not a regular file');
-  let folder = dirname(file);
-  while (!stat(folder)) folder = dirname(folder);
-  const real = realpathSync(folder);
   const root = realpathSync(bot.dir);
-  if (real !== root && !real.startsWith(root + sep)) throw new HttpError(400, 'outside the bot folder');
-  return file;
+  try {
+    let folder = dirname(file);
+    while (!stat(folder)) folder = dirname(folder);
+    const real = realpathSync(folder);
+    if (statSync(real).isDirectory() && (real === root || real.startsWith(root + sep))) return file;
+  } catch {
+    // a dangling symlink or a file where a folder belongs
+  }
+  throw new HttpError(400, 'outside the bot folder');
 }
 
 function readFile(bot: BotFolder, path: string): BotFile {
@@ -87,6 +98,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 function parseHours(raw: any): BotHours | null {
   const days = Array.isArray(raw?.days) ? WEEKDAYS.filter((d) => raw.days.includes(d)) : [];
   const { from, to } = raw ?? {};
+  if (typeof from !== 'string' || typeof to !== 'string') return null;
   if (!days.length || !TIME.test(from) || !TIME.test(to) || from >= to) return null;
   return { days, from, to };
 }

@@ -184,13 +184,14 @@ export function create(
         // Writes: not GET, so a paired phone needs Control, as for typing into a terminal.
         router.add(ROUTES.botSave, async (req) => {
           requireUser(req.caller);
-          saveSettings(bot(req.params.slug), await req.json());
+          saveSettings(bot(req.params.slug), (await req.json<object | null>()) ?? {});
           changed();
           return { ok: true };
         });
         router.add(ROUTES.botFileSave, async (req) => {
           requireUser(req.caller);
-          const { path, text, base } = await req.json<{ path: string; text: string; base: string | null }>();
+          const body = await req.json<{ path: string; text: string; base: string | null } | null>();
+          const { path, text, base } = body ?? ({} as NonNullable<typeof body>);
           saveFile(bot(req.params.slug), path, text, base);
           return { ok: true };
         });

@@ -31,12 +31,17 @@
     | null
   >(null);
 
+  // Only the newest answer counts: an older one would hand the next edit a stale base.
+  let asked = 0;
   async function load() {
+    const n = ++asked;
     try {
-      profile = await api<BotProfile>('botProfile', { params: { slug } });
+      const next = await api<BotProfile>('botProfile', { params: { slug } });
+      if (n !== asked) return;
+      profile = next;
       failed = '';
     } catch (err) {
-      failed = (err as Error).message;
+      if (n === asked) failed = (err as Error).message;
     }
   }
   // Again when the bots change (a new heartbeat report): an open edit keeps its own text and base.
@@ -45,11 +50,12 @@
     void load();
   });
 
-  async function change(run: () => Promise<unknown>) {
+  /** `done`: this ends the open edit. A picture or a delete must not throw away text being typed elsewhere. */
+  async function change(run: () => Promise<unknown>, done = false) {
     saving = true;
     try {
       await run();
-      edit = null;
+      if (done) edit = null;
       await Promise.all([load(), loadBots()]);
     } catch (err) {
       toastError(err);
@@ -60,9 +66,9 @@
   }
 
   const putFile = (path: string, text: string, base: string | null) =>
-    change(() => api('botFileSave', { params: { slug }, body: { path, text, base } }));
+    change(() => api('botFileSave', { params: { slug }, body: { path, text, base } }), true);
   const patch = (body: { base: string; name?: string; hours?: BotHours; checks?: BotCheckEdit[] }) =>
-    change(() => api('botSave', { params: { slug }, body }));
+    change(() => api('botSave', { params: { slug }, body }), true);
 
   function save() {
     if (edit?.kind === 'name') void patch({ base: edit.base, name: edit.name });
@@ -81,8 +87,10 @@
       body: 'The bot forgets what is in it. This cannot be undone here.',
       action: 'Delete',
       danger: true,
-      run: () =>
-        void change(() => api('botFileDelete', { params: { slug }, query: { path: file.path, base: file.version! } })),
+      run: () => {
+        if (edit?.kind === 'file' && edit.path === file.path) edit = null;
+        void change(() => api('botFileDelete', { params: { slug }, query: { path: file.path, base: file.version! } }));
+      },
     });
 
   function upload(input: HTMLInputElement) {
