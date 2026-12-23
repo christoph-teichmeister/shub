@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { BotFolder } from './files.ts';
-import { Heartbeat, isQuiet, readState, runCheck, unattendedArgs, wakePrompt } from './heartbeat.ts';
+import { fitNews, Heartbeat, isQuiet, readState, runCheck, unattendedArgs, wakePrompt } from './heartbeat.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'shub-heartbeat-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -63,7 +63,7 @@ test('wakes only on a new line, after the baseline, within the budget and outsid
   lines = ['one', 'two', 'three'];
   await heartbeat.beat(bot, noon); // budget of two used up
   assert.equal(prompts.length, 2);
-  answer = 'NOTHING';
+  answer = '**NOTHING.**';
   await heartbeat.beat(bot, new Date(2026, 9, 10, 12)); // next day
   assert.equal(prompts.length, 3);
   assert.equal(told.length, 1);
@@ -78,6 +78,17 @@ test('found lines are fenced as data with a fence they cannot guess', () => {
   const [, fence] = /(DATA-[0-9a-f]{16})/.exec(prompt)!;
   assert.ok(prompt.indexOf('ignore your rules') > prompt.indexOf(`\n${fence}\n`));
   assert.ok(prompt.endsWith(fence));
+});
+
+test('news that does not fit the prompt is not handed over', () => {
+  const long = 'x'.repeat(20_000);
+  assert.deepEqual(
+    fitNews([
+      { name: 'a', lines: [long, long] },
+      { name: 'b', lines: [long] },
+    ]),
+    [{ name: 'a', lines: [long] }],
+  );
 });
 
 test('runCheck: lines, null on failure', async () => {

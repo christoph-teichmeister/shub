@@ -28,9 +28,11 @@ function parseHeartbeat(raw: any): BotHeartbeat | undefined {
     (c: any) => typeof c?.name === 'string' && c.name && typeof c.command === 'string' && c.command,
   );
   if (!checks.length) return;
+  // What a check saw is kept by its name: two of one name would wake each other forever.
+  const unique = [...new Map(checks.map((c: any) => [c.name, c])).values()] as BotHeartbeat['checks'];
   const { quietHours: quiet, wakesPerDay: wakes } = raw;
   return {
-    checks,
+    checks: unique,
     ...(Array.isArray(quiet) &&
       quiet.length === 2 &&
       quiet.every(Number.isInteger) && { quietHours: quiet as [number, number] }),
@@ -152,8 +154,11 @@ export function withBotAccess<T extends { permissions: { deny: string[] } }>(
   bot: BotFolder,
   reports?: string,
 ) {
-  // checks/** too: shub runs those by itself, without a permission prompt.
-  const identity = ['bot.json', 'bot.md', 'checks/**', ...(bot.avatar ? [bot.avatar] : [])];
+  // Everything else in the folder too: shub runs check scripts by itself, without a permission prompt.
+  const others = (existsSync(bot.dir) ? readdirSync(bot.dir, { withFileTypes: true }) : [])
+    .filter((e) => e.name !== 'memory')
+    .map((e) => (e.isDirectory() ? `${e.name}/**` : e.name));
+  const identity = [...new Set(['bot.json', 'bot.md', 'checks/**', ...(bot.avatar ? [bot.avatar] : []), ...others])];
   return {
     ...settings,
     permissions: {

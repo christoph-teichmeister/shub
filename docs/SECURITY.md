@@ -52,8 +52,9 @@ widened, and only the user wakes or replaces a bot.
 
 **Heartbeat checks** (`heartbeat.checks` in `bot.json`) are shell commands shub runs every ten minutes as your user,
 with no prompt: whoever can write `bot.json` or the scripts it names runs code on this machine. Keep the bots folder
-as private as your shell profile. The bot's session is denied edits to `bot.json` and `checks/**` with Claude's file
-tools (a shell command you allow it can still write them).
+as private as your shell profile. The bot's session is denied edits with Claude's
+file tools to everything in its folder but `memory/` (a shell command you allow it can still write there), so keep
+check scripts in the bot folder.
 
 **Unattended runs.** What checks find (mails, tickets, comments) is untrusted text, so the run that reads it is
 restricted by an allowlist, not by its prompt: `claude -p --restricted --tools Read,Grep,Glob --strict-mcp-config

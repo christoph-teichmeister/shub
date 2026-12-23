@@ -56,7 +56,11 @@ test('heartbeat: only complete checks, bad settings are dropped', () => {
     JSON.stringify({
       name: 'H',
       project: 'demo',
-      heartbeat: { checks: [{ name: 'a', command: 'b' }, { name: 'x' }], quietHours: ['22'], wakesPerDay: 3 },
+      heartbeat: {
+        checks: [{ name: 'a', command: 'old' }, { name: 'x' }, { name: 'a', command: 'b' }],
+        quietHours: ['22'],
+        wakesPerDay: 3,
+      },
     }),
   );
   assert.deepEqual(readBot(dir, 'hb')!.heartbeat, { checks: [{ name: 'a', command: 'b' }], wakesPerDay: 3 });
@@ -65,6 +69,7 @@ test('heartbeat: only complete checks, bad settings are dropped', () => {
 });
 
 test('the prompt carries role, memory and delegation; memory is writable without asking', () => {
+  put('ada/run.sh', 'echo');
   const ada = readBot(dir, 'ada')!;
   const prompt = botPrompt(ada, 'demo');
   assert.match(prompt, /Answer in German\./);
@@ -77,6 +82,7 @@ test('the prompt carries role, memory and delegation; memory is writable without
     `Edit(/${dir}/ada/bot.md)`,
     `Edit(/${dir}/ada/checks/**)`,
     `Edit(/${dir}/ada/a.svg)`,
+    `Edit(/${dir}/ada/run.sh)`,
   ]);
   assert.deepEqual(settings.permissions.allow, [`Edit(/${dir}/ada/memory/**)`]);
   assert.deepEqual(settings.permissions.additionalDirectories, [`${dir}/ada`]);

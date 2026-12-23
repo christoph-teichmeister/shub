@@ -603,6 +603,7 @@
               {/if}
             {/snippet}
           </SplitView>
+          {#if active?.bot}{@render botBar(active)}{/if}
         {:else if active?.status === 'paused'}
           <PausedPanel session={active} />
         {:else if active?.bot && !botTerminals[active.id]}

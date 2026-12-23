@@ -11,7 +11,7 @@ import { botMemory, botRole, type BotFolder } from './files.ts';
 export const HEARTBEAT_EVERY_MS = 10 * 60_000;
 const QUIET_HOURS: [number, number] = [22, 7];
 const WAKES_PER_DAY = 6;
-/** Failed runs of one check in a row before the user hears of it. */
+/** Failed checks or runs in a row before the user hears of it. */
 const FAILS_NOTIFY = 3;
 const LINE_MAX = 2000;
 const NEWS_MAX = 30_000;
@@ -23,6 +23,8 @@ export interface HeartbeatState {
   /** Per check, what it printed when last handled. */
   seen: Record<string, string[]>;
   fails: Record<string, number>;
+  /** Unattended runs that failed in a row. */
+  runFails?: number;
   day: string;
   wakes: number;
   /** What the user has not read yet. */
@@ -208,12 +210,26 @@ export class Heartbeat {
       state.wakes = spent(state) + 1;
       state.day = day;
       writeState(stateDir, bot.slug, state);
-      const answer = await this.#run(wakePrompt(bot, news), cwd, bot.dir);
-      // Failed: the news stays unseen and the next beat tries again.
-      if (answer === null) return;
+      const told = fitNews(news);
+      const answer = await this.#run(wakePrompt(bot, told), cwd, bot.dir);
       const after = readState(stateDir, bot.slug);
-      for (const { name, lines } of results) if (lines && news.some((n) => n.name === name)) after.seen[name] = lines;
-      if (answer.trim() === NOTHING) return writeState(stateDir, bot.slug, after);
+      // Failed: the news stays unseen and the next beat tries again.
+      if (answer === null) {
+        after.runFails = (after.runFails ?? 0) + 1;
+        writeState(stateDir, bot.slug, after);
+        if (after.runFails === FAILS_NOTIFY)
+          this.#host.changed(bot, `The unattended run failed ${FAILS_NOTIFY} times in a row`, true);
+        return;
+      }
+      delete after.runFails;
+      for (const { name, lines } of results) {
+        const fresh = news.find((n) => n.name === name)?.lines;
+        if (!lines || !fresh) continue;
+        const shown = new Set(told.find((n) => n.name === name)?.lines);
+        const held = new Set(fresh.filter((l) => !shown.has(l)));
+        after.seen[name] = lines.filter((l) => !held.has(l));
+      }
+      if (/^\W*NOTHING\W*$/.test(answer)) return writeState(stateDir, bot.slug, after);
       const at = now.toISOString();
       const dir = reportsDir(stateDir, bot.slug);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -224,7 +240,7 @@ export class Heartbeat {
         text: [answer, after.report?.text].filter(Boolean).join('\n\n---\n\n').slice(0, REPORT_MAX),
       };
       writeState(stateDir, bot.slug, after);
-      this.#host.changed(bot, `News from ${news.map((n) => n.name).join(', ')}`, false);
+      this.#host.changed(bot, `News from ${told.map((n) => n.name).join(', ')}`, false);
     } finally {
       this.#busy.delete(bot.slug);
     }

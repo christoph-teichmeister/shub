@@ -114,7 +114,8 @@ export function create(
       projectPath: (b) => botProject(b, services.config.get().projects)?.path ?? null,
       changed: (b, message, failed) => {
         changed();
-        if (services.breaks?.locked()) return;
+        // A report stays above the chat; a failure is only ever said once, so the break lock does not eat it.
+        if (!failed && services.breaks?.locked()) return;
         // Check names only: what they found may be confidential and a push shows on the lock screen.
         services.notify.info(b.name, message, failed ? '/' : `/?bot=${b.slug}`, `bot-${b.slug}`);
       },
@@ -122,8 +123,13 @@ export function create(
     runner,
   );
   const beat = () => {
-    for (const b of listBots(dir()))
-      heartbeat.beat(b).catch((err) => console.error(`shub: heartbeat of bot ${b.slug}`, err));
+    // In a timer: an unreadable bots folder must not end shub.
+    try {
+      for (const b of listBots(dir()))
+        heartbeat.beat(b).catch((err) => console.error(`shub: heartbeat of bot ${b.slug}`, err));
+    } catch (err) {
+      console.error('shub: heartbeat', err);
+    }
   };
   let timers: NodeJS.Timeout[] = [];
 
