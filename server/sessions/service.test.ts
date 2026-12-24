@@ -1,4 +1,5 @@
 // Runs real tmux on a test-only socket (shub-test-<pid>) with bash instead of claude; kills only that server.
+import { noteFile } from '../bots/files.ts';
 import { after, before, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -853,6 +854,39 @@ test('an outdated bot session is restarted on the same conversation, only when i
   svc.reconcile(later());
   assert.equal(restarted(), 2);
   svc.close(id, 'chris');
+});
+
+test('a sleeping bot wakes into a new chat that reads how the old one ended', async () => {
+  const dir = join(ctx.paths.configDir, 'bots', 'cy');
+  mkdirSync(join(dir, 'memory'), { recursive: true });
+  writeFileSync(join(dir, 'bot.json'), JSON.stringify({ name: 'Cy', project: 'p1' }));
+  const before = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = join(root, 'claude-wake');
+  try {
+    const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris', true, 'cy');
+    svc.started(s.id);
+    const transcripts = join(root, 'claude-wake', 'projects', encodeCwd(s.cwd));
+    mkdirSync(transcripts, { recursive: true });
+    writeFileSync(
+      join(transcripts, `${s.claudeSessionId}.jsonl`),
+      `${JSON.stringify({ type: 'user', uuid: 'u1', cwd: s.cwd, message: { role: 'user', content: 'ship it on Friday' } })}\n`,
+    );
+    svc.setStatus(s.id, 'your-turn');
+    svc.setContext(s.id, { tokens: 300_000, window: 1_000_000 });
+    assert.equal(svc.pause(s.id, 'chris').status, 'paused', 'no compact first: the chat is dropped anyway');
+
+    const woken = svc.resume(s.id, 'chris');
+    assert.equal(woken.id, s.id, 'same session: its crew still reaches it');
+    assert.notEqual(woken.claudeSessionId, s.claudeSessionId);
+    assert.equal(woken.status, 'new');
+    assert.equal(woken.context, null);
+    assert.equal(launches.at(-1)?.resume, false);
+    assert.match(readFileSync(noteFile(ctx.paths.stateDir, s.id), 'utf8'), /new chat[^]*User: ship it on Friday/);
+    svc.close(s.id, 'chris');
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = before;
+  }
 });
 
 test('a full bot is compacted unseen once idle, and not again while the compact did not help', async () => {

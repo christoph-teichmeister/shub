@@ -3608,7 +3608,7 @@ test('switching bots keeps the columns filled and in place while the next one lo
   expect(errors).toEqual([]);
 });
 
-test('a bot is put to sleep from its profile and woken into the same chat', async ({ page }) => {
+test('a bot is put to sleep from its profile and woken again', async ({ page }) => {
   const chat = { ...session, bot: 'mira', name: 'Mira' };
   const mocks: Record<string, any> = {
     ...profileMocks(),

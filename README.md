@@ -110,7 +110,8 @@ Claude Code versions show each reply when it is complete).
 stands alone and "Profile" and "Desk" open on demand. It has no terminal: in the sessions view a bot's session is
 listed in its project like any other, marked with the bot's avatar, with terminal and tabs. "Open session" on the bot
 page leads there. A bot that is asleep is woken with a button, and the bot list keeps the sleeping ones at its end,
-under "Asleep".
+under "Asleep". It wakes into a new chat, however it was woken: it has its memory and desk, reads how the old chat ended
+with your first message, and the sessions it started still report to it. The old conversation stays on disk.
 
 An SVG avatar may move: its own CSS animations run (switch them off under `prefers-reduced-motion`), and while the bot
 works it can show that with an empty `<g id="working"/>` before the drawing and `#working:target ~ …` rules.
