@@ -2963,3 +2963,28 @@ test('a bot avatar carries the image of its project as a badge', async ({ page }
   await expect(badge).toHaveAttribute('src', image);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });
+
+test('the bot list is a chat list: the latest message first, re-sorted live', async ({ page }) => {
+  const bot = (slug: string, name: string, at: string, own: boolean) => ({
+    slug,
+    name,
+    projectId: 'ai-portal',
+    decisions: 0,
+    last: { at, text: `${name} news`, own },
+  });
+  const ada = bot('ada', 'Ada', '2026-10-01T10:00:00Z', false);
+  const bob = bot('bob', 'Bob', '2026-10-02T10:00:00Z', true);
+  const bots = [ada, bob];
+  await mockApi(page, { '/api/bots': bots });
+  let events!: { send: (data: string) => void };
+  await page.routeWebSocket('**/api/events', (ws) => {
+    events = ws;
+    ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
+  });
+  await page.goto('/#/bots');
+  const rows = page.getByRole('list', { name: 'Bots' }).getByRole('button');
+  await expect(rows).toHaveText([/Bob.*You: Bob news/, /Ada.*Ada news/]);
+  ada.last = { at: new Date().toISOString(), text: 'Done', own: false };
+  events.send(JSON.stringify({ type: 'bots.changed' }));
+  await expect(rows).toHaveText([/Ada\s*\d{1,2}:\d\d.*Done/, /Bob/]);
+});

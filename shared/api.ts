@@ -331,6 +331,12 @@ export interface BoardItem {
   state?: BoardState;
 }
 
+export interface BotMessage {
+  at: string;
+  text: string;
+  own: boolean;
+}
+
 /** A project chat partner: a folder (role, memory, avatar) in the bots folder plus a disposable Claude session. */
 export interface Bot {
   slug: string;
@@ -343,6 +349,8 @@ export interface Bot {
   report?: { at: string; text: string };
   /** When the newest chat reply or report came that the user has not opened. */
   unread?: string;
+  /** The newest message of its chat or report, either way; `own`: the user wrote it. Missing on an older server. */
+  last?: BotMessage;
   /** Open questions on its desk. */
   decisions: number;
   /** Every session that was ever this bot's, closed ones too: what they started is its crew. */

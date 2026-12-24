@@ -293,7 +293,13 @@
       <div class="box">
         <BotList
           bots={(['asleep', 'awake', 'working', 'needs-you'] as const).map((state) => ({
-            bot: { slug: state, name: `Ada ${state}`, projectId: null, decisions: state === 'needs-you' ? 2 : 0 },
+            bot: {
+              slug: state,
+              name: `Ada ${state}`,
+              projectId: null,
+              decisions: state === 'needs-you' ? 2 : 0,
+              last: { at: '2026-10-09T09:30:00Z', text: 'Two new comments on !12.', own: state === 'awake' },
+            },
             project: 'demo',
             state,
             selected: state === 'awake',

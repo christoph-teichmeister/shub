@@ -6,6 +6,16 @@ export const when = (iso: string): string => new Date(iso).toLocaleString();
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 
+/** As a chat list says it: the time today ("14:05"), "yesterday", else the date. */
+export const chatTime = (iso: string, now = Date.now()): string => {
+  const at = new Date(iso);
+  const day = new Date(now);
+  if (at.toDateString() === day.toDateString())
+    return at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  day.setDate(day.getDate() - 1);
+  return at.toDateString() === day.toDateString() ? 'yesterday' : at.toLocaleDateString();
+};
+
 /** A countdown as minutes and seconds, e.g. "4:05". */
 export const mmss = (ms: number): string =>
   `${Math.floor(ms / MINUTE)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;

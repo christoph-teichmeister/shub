@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Bot } from '../../../../../shared/api.ts';
   import { avatarSrc, BOT_STATE_LABEL, type BotState } from '../../bots.ts';
+  import { chatTime } from '../../format.ts';
+  import { clock } from '../../stores/clock.svelte.ts';
   import Icon from '../Icon/Icon.svelte';
 
   interface Props {
@@ -26,12 +28,22 @@
             ><Icon name="sparkle" /></span
           >{/if}
         <span class="who">
-          <span class="name">{bot.name}</span>
-          <span class="project">{project ?? 'Project not on this machine'}</span>
+          <span class="line">
+            <span class="name">{bot.name}</span>
+            {#if bot.last}<time datetime={bot.last.at}>{chatTime(bot.last.at, clock.now)}</time>{/if}
+          </span>
+          <span class="line">
+            <span class="preview"
+              >{#if !project}Project not on this machine{:else if bot.last}{bot.last.own ? 'You: ' : ''}{bot.last
+                  .text}{:else}{project}{/if}</span
+            >
+            {#if bot.decisions}<span class="decisions">{bot.decisions} open</span>{/if}
+            {#if bot.unread}<span class="dot" role="img" aria-label="Unread messages"></span>{/if}
+            <span class="state" class:visually-hidden={state === 'asleep' || state === 'awake'}
+              >{BOT_STATE_LABEL[state]}</span
+            >
+          </span>
         </span>
-        {#if bot.decisions}<span class="decisions">{bot.decisions} open</span>{/if}
-        {#if bot.unread}<span class="dot" role="img" aria-label="Unread messages"></span>{/if}
-        <span class="state">{BOT_STATE_LABEL[state]}</span>
       </button>
     </li>
   {/each}
@@ -100,7 +112,25 @@
     min-width: 0;
   }
 
-  .project {
+  .line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+  }
+
+  time {
+    flex: none;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
+  .unread time {
+    color: var(--primary);
+  }
+
+  .preview {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     color: var(--muted);
     font-size: var(--text-xs);
@@ -118,6 +148,8 @@
   }
 
   .name {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     font-weight: var(--weight-semibold);
     text-overflow: ellipsis;

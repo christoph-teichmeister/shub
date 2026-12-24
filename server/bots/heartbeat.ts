@@ -3,6 +3,7 @@
 // The run that reads what the checks found is unattended and the text is untrusted (mails, tickets, comments), so
 // `unattendedArgs` is an allowlist: read, and write the bot's desk (guard.ts). It is never pasted into the bot's
 // own session. Runs happen in the bot's working hours only; outside them the news queues up.
+import type { BotMessage } from '../../shared/api.ts';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
@@ -43,6 +44,8 @@ export interface HeartbeatState {
   day: string;
   /** When the newest reply or report came that the user has not opened the chat for. */
   unread?: string;
+  /** The newest chat message, kept for the bot list: a fresh start closes the transcript's session. */
+  last?: BotMessage;
   wakes: number;
   /** What the user has not read yet. */
   report?: { at: string; text: string };

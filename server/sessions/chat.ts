@@ -153,6 +153,23 @@ export function chatSince(file: string, after?: number, tools = true): ChatDelta
   }
 }
 
+/** The newest prompt or reply in the transcript's tail, with when it was written; tool calls do not count. */
+export function lastSaid(file: string): { at: string; text: string; own: boolean } | undefined {
+  const size = statSync(file).size;
+  const buf = Buffer.alloc(Math.min(size, TAIL));
+  const fd = openSync(file, 'r');
+  try {
+    readSync(fd, buf, 0, buf.length, size - buf.length);
+  } finally {
+    closeSync(fd);
+  }
+  for (const line of buf.toString('utf8').split('\n').reverse()) {
+    const message = parseChat(line).findLast((m) => m.role !== 'tool');
+    if (message && 'text' in message)
+      return { at: JSON.parse(line).timestamp ?? '', text: message.text, own: message.role === 'user' };
+  }
+}
+
 /** The offset where the line containing byte `pos` starts, or -1 when it is longer than LINE_MAX. */
 function lineStart(fd: number, pos: number): number {
   const CHUNK = 256 * 1024;

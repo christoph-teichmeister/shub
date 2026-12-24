@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ago, dayAge, mmss, shortAge } from '../web/src/lib/format.ts';
+import { ago, chatTime, dayAge, mmss, shortAge } from '../web/src/lib/format.ts';
 
 const before = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MIN = 60_000;
@@ -22,4 +22,12 @@ test('the three ages keep their own formats', () => {
     '3 weeks ago',
     '3 months ago',
   ]);
+});
+
+test('chatTime: the time today, then "yesterday", then the date', () => {
+  const now = new Date(2026, 9, 9, 12).getTime();
+  const at = (day: number) => new Date(2026, 9, day, 8, 5).toISOString();
+  assert.match(chatTime(at(9), now), /0?8:05/);
+  assert.equal(chatTime(at(8), now), 'yesterday');
+  assert.equal(chatTime(at(2), now), new Date(at(2)).toLocaleDateString());
 });
