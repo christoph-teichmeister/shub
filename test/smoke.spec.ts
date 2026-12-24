@@ -2758,3 +2758,60 @@ for (const [device, width] of [
     await expect(page.getByRole('table').last().getByRole('cell', { name: 'Cashew' })).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+for (const [view, width] of [
+  ['phone', 390],
+  ['desktop', 1280],
+] as const)
+  test(`${view} chat: reply to a message quotes it in the prompt, the quote jumps back`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    const bot = view === 'desktop';
+    const filler = Array.from({ length: 12 }, (_, i) => ({ id: `f${i}`, role: 'assistant', text: `Step ${i} done.` }));
+    const open = { ...session, status: 'your-turn', ...(bot && { name: 'Ada', bot: 'ada' }) };
+    const { errors, calls } = await mockApi(page, {
+      '/api/sessions': [open],
+      ...(bot && {
+        '/api/bots': [{ slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 }],
+        'POST /api/bots/ada/wake': { status: 200, json: open },
+      }),
+      '/api/sessions/s1/messages': [
+        { id: 'a', role: 'assistant', text: 'Use the **new** route?' },
+        ...filler,
+        { id: 'u', role: 'user', text: '> Step 3 done.\n\nwhich one?' },
+      ],
+    });
+    await page.goto(bot ? '/#/p/ai-portal' : '/#/p/ai-portal/s1');
+    if (bot) await openBotChat(page);
+    const log = page.getByRole('log', { name: 'Conversation' });
+    // The quote of the transcript comes back as a box, without its ">".
+    await expect(log.getByText('which one?', { exact: true })).toBeVisible();
+    await log.getByRole('button', { name: 'Step 3 done.' }).click();
+    await expect(log.locator('[data-id="f3"].flash')).toBeInViewport();
+
+    const first = log.locator('[data-id="a"]');
+    await first.scrollIntoViewIfNeeded();
+    if (view === 'phone') {
+      await first.evaluate((el) => {
+        const at = (x: number) => [new Touch({ identifier: 1, target: el, clientX: x, clientY: 100 })];
+        for (const [type, x] of [
+          ['touchstart', 20],
+          ['touchmove', 120],
+          ['touchend', 120],
+        ] as const)
+          el.dispatchEvent(new TouchEvent(type, { touches: at(x), bubbles: true }));
+      });
+    } else {
+      await first.hover();
+      await first.getByRole('button', { name: 'Reply' }).click();
+    }
+    const quoted = page.getByRole('group', { name: 'Replying to' });
+    await expect(quoted).toContainText('Use the new route?');
+    await page.screenshot({ path: `test-results/chat-reply-${view}.png` });
+    await page.getByRole('textbox', { name: /Message to/ }).fill('yes');
+    await page.getByRole('button', { name: 'Send', exact: true }).and(page.locator('.round')).click();
+    await expect
+      .poll(() => calls.find((c) => c.path === '/api/sessions/s1/paste')?.body)
+      .toEqual({ text: '> Use the new route?\n\nyes', submit: true });
+    await expect(quoted).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
