@@ -1,5 +1,11 @@
 import { readFileSync } from 'node:fs';
-import type { Approval, ChatMessage, Session, StartSessionRequest } from '../../shared/api.ts';
+import {
+  shownStatus,
+  type Approval,
+  type ChatMessage,
+  type Session,
+  type StartSessionRequest,
+} from '../../shared/api.ts';
 import { api, CliError, output, parse, table } from './lib/client.ts';
 import { findProject } from './lib/projects.ts';
 
@@ -73,7 +79,7 @@ async function list(projectRef: string | true | undefined, json: boolean): Promi
     sessions.length
       ? table([
           ['ID', 'NAME', 'KIND', 'STATUS', 'PROJECT', 'FOLDER'],
-          ...sessions.map((s) => [s.id, s.name, s.kind, s.status, s.projectId ?? 'global', s.cwd]),
+          ...sessions.map((s) => [s.id, s.name, s.kind, shownStatus(s), s.projectId ?? 'global', s.cwd]),
         ])
       : 'No sessions.',
   );
@@ -107,7 +113,7 @@ async function status(id: string | undefined, json: boolean): Promise<void> {
   output(
     session,
     json,
-    () => `${session.name} (${session.id}): ${session.status}, last activity ${session.lastActivityAt}`,
+    () => `${session.name} (${session.id}): ${shownStatus(session)}, last activity ${session.lastActivityAt}`,
   );
 }
 

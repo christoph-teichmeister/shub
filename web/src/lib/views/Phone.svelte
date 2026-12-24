@@ -89,6 +89,7 @@
   const QUIET: { status: SessionStatus; title: string }[] = [
     { status: 'new', title: 'Not started' },
     { status: 'waiting', title: 'Waiting' },
+    { status: 'done', title: 'Done' },
   ];
   const quiet = $derived(visible.filter((s) => QUIET.some((q) => q.status === s.status)));
 

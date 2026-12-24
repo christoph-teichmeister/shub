@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Board as Progress, Session } from '../../../../../shared/api.ts';
+  import { shownStatus, type Board as Progress, type Session } from '../../../../../shared/api.ts';
   import { STATUS_LABEL, statusLabel } from '../../status.ts';
   import { openReview } from '../../stores/chromePane.svelte.ts';
   import Board from './Board.svelte';
@@ -59,7 +59,7 @@
       <ul>
         {#each sorted as s (s.id)}
           <li class="member" class:hot={s.status === 'needs-you'}>
-            <StatusDot status={s.status} />
+            <StatusDot status={shownStatus(s)} />
             <a class="name" href={hrefFor(s)} title={s.name}>{s.name}</a>
             <span class="status">{s.status === 'needs-you' ? STATUS_LABEL[s.status] : statusLabel(s)}</span>
             {#if s.links.length}

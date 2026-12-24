@@ -108,6 +108,7 @@ test('a hook reports the permission mode Claude runs in (for "inherit")', async 
     stats: { hook() {} },
     sessions: {
       get: () => ({ id: 's1', status: 'working', claudeSessionId: null }),
+      setReported: () => {},
       setPermissionMode: (_id: string, mode: string) => modes.push(mode),
       setStatus: () => {},
       started: () => {},
@@ -190,6 +191,7 @@ test('the first prompt names a "Session N" session, later prompts and given name
       get: () => ({ id: 's1', status: 'your-turn', claudeSessionId: null, name }),
       nameFromPrompt: (_id: string, prompt: string) => renames.push((name = prompt)),
       nameFromMr: () => {},
+      setReported: () => {},
       setPermissionMode: () => {},
       setStatus: () => {},
     },
@@ -214,6 +216,7 @@ test('a hook nudges the chat view once per burst, and not for a subagent', async
     stats: { hook() {} },
     sessions: {
       get: () => ({ id: 's1', status: 'working', claudeSessionId: null }),
+      setReported: () => {},
       setPermissionMode: () => {},
       keepBackground: () => {},
       noteTurn: () => {},
@@ -293,4 +296,34 @@ test("a bot's reply is passed on while Claude writes it, and only bots get the h
     { ...base, index: 0, final: false, delta: 'Hello\n' },
     { ...base, index: 1, final: true, delta: '' },
   ]);
+});
+
+test('a crew session is reported once it messages its starter, until it gets new input', async () => {
+  const set: boolean[] = [];
+  const session = { id: 'p-2', status: 'working', startedBy: 'session:p-1', parentId: null, name: 'crew' };
+  const services = {
+    stats: { hook() {} },
+    sessions: {
+      get: () => session,
+      setReported: (_id: string, reported: boolean) => set.push(reported),
+      setStatus: () => {},
+      nameFromMr: () => {},
+    },
+    notify: { yourTurn: () => {}, needsYou: () => {} },
+  } as unknown as Services;
+  let handler!: (req: Request) => Promise<unknown>;
+  const router = { add: (_spec: string, h: typeof handler) => (handler = h) } as unknown as Router;
+  create({ bus: { emit() {} } } as unknown as Context, services).module.routes!(router);
+  const hook = (event: string, payload: object) =>
+    handler({ caller: { id: 'session:p-2' }, params: { event }, json: async () => payload } as unknown as Request);
+  const send = (to: string, success = true) =>
+    hook('PostToolUse', { tool_name: 'SendMessage', tool_input: { to }, tool_response: { success } });
+
+  await send('tmux shub-p-9:');
+  await send('tmux shub-p-1:', false);
+  await hook('UserPromptSubmit', { prompt: '<task-notification>done</task-notification>' });
+  assert.deepEqual(set, []);
+  await send('tmux shub-p-1:');
+  await hook('UserPromptSubmit', { prompt: 'one more thing' });
+  assert.deepEqual(set, [true, false]);
 });

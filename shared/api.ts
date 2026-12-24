@@ -292,11 +292,16 @@ export type SessionStatus =
   | 'working'
   | 'needs-you'
   | 'your-turn'
+  /** Never stored: how a finished turn of a session that reported to its starter is shown (`shownStatus`). */
+  | 'done'
   | 'waiting'
   | 'paused'
   /** Queued by a restore after a reboot; resumes shortly. */
   | 'starting'
   | 'exited';
+/** "done" instead of "your turn" for a session that reported to its starter, unless it left the user a list. */
+export const shownStatus = (s: Pick<Session, 'status' | 'reported' | 'todos'>): SessionStatus =>
+  s.status === 'your-turn' && s.reported && !s.todos?.length ? 'done' : s.status;
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions';
 export const PROMPT_SKIPPING_MODES: PermissionMode[] = ['auto', 'bypassPermissions'];
 export const PERMISSION_MODES: PermissionMode[] = ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'];
@@ -469,6 +474,8 @@ export interface Session {
   /** What the session waits for, e.g. "Kai's answer on the MR". While set, a finished turn lands on "waiting"
    *  instead of "your-turn"; cleared by the user or by the session (`shub session ready`). */
   waitingFor?: string | null;
+  /** It messaged the session that started it and got no new input or question since. */
+  reported?: boolean;
   /** Background check while waiting: a small model reads (never writes) whether it happened, every few minutes. */
   waitCheck?: WaitCheck | null;
   /** Pinned: place among the pinned sessions on top of its project's sidebar list; null sorts by status. */
