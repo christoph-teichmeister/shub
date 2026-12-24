@@ -106,18 +106,12 @@ export function create(
     return running;
   }
 
-  /** The call-in, or the answer to a question that still stands on the desk. */
-  function said(slug: string, body: { text?: unknown; question?: unknown; choice?: unknown }): string {
-    if (typeof body.question === 'string') {
-      const found = readDesk(bot(slug).dir)?.decisions.find((d) => d.question === body.question);
-      if (!found || !found.choices.includes(body.choice as string))
-        throw new HttpError(409, 'the desk changed meanwhile: look again');
-      return `Antwort vom Desk auf "${found.question}": ${body.choice}`;
-    }
-    const text = typeof body.text === 'string' ? body.text.trim() : '';
-    if (!text || text.length > 4000) throw new HttpError(400, 'a call-in has 1 to 4000 characters');
-    // The prefix also keeps a leading "/" or "!" from being a command.
-    return `Zuruf: ${text}`;
+  /** The answer to a question that still stands on the desk. */
+  function said(slug: string, body: { question?: unknown; choice?: unknown }): string {
+    const found = readDesk(bot(slug).dir)?.decisions.find((d) => d.question === body.question);
+    if (!found || !found.choices.includes(body.choice as string))
+      throw new HttpError(409, 'the desk changed meanwhile: look again');
+    return `Antwort vom Desk auf "${found.question}": ${body.choice}`;
   }
 
   const changed = () => ctx.bus.emit({ type: 'bots.changed' });

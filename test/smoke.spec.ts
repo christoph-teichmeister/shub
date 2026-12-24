@@ -2426,6 +2426,12 @@ test('a bot opens as a chat in the bot view, its terminal in the sessions view',
       )
       .toBe(1);
   }
+  // The chat fills its column, however wide the window is.
+  await page.setViewportSize({ width: 3200, height: 800 });
+  const width = async (l: Locator) => Math.round((await l.boundingBox())!.width);
+  const log = page.getByRole('log', { name: 'Conversation' });
+  await expect.poll(async () => (await width(columns[1]!)) - (await width(log))).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1280, height: 720 });
   let index = 0;
   const delta = (text: string) =>
     events.send(
@@ -2567,7 +2573,6 @@ for (const [device, size] of [
       notes: '',
       prepared: '- [notes](https://example.com/notes) <img src=x onerror=alert(1)> [bad](javascript:alert(1))',
       working: '- reading the logs',
-      calls: '- tidy up: done',
     };
     // Started by an earlier, closed session of the bot and by the current one.
     const crew = (id: string, name: string, startedBy: string) => ({ ...session, id, name, startedBy });
@@ -2615,12 +2620,8 @@ for (const [device, size] of [
     await page.screenshot({ path: `test-results/desk-${device}.png` });
     await page.getByRole('button', { name: 'Ship', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Wait', exact: true })).toBeDisabled();
-    await page.getByRole('textbox', { name: 'Zuruf' }).fill('look at the logs');
-    await page.locator('.desk').getByRole('button', { name: 'Send' }).click();
-    await expect(page.getByRole('textbox', { name: 'Zuruf' })).toHaveValue('');
     expect(calls.filter((c) => c.path === '/api/bots/ada/tell').map((c) => c.body)).toEqual([
       { question: desk.decisions[0]!.question, choice: 'Ship' },
-      { text: 'look at the logs' },
     ]);
   });
 }
