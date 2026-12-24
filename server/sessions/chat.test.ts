@@ -191,3 +191,18 @@ test('parseChat hands a prompt the paths of its pictures', () => {
   );
   assert.deepEqual(out, [{ id: 'u1:0', role: 'user', text: '[Image #1] look', images: ['/s/pastes/a.png'] }]);
 });
+
+test('parseChat drops the wrapper Claude Code puts around pasted input', () => {
+  const paste = (text: string) => `\n\n<pasted_content id="65ba">\n${text}\n</pasted_content id="65ba">\n`;
+  const out = parseChat(
+    jsonl(
+      user('u1', paste('a long\nmessage')),
+      user('u2', `typed ${paste('pasted')}`),
+      user('u3', '<pasted_content id="1">'),
+    ),
+  );
+  assert.deepEqual(
+    out.map((m) => 'text' in m && m.text),
+    ['a long\nmessage', 'typed \n\npasted', '<pasted_content id="1">'],
+  );
+});

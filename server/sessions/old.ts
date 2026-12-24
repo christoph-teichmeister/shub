@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { OldSession } from '../../shared/api.ts';
+import { unwrapPaste } from './chat.ts';
 
 const MAX_FILES = 50;
 const PROMPT_MAX = 300;
@@ -33,7 +34,7 @@ function promptText(entry: {
             .map((c) => c.text)
             .join('\n')
         : '';
-  const trimmed = text.trim();
+  const trimmed = unwrapPaste(text).trim();
   return trimmed && !trimmed.startsWith('<') ? trimmed : null;
 }
 

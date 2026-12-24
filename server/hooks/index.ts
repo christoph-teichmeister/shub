@@ -13,6 +13,7 @@ import { listWorktrees } from '../projects/worktrees.ts';
 import { contextFill } from '../sessions/context.ts';
 import { isPermissionMode, shellQuote } from '../sessions/launch.ts';
 import { claudeDir } from '../sessions/old.ts';
+import { unwrapPaste } from '../sessions/chat.ts';
 import {
   AGENT_FALLBACK_MS,
   LAUNCH_HOOK_EVENTS,
@@ -252,7 +253,7 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
               .catch((err: unknown) => console.warn('shub: recording a worktree failed', err));
           }
           // A session started without a prompt is "Session N" until its first prompt names it.
-          const prompt = typeof payload.prompt === 'string' ? payload.prompt.trim() : '';
+          const prompt = typeof payload.prompt === 'string' ? unwrapPaste(payload.prompt).trim() : '';
           const fromUser = payload.source === undefined || payload.source === 'user';
           if (req.params.event === 'UserPromptSubmit' && fromUser && prompt && /^Session \d+$/.test(session.name)) {
             services.sessions.nameFromPrompt(session.id, prompt);
