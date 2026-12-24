@@ -2,7 +2,7 @@
   // Phone layout (viewport < 700 px), same routes as the desktop: #/ is the overview, #/p/<id>/<session> a terminal.
   import BotBar from '../components/BotBar/BotBar.svelte';
   import StatusBadge from '../components/StatusBadge/StatusBadge.svelte';
-  import { avatarSrc, botsBadge, chatBot, contextLarge, replacedBy } from '../bots.ts';
+  import { avatarSrc, botAtWork, botsBadge, chatBot, contextLarge, replacedBy } from '../bots.ts';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
   import ChoiceChip from '../components/ChoiceChip/ChoiceChip.svelte';
@@ -296,7 +296,7 @@
       <IconButton label="Back to overview" icon="chevron-left" size="lg" href={href()} />
       {#snippet title()}
         {@const face = chatBot(open, app.bots)?.avatar}
-        {#if face}<img class="bot-face" src={avatarSrc(face, open!.status === 'working')} alt="" />{/if}
+        {#if face}<img class="bot-face" src={avatarSrc(face, botAtWork(open!, app.bots, app.sessions))} alt="" />{/if}
         <div class="grow">
           <h1 class="name">{chatBot(open, app.bots)?.name ?? open.name}</h1>
           <span class="sub status" class:needs={open.status === 'needs-you'}

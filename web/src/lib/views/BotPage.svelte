@@ -1,7 +1,7 @@
 <!-- A bot's page (#/bot/<slug>): its profile, the chat with it and its desk. Where the three do not fit (phone, narrow
      window) the chat stands alone and the two panels open on demand. No terminal here: the Sessions view has it. -->
 <script lang="ts">
-  import { avatarSrc, chatBot, contextLarge } from '../bots.ts';
+  import { avatarSrc, botState, chatBot, contextLarge } from '../bots.ts';
   import BotBar from '../components/BotBar/BotBar.svelte';
   import Button from '../components/Button/Button.svelte';
   import ChatView from '../components/ChatView/ChatView.svelte';
@@ -77,9 +77,10 @@
     {#if narrow}
       <header class="bar">
         <IconButton label="All bots" icon="chevron-left" size="lg" href={href('bots')} />
-        {#if bot?.avatar}<img src={avatarSrc(bot.avatar, session?.status === 'working')} alt="" />{:else}<Icon
-            name="sparkle"
-          />{/if}
+        {#if bot?.avatar}<img
+            src={avatarSrc(bot.avatar, botState(bot, app.sessions) === 'working')}
+            alt=""
+          />{:else}<Icon name="sparkle" />{/if}
         <h1>{bot?.name ?? slug}</h1>
         <Button size="sm" variant="ghost" onclick={() => (side = 'profile')}>Profile</Button>
         <Button size="sm" variant={open ? 'primary' : 'ghost'} onclick={() => (side = 'desk')}
