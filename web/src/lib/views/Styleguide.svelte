@@ -316,11 +316,10 @@
           }))}
           onopen={() => {}}
         />
-        <BotBar large={false} onfresh={() => {}} onview={() => {}} />
-        <BotBar large busy onfresh={() => {}} />
-        <BotBar large={false} onfresh={() => {}} onview={() => {}} terminal />
+        <BotBar onfresh={() => {}} onview={() => {}} />
+        <BotBar busy onfresh={() => {}} />
+        <BotBar onfresh={() => {}} onview={() => {}} terminal />
         <BotBar
-          large={false}
           report={{
             at: '2026-10-09T09:30:00Z',
             text: 'Two new comments on !12. Draft answer: "Fixed in the next push."',

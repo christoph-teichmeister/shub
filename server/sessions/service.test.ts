@@ -854,3 +854,49 @@ test('an outdated bot session is restarted on the same conversation, only when i
   assert.equal(restarted(), 2);
   svc.close(id, 'chris');
 });
+
+test('a full bot is compacted unseen once idle, and not again while the compact did not help', async () => {
+  const dir = join(ctx.paths.configDir, 'bots', 'bo');
+  mkdirSync(join(dir, 'memory'), { recursive: true });
+  writeFileSync(join(dir, 'bot.json'), JSON.stringify({ name: 'Bo', project: 'p1' }));
+  const { id } = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris', true, 'bo');
+  svc.started(id);
+  const full = (tokens = 155_000) => svc.setContext(id, { tokens, window: 1_000_000 });
+  const sent = mock.method(svc, 'sendKeys');
+  const compacts = () => sent.mock.calls.filter((c) => c.arguments[0] === id).length;
+  const later = () => Date.now() + 5 * 60_000;
+
+  full();
+  svc.setStatus(id, 'working');
+  svc.reconcile(later());
+  svc.setStatus(id, 'needs-you', { tool: 'Bash', summary: 'ls' });
+  svc.reconcile(later());
+  svc.setStatus(id, 'your-turn', null, null, 0, 0, ['A', 'B']);
+  svc.reconcile(later());
+  svc.setStatus(id, 'your-turn', null, null);
+  svc.reconcile();
+  assert.equal(compacts(), 0, 'busy or not quiet yet');
+  svc.typing(id);
+  svc.reconcile(Date.now() + 60_000);
+  inputEmpty = false;
+  svc.reconcile(later());
+  inputEmpty = true;
+  assert.equal(compacts(), 0, 'someone types');
+
+  svc.setStatus(id, 'waiting');
+  full(175_000);
+  assert.equal(compacts(), 0, 'a wait does not compact a bot at once');
+  svc.reconcile(later());
+  svc.reconcile(later());
+  assert.equal(compacts(), 1);
+  full(20_000); // the compact boundary
+  full(160_000); // the next turn: still full
+  svc.reconcile(later());
+  assert.equal(compacts(), 1, 'it did not help: no loop');
+  full(60_000);
+  full(155_000);
+  svc.reconcile(later());
+  assert.equal(compacts(), 2);
+  sent.mock.restore();
+  svc.close(id, 'chris');
+});
