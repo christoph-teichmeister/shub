@@ -145,6 +145,10 @@ its title, not "3 minutes ago"). Only on news does Claude run, unattended: it tr
 `journal/`, `work/` and `memory/` (it can write nothing else and run nothing; helpers likewise, see
 [SECURITY.md](docs/SECURITY.md)) and reports above the bot's chat; you get a notification. `wakesPerDay` is optional.
 
+Every bot, with checks or without, also gets one such run per working day while something stands on its desk, to
+remove what is finished or outdated; it stays silent unless something needs you. It runs beside the chat and never
+wakes it.
+
 `hours` (default above, local time) are the bot's working hours. Outside them the checks still run but their news only
 queues up: no run, no push. The first run of the next shift briefs you. Your own messages to the bot are always
 answered.

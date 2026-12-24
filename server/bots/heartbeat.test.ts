@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -128,4 +128,33 @@ test('a failing run is said once, on a beat in working hours', async () => {
   await heartbeat.beat(busy, noon);
   await heartbeat.beat(busy, noon);
   assert.deepEqual(told, ['The unattended run failed 3 times in a row']);
+});
+
+test('every bot tidies its desk once a working day, news or not, without telling anyone', async () => {
+  const dir = join(root, 'quiet');
+  mkdirSync(dir);
+  const quiet = { slug: 'quiet', dir, name: 'Quiet', project: 'demo' } as BotFolder; // no heartbeat in bot.json
+  const prompts: string[] = [];
+  const told: string[] = [];
+  const heartbeat = new Heartbeat(
+    { stateDir: join(root, 'tidy-state'), projectPath: () => root, changed: (_b, message) => told.push(message) },
+    async (prompt) => (prompts.push(prompt), 'NOTHING'),
+  );
+  const friday = (hour: number, day = 9) => new Date(2026, 9, day, hour);
+
+  await heartbeat.beat(quiet, friday(12)); // no desk
+  writeFileSync(join(dir, 'desk.md'), '# Desk\nStand: today\n## In Arbeit\n');
+  await heartbeat.beat(quiet, friday(12)); // nothing on it
+  writeFileSync(join(dir, 'desk.md'), '# Desk\n## In Arbeit\n- old topic\n');
+  await heartbeat.beat(quiet, friday(23)); // after the shift
+  assert.equal(prompts.length, 0);
+  await heartbeat.beat(quiet, friday(12));
+  await heartbeat.beat(quiet, friday(13));
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /only tidies your desk/);
+  assert.doesNotMatch(prompts[0], /first run of your shift|DATA-/);
+  await heartbeat.beat(quiet, friday(12, 12)); // Monday
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(told, []);
+  assert.equal(readState(join(root, 'tidy-state'), 'quiet').unread, undefined);
 });
