@@ -196,7 +196,7 @@ async function main(argv: string[]): Promise<void> {
       }
       // An nvm upgrade leaves the unit starting a node that is gone: point it at this one before the restart below.
       if (service().refresh({ node: process.execPath, launcher: self, home, env })) {
-        console.log(`Pointed ${service().file} at ${process.execPath}.`);
+        console.log(`Updated ${service().file}.`);
       }
       const result = await update(deps(home), { to: str(f.to), channel, downgrade: !!f['allow-downgrade'] });
       if (result && !result.ok) process.exitCode = 1;

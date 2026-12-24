@@ -108,8 +108,8 @@
       </ol>
       <p class="muted small">
         Without a folder, projects, themes and sessions stay on each machine. Two limits: uncommitted changes in a repo
-        do not travel (git does that), and a crash or suspend does not hand sessions over. The folder holds full
-        transcripts: keep it where only you can read.
+        do not travel (git does that), and after a crash or suspend a session does not move by itself: the other machine
+        offers it with "Continue here". The folder holds full transcripts: keep it where only you can read.
       </p>
     </details>
   </Section>

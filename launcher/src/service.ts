@@ -34,6 +34,8 @@ function serviceEnv(o: ServiceOptions): Record<string, string> {
   return out;
 }
 
+const AFTER = 'After=network.target syncthing.service';
+
 export function systemdUnit(o: ServiceOptions): string {
   const env = Object.entries(serviceEnv(o)).map(([k, v]) => `Environment="${k}=${v.replace(/["\\]/g, '\\$&')}"`);
   return [
@@ -41,7 +43,7 @@ export function systemdUnit(o: ServiceOptions): string {
     '[Unit]',
     'Description=shub, your session hub',
     // A sync tool that runs as a user service stops after shub, so it can still carry off the shutdown handover.
-    'After=network.target syncthing.service',
+    AFTER,
     '',
     '[Service]',
     'Type=simple',
@@ -118,7 +120,7 @@ export interface Service {
   unitEnv(): Record<string, string>;
   /**
    * Points our systemd unit's ExecStart at `o`'s node and launcher when it starts others (nvm replaced the node it was
-   * installed with). Only that line changes and nothing restarts; true when it rewrote the file.
+   * installed with), and orders an old unit after the sync tool. Nothing restarts; true when it rewrote the file.
    */
   refresh(o: ServiceOptions): boolean;
   restart(): void;
@@ -202,7 +204,10 @@ export function service(
     refresh(o) {
       const unit = text();
       if (darwin || !unit || !ours()) return false;
-      const next = unit.replace(/^ExecStart=.*$/m, `ExecStart="${o.node}" "${o.launcher}" start`);
+      const next = unit
+        .replace(/^ExecStart=.*$/m, `ExecStart="${o.node}" "${o.launcher}" start`)
+        // Units from before the shutdown handover: without it the sync tool stops while shub still writes.
+        .replace(/^After=network\.target$/m, AFTER);
       if (next === unit) return false;
       writeFileSync(file, next);
       run('systemctl', ['--user', 'daemon-reload']);

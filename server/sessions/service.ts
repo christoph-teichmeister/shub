@@ -122,6 +122,7 @@ export class SessionsService implements Sessions {
   #bootSlow = new Set<string>();
   #timer: NodeJS.Timeout | undefined;
   #restoreGapMs: number;
+  #forking = new Set<string>();
   #startedGapMs: number;
   /** Commands to type once their resumed session's Claude is up (SessionStart). */
   #afterStart = new Map<string, { type: () => void; at: number }>();
@@ -367,6 +368,7 @@ export class SessionsService implements Sessions {
       this.#db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
       throw err;
     }
+    if (resumeId && fork) this.#forking.add(id);
     if (resumeId && remote && !fork) claimSession(this.#services.group, resumeId, hostname());
     if (request.kind !== 'shell') this.#boot(id);
     const session = this.get(id)!;
@@ -846,7 +848,13 @@ export class SessionsService implements Sessions {
     const session = this.get(id);
     if (!session || session.status === 'exited' || session.kind === 'shell') return;
     this.#db.prepare('UPDATE sessions SET claude_session_id = ? WHERE id = ?').run(claudeSessionId, id);
+    this.#forking.delete(id);
     this.#emitUpdated(id);
+  }
+
+  /** A fork whose own conversation id Claude has not reported yet. */
+  forking(id: string): boolean {
+    return this.#forking.has(id);
   }
 
   setPermissionMode(id: string, mode: PermissionMode): void {
@@ -880,11 +888,20 @@ export class SessionsService implements Sessions {
     const woken = !!session.bot && session.status === 'paused' && !!transcript;
     if (woken) this.#newChat(session, transcript.file);
     const hasTranscript = !!transcript && !woken;
+    // A conversation another host runs (or finished further than our copy) is not resumed in place here.
+    if (session.kind === 'claude' && session.claudeSessionId) {
+      const size = transcript ? statSync(transcript.file).size : 0;
+      const refused = resumeGuard(this.#services.group, session.claudeSessionId, size);
+      if (refused) throw new HttpError(423, refused);
+    }
     // It moved into a worktree: resume it there, or Claude starts an empty conversation under the old id.
     if (hasTranscript && transcript.cwd !== session.cwd) {
       this.#db.prepare('UPDATE sessions SET cwd = ? WHERE id = ?').run(transcript.cwd, id);
     }
     this.#launch(this.#row(id)!, { resume: hasTranscript });
+    // After the launch: a failed one must not take the conversation from whoever has it.
+    if (session.kind === 'claude' && session.claudeSessionId)
+      claimSession(this.#services.group, session.claudeSessionId, hostname());
     this.#restorable.delete(id);
     if (session.kind !== 'shell') this.#boot(id);
     this.setStatus(
@@ -956,7 +973,7 @@ export class SessionsService implements Sessions {
         const status = err instanceof HttpError ? err.status : 0;
         // 409: its tmux is still running; 503: claude is missing right after boot. Neither may end the session.
         if (status === 409) this.setStatus(id, 'your-turn', null);
-        else if (status === 503) this.setStatus(id, 'paused', null);
+        else if (status === 503 || status === 423) this.setStatus(id, 'paused', null);
         else this.#end(this.#row(id)!);
       }
     }

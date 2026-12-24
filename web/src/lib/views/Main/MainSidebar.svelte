@@ -5,6 +5,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '../../components/Button/Button.svelte';
   import Conflicts from '../../components/Conflicts/Conflicts.svelte';
+  import ContinueHere from './ContinueHere.svelte';
   import { avatarSrc, botRows, botsBadge, botLook } from '../../bots.ts';
   import BotList from '../../components/BotList/BotList.svelte';
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
@@ -554,6 +555,7 @@
     {/if}
   {/snippet}
 
+  <ContinueHere />
   {#if botView}
     <BotList
       bots={botRows(app.bots, app.sessions, app.projects)}

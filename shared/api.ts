@@ -696,6 +696,19 @@ export interface ChildWorktree extends WorktreeInfo {
   busy: boolean;
 }
 
+/** A conversation of a machine that is gone (off, asleep, crashed) that can be continued on this one. */
+export interface HandoverOffer {
+  claudeSessionId: string;
+  projectId: string;
+  name: string;
+  host: string;
+  lastAt: string;
+  /** Last sign of life of that machine; missing when it never sent one. */
+  seenAt?: string;
+  /** False: the copy here lacks the last part of the conversation. */
+  complete: boolean;
+}
+
 export interface OldSession {
   claudeSessionId: string;
   projectId: string;
@@ -990,6 +1003,8 @@ export const ROUTES = {
   groupConflicts: 'GET /api/group/conflicts', // -> GroupConflict[]; open ones, any level sees them
   groupResolve: 'POST /api/group/resolve', // { key, pick: 'ours' | 'theirs' } -> 204; control level
   groupFolder: 'GET /api/group/folder', // -> FolderStatus, user only
+  groupHandovers: 'GET /api/group/handovers', // -> HandoverOffer[], user only
+  groupContinue: 'POST /api/group/continue', // { claudeSessionId } -> Session, user only
   groupTranscripts: 'GET /api/group/transcripts', // -> TranscriptProgress, user only
 
   config: 'GET /api/config',

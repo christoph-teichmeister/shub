@@ -164,8 +164,10 @@ Projects, groups, buttons, themes and settings live as versioned items in the gr
 ignored. To share them between your machines, set a sync folder (Settings > Sync, or `syncFolder` in `local.json`) and
 let Syncthing, Google Drive, Dropbox or similar sync that folder: shub writes one file per item and the transcripts of
 your recent conversations there and reads what the other machines left, so no machine has to be on when another one
-is. A machine that is shut down hands its open sessions over, and another machine resumes them on its own. Without a
-folder nothing is shared.
+is. A machine that is shut down hands its open sessions over, and another machine resumes them on its own. A machine
+that just disappears (suspend, crash, no power) cannot: each machine leaves a sign of life in the folder, and once one
+is five minutes old the other machines list its open sessions with "Continue here". When it comes back it pauses its
+copy. Without a folder nothing is shared.
 
 - Project paths under your home are stored as `~/...`. A project whose folder is missing on a machine shows dimmed
   there and is never removed.
