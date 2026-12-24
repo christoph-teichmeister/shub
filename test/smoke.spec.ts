@@ -2626,9 +2626,11 @@ for (const [device, size] of [
     await page.screenshot({ path: `test-results/bots-${device}.png` });
 
     await page.getByRole('button', { name: 'New bot' }).click();
-    await page.getByRole('textbox', { name: 'Name' }).fill('Bo Peep');
-    await expect(page.getByRole('textbox', { name: 'Id' })).toHaveValue('bo-peep');
-    await page.getByRole('button', { name: 'Create' }).click();
+    // Scoped to the dialog: the bot's profile beside it has a Name field too.
+    const create = page.getByRole('form', { name: 'New bot' });
+    await create.getByRole('textbox', { name: 'Name' }).fill('Bo Peep');
+    await expect(create.getByRole('textbox', { name: 'Id' })).toHaveValue('bo-peep');
+    await create.getByRole('button', { name: 'Create' }).click();
     await expect
       .poll(() => calls.find((c) => c.method === 'POST' && c.path === '/api/bots')?.body)
       .toMatchObject({
