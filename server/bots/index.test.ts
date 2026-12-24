@@ -210,3 +210,21 @@ test('a new bot gets a plain folder, and the desk talks to its session', async (
   sessions.at(-1)!.pendingPermission = { tool: 'Bash', summary: 'x' } as never;
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'Yes' }), /permission/);
 });
+
+test('the bot list carries the last message of the chat, either way, and keeps it past the session', async () => {
+  const claude = join(root, 'claude');
+  process.env.CLAUDE_CONFIG_DIR = claude;
+  mkdirSync(join(claude, 'projects', '-demo'), { recursive: true });
+  const line = (type: string, text: string, at: string) =>
+    JSON.stringify({ type, uuid: at, timestamp: at, message: { content: [{ type: 'text', text }] } });
+  const file = join(claude, 'projects', '-demo', 'c1.jsonl');
+  writeFileSync(file, `${line('assistant', '**Done**,\nsee `x`', '2026-10-09T10:00:00Z')}\n`);
+  const session = { id: 'chat', bot: 'ada', status: 'your-turn', cwd: '/demo', claudeSessionId: 'c1' } as Session;
+  sessions.push(session);
+  const last = async () => ((await call(ROUTES.bots)) as unknown as { last?: unknown }[])[0].last;
+  assert.deepEqual(await last(), { at: '2026-10-09T10:00:00Z', text: 'Done, see x', own: false });
+  writeFileSync(file, `${line('user', 'thanks', '2026-10-09T10:01:00Z')}\n`);
+  bus.emit({ type: 'session.messages', sessionId: 'chat' });
+  sessions.pop();
+  assert.deepEqual(await last(), { at: '2026-10-09T10:01:00Z', text: 'thanks', own: true });
+});

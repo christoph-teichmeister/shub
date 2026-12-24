@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { ROUTES, type Bot, type Session, type SessionStatus } from '../../shared/api.ts';
 import { HttpError, requireRight, requireUser } from '../api/router.ts';
 import type { Context } from '../context.ts';
-import { chatSince } from '../sessions/chat.ts';
+import { chatSince, lastSaid } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
 import type { ShubModule } from '../module.ts';
 import type { Services } from '../services.ts';
@@ -38,6 +38,17 @@ const idle = (s: Session): boolean =>
 
 export const HANDOFF_PROMPT =
   'Fresh start: your session will be replaced. Save what you learned into memory/ now, and write memory/handoff.md (rewrite it): where we stand, what is open, what comes next. Say nothing else afterwards.';
+
+const PREVIEW_MAX = 160;
+
+/** A message as one line of plain text, for the bot list. */
+const preview = (text: string): string =>
+  text
+    .slice(0, 2 * PREVIEW_MAX)
+    .replace(/[*`#>]+|__/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, PREVIEW_MAX);
 
 /** The last thing typed into a session, from its transcript. */
 function lastPrompt(session: Session): string {
@@ -121,6 +132,36 @@ export function create(
   }
 
   const changed = () => ctx.bus.emit({ type: 'bots.changed' });
+
+  /** Keeps the bot's newest chat message from its sessions; true when there is a newer one. */
+  function remember(slug: string): boolean {
+    const state = readState(ctx.paths.stateDir, slug);
+    let last = state.last;
+    for (const s of services.sessions.list()) {
+      // The old chat of a fresh start only talks about its handoff.
+      if (s.bot !== slug || !s.claudeSessionId || leaving.has(s.id)) continue;
+      const found = findTranscript(s.claudeSessionId, s.cwd);
+      const said = found && lastSaid(found.file);
+      if (said && !said.text.startsWith(HANDOFF_PROMPT.slice(0, 40)) && said.at > (last?.at ?? ''))
+        last = { ...said, text: preview(said.text) };
+    }
+    if (last === state.last) return false;
+    writeState(ctx.paths.stateDir, slug, { ...state, last });
+    return true;
+  }
+  ctx.bus.on((e) => {
+    if (e.type !== 'session.status' && e.type !== 'session.messages') return;
+    const slug = services.sessions.list().find((s) => s.id === e.sessionId)?.bot;
+    if (slug && remember(slug)) changed();
+  });
+
+  /** The chat's newest message, or the heartbeat's report when that is newer. */
+  function lastOf(slug: string): Bot['last'] {
+    remember(slug);
+    const { last, report } = readState(ctx.paths.stateDir, slug);
+    return report && report.at > (last?.at ?? '') ? { at: report.at, text: preview(report.text), own: false } : last;
+  }
+
   // Bot turns under way: one that ends is a message the user has not seen.
   const turns = new Set<string>();
   ctx.bus.on((e) => {
@@ -318,6 +359,7 @@ export function create(
             avatar: avatarUrl(b),
             report: readState(ctx.paths.stateDir, b.slug).report,
             unread: readState(ctx.paths.stateDir, b.slug).unread,
+            last: lastOf(b.slug),
             decisions: readDesk(b.dir)?.decisions.length ?? 0,
             sessionIds: services.sessions.idsOfBot(b.slug),
           }));

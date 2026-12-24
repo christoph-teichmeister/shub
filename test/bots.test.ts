@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../shared/api.ts';
-import { botAsking, avatarSrc, botId, botsBadge, botState, contextLarge } from '../web/src/lib/bots.ts';
+import { avatarSrc, botAsking, botId, botRows, botsBadge, botState, contextLarge } from '../web/src/lib/bots.ts';
 
 const session = (over: Partial<Session>) =>
   ({ bot: 'ada', status: 'your-turn', startedBy: 'user', parentId: null, ...over }) as Session;
@@ -77,5 +77,20 @@ test('a bot shows what its own session and its crew wait on, nobody else', () =>
   assert.deepEqual(
     botAsking('ada', ['old'], all).map((x) => x.id),
     ['pane', 'own', 'crew'],
+  );
+});
+
+test('botRows: the latest chat first, bots never talked to last', () => {
+  const bot = (slug: string, at?: string) => ({
+    slug,
+    name: slug,
+    projectId: null,
+    decisions: 0,
+    last: at ? { at, text: 'hi', own: false } : undefined,
+  });
+  const bots = [bot('never'), bot('old', '2026-10-01T10:00:00Z'), bot('new', '2026-10-09T10:00:00Z')];
+  assert.deepEqual(
+    botRows(bots, [], []).map((r) => r.bot.slug),
+    ['new', 'old', 'never'],
   );
 });

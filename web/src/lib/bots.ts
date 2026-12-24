@@ -27,13 +27,19 @@ export function botState(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[])
 export const botAtWork = (session: Session, bots: Bot[], sessions: Session[]): boolean =>
   !!session.bot && botState(bots.find((b) => b.slug === session.bot) ?? { slug: session.bot }, sessions) === 'working';
 
-/** What a `BotList` shows. */
+/** When something last happened in a bot's chat; "" if never. */
+const touched = (bot: Bot): string =>
+  [bot.last?.at, bot.unread, bot.report?.at].reduce<string>((a, b) => (b && b > a ? b : a), '');
+
+/** What a `BotList` shows, the latest chat first, as in a messenger. */
 export const botRows = (bots: Bot[], sessions: Session[], projects: ProjectView[]) =>
-  bots.map((bot) => ({
-    bot,
-    state: botState(bot, sessions),
-    project: projects.find((p) => p.id === bot.projectId)?.name,
-  }));
+  bots
+    .toSorted((a, b) => touched(b).localeCompare(touched(a)))
+    .map((bot) => ({
+      bot,
+      state: botState(bot, sessions),
+      project: projects.find((p) => p.id === bot.projectId)?.name,
+    }));
 
 /** What the "Bots" entry counts: open decisions, and whether anything there is unread or blocked. */
 export function botsBadge(bots: Bot[], sessions: Session[]): { decisions: number; unread: boolean } {
