@@ -3398,6 +3398,43 @@ for (const [device, width] of [
     expect(errors).toEqual([]);
   });
 
+test.describe('phone session chat', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('a long press on a message shows its time and copy, no reactions', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const at = new Date().toISOString();
+    const { errors } = await mockApi(page, {
+      '/api/sessions': [{ ...session, status: 'your-turn' }],
+      '/api/sessions/s1/messages': [
+        { id: 'u', role: 'user', text: 'which one?', at },
+        { id: 'a', role: 'assistant', text: 'The new route.', at },
+      ],
+    });
+    await page.goto('/#/p/ai-portal/s1');
+    const log = page.getByRole('log', { name: 'Conversation' });
+    const cdp = await page.context().newCDPSession(page);
+    const menu = page.getByRole('group', { name: 'Message', exact: true });
+    for (const [id, text] of [
+      ['a', 'The new route.'],
+      ['u', 'which one?'],
+    ]) {
+      const box = (await log.locator(`[data-id="${id}"]`).boundingBox())!;
+      const point = { x: box.x + 20, y: box.y + box.height / 2 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      await expect(menu.locator('time')).toBeVisible();
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(menu.getByRole('button')).toHaveCount(1);
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: `test-results/session-menu-${id}.png` });
+      await menu.getByRole('button', { name: 'Copy message' }).click();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+      await expect(menu).toHaveCount(0);
+    }
+    expect(errors).toEqual([]);
+  });
+});
+
 test('phone view switches slide in from the side they head to', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
