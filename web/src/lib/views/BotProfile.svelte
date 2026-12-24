@@ -9,7 +9,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { Field, type FieldOptions } from '../autosave.svelte.ts';
-  import { BOT_COLORS, evenedHex, pictureColor } from '../botColor.ts';
+  import { BOT_COLORS, evenedHex, pictureColor, textOn } from '../botColor.ts';
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
   import { WEEKDAYS, type BotCheckEdit, type BotFile, type BotHours, type BotProfile } from '../../../../shared/api.ts';
   import Button from '../components/Button/Button.svelte';
@@ -352,16 +352,19 @@
                     onclick={() => pick(colorField, color)}
                   ></button>
                 {/each}
-                <input
-                  type="color"
-                  class="swatch"
-                  aria-label="Own colour"
-                  value={colorField.value || sampled}
-                  oninput={(e) => {
-                    colorField.value = e.currentTarget.value;
-                    colorField.typed();
-                  }}
-                />
+                <span class="custom" style:color={textOn(colorField.value || sampled || '#000000')}>
+                  <input
+                    type="color"
+                    class="swatch"
+                    aria-label="Own colour"
+                    aria-pressed={!!colorField.value && !BOT_COLORS.some(([, c]) => c === colorField.value)}
+                    value={colorField.value || sampled}
+                    oninput={(e) => {
+                      colorField.value = e.currentTarget.value;
+                      colorField.typed();
+                    }}
+                  />
+                </span>
               </div>
               {@render note(colorField)}
             </div>
@@ -623,9 +626,39 @@
     padding: 0;
   }
 
+  /* The browser's own picker box filled edge to edge, so it is as round as the presets; the plus says "your own". */
   input.swatch {
     overflow: hidden;
+    appearance: none;
     background: none;
+  }
+
+  input.swatch::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+
+  input.swatch::-webkit-color-swatch {
+    border: 0;
+    border-radius: inherit;
+  }
+
+  input.swatch::-moz-color-swatch {
+    border: 0;
+    border-radius: inherit;
+  }
+
+  .custom {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .custom::after {
+    content: '+';
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
   }
 
   .from-picture {
