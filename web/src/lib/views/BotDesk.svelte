@@ -90,7 +90,7 @@
   {:else if desk === null}
     <p class="muted">The desk is empty: the bot writes desk.md on its next run. Ask for one in the chat to start.</p>
   {:else}
-    <section aria-label="Für dich">
+    <section class="mine" aria-label="Für dich">
       <h2 class="lead">Für dich</h2>
       {#each desk.decisions as d, n (n)}
         <article class="card decision">
@@ -185,14 +185,15 @@
     overflow-wrap: anywhere;
   }
 
+  /* What the user has to read and decide is the largest text of the desk. */
+  .mine .card,
+  .mine .card :global(.preview) {
+    font-size: var(--text-lg);
+  }
+
   .quiet {
     padding-top: var(--space-3);
     border-top: var(--hairline) solid var(--line);
-    font-size: var(--text-sm);
-  }
-
-  .quiet :global(.preview) {
-    font-size: var(--text-sm);
   }
 
   .quiet h2 {
@@ -229,6 +230,5 @@
 
   .muted {
     color: var(--muted);
-    font-size: var(--text-sm);
   }
 </style>
