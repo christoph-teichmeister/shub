@@ -12,10 +12,12 @@ export const BOT_STATE_LABEL: Record<BotState, string> = {
 };
 
 export function botState(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[]): BotState {
-  if (bot.report) return 'needs-you';
   const own = sessions.filter((s) => s.bot === bot.slug);
   const session = own.at(-1);
-  const up = !!session && session.status !== 'paused' && session.status !== 'exited';
+  // Put to sleep stays asleep, whatever its crew does or a heartbeat run reports (that shows as unread).
+  if (session?.status === 'paused') return 'asleep';
+  if (bot.report) return 'needs-you';
+  const up = !!session && session.status !== 'exited';
   if (up && blocksYou(session)) return 'needs-you';
   // Its crew counts as the bot at work, also those an earlier chat of the bot started.
   const crewWorking = sessions.some((c) => c.status === 'working' && own.some((s) => s.id === bossOf(c, sessions)));

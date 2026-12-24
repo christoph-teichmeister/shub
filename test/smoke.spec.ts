@@ -3607,3 +3607,26 @@ test('switching bots keeps the columns filled and in place while the next one lo
   await expect(page.getByRole('heading', { name: 'Mira', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('a bot is put to sleep from its profile and woken into the same chat', async ({ page }) => {
+  const chat = { ...session, bot: 'mira', name: 'Mira' };
+  const mocks: Record<string, any> = {
+    ...profileMocks(),
+    '/api/sessions': [chat],
+    'POST /api/sessions/s1/pause': { status: 200, json: { ...chat, status: 'paused' } },
+  };
+  const { errors, calls } = await mockApi(page, mocks);
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto('/#/bot/mira');
+  await page.getByRole('button', { name: 'Profile of Mira' }).click();
+  await page.getByRole('button', { name: 'Put to sleep' }).click();
+  await expect.poll(() => calls.some((c) => c.path === '/api/sessions/s1/pause')).toBe(true);
+  mocks['/api/sessions'] = [{ ...chat, status: 'paused' }];
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Mira is asleep' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Profile of Mira' })).toContainText('asleep');
+  await expect(page.getByRole('button', { name: 'Put to sleep' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Wake Mira' }).click();
+  await expect.poll(() => calls.some((c) => c.path === '/api/bots/mira/wake')).toBe(true);
+  expect(errors).toEqual([]);
+});

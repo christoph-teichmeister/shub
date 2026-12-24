@@ -11,7 +11,14 @@
   import { Field, type FieldOptions } from '../autosave.svelte.ts';
   import { BOT_COLORS, evenedHex, pictureColor, textOn } from '../botColor.ts';
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
-  import { WEEKDAYS, type BotCheckEdit, type BotFile, type BotHours, type BotProfile } from '../../../../shared/api.ts';
+  import {
+    WEEKDAYS,
+    type BotCheckEdit,
+    type BotFile,
+    type BotHours,
+    type BotProfile,
+    type Session,
+  } from '../../../../shared/api.ts';
   import Button from '../components/Button/Button.svelte';
   import Checkbox from '../components/Checkbox/Checkbox.svelte';
   import Icon from '../components/Icon/Icon.svelte';
@@ -33,6 +40,7 @@
   const earlier = queues.get(id);
 
   const bot = $derived(app.bots.find((b) => b.slug === id));
+  const session = $derived(app.sessions.filter((s) => s.bot === id && !s.parentId && s.status !== 'exited').at(-1));
   const project = $derived(app.projects.find((p) => p.id === bot?.projectId));
   let profile = $state<BotProfile>();
   let failed = $state('');
@@ -249,6 +257,16 @@
     void f.save();
   }
 
+  /** Stops its chat's Claude; the conversation stays and "Wake" resumes it. */
+  async function sleep(sessionId: string) {
+    try {
+      const after = await api<Session>('sessionPause', { params: { id: sessionId } });
+      if (after.status !== 'paused') toast('It falls asleep once it has compacted its chat');
+    } catch (err) {
+      toastError(err);
+    }
+  }
+
   const dayName = (day: string) => day[0].toUpperCase() + day.slice(1);
 
   function toggleDay(hours: BotHours, day: BotHours['days'][number], on: boolean) {
@@ -368,6 +386,9 @@
               </div>
               {@render note(colorField)}
             </div>
+          {/if}
+          {#if session && session.status !== 'paused'}
+            <Button size="sm" variant="ghost" onclick={() => sleep(session.id)}>Put to sleep</Button>
           {/if}
           <p>Project: <span class="mono">{project?.name ?? `${profile.project} (not on this machine)`}</span></p>
         </section>
