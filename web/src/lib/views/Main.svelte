@@ -12,7 +12,7 @@
   import BotBar from '../components/BotBar/BotBar.svelte';
   import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import ChatView from '../components/ChatView/ChatView.svelte';
-  import { avatarSrc, botAtWork, chatBot, contextLarge, replacedBy } from '../bots.ts';
+  import { avatarSrc, botAtWork, chatBot, replacedBy } from '../bots.ts';
   import AppShell from '../components/AppShell/AppShell.svelte';
   import { noteFile } from '../stores/noteFile.svelte.ts';
   import { viewsOf, type Views } from '../stores/views.svelte.ts';
@@ -438,7 +438,6 @@
     unread={bot?.unread}
     onseen={(at) => void openedChat(s.bot!, at)}
     onread={() => void readReport(s.bot!, report!.at)}
-    large={contextLarge(s.context)}
     busy={s.status === 'working' || !!s.pendingPermission}
     terminal={botTerminals[s.id]}
     onview={() => (botTerminals[s.id] = !botTerminals[s.id])}

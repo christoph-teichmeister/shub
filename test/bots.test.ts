@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../shared/api.ts';
-import { avatarSrc, botAsking, botId, botRows, botsBadge, botState, contextLarge } from '../web/src/lib/bots.ts';
+import { avatarSrc, botAsking, botId, botRows, botsBadge, botState } from '../web/src/lib/bots.ts';
 
 const session = (over: Partial<Session>) =>
   ({ bot: 'ada', status: 'your-turn', startedBy: 'user', parentId: null, ...over }) as Session;
@@ -32,13 +32,6 @@ test('a busy crew makes the bot work; needs-you comes first', () => {
   assert.equal(botState({ ...bot, report: { at: '', text: 'news' } }, [own('b1'), busy]), 'needs-you');
   for (const status of ['your-turn', 'waiting', 'paused', 'exited'] as const)
     assert.equal(botState(bot, [own('b1'), crew({ status })]), 'awake');
-});
-
-test('contextLarge', () => {
-  assert.equal(contextLarge(null), false);
-  assert.equal(contextLarge({ tokens: 100_000, window: 200_000 }), false);
-  assert.equal(contextLarge({ tokens: 145_000, window: 200_000 }), true);
-  assert.equal(contextLarge({ tokens: 150_000, window: 1_000_000 }), true);
 });
 
 test('the Bots entry counts open decisions; a new id comes from the name', () => {

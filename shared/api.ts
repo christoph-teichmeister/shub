@@ -826,6 +826,7 @@ export const ROUTE_LEVELS: Partial<Record<keyof typeof ROUTES, DeviceLevel>> = {
   sessionChoice: 'prompts', // by index into pendingChoices: types that answer into the prompt; no free text
   sessionPermission: 'prompts', // the open permission dialog as text
   sessionPermissionAnswer: 'prompts', // one of its option digits; 409 when the dialog changed
+  sessionTyping: 'prompts',
   sessionKeys: 'prompts', // prompts: named keys and single digits only, see sessions
   // A browser just approved here joins at Prompts; the real gate is the join mark set by that approval (server/group).
   groupJoinOffer: 'prompts',
@@ -1034,6 +1035,7 @@ export const ROUTES = {
   sessionResume: 'POST /api/sessions/:id/resume',
   sessionCommand: 'POST /api/sessions/:id/command', // { index, command?, action: 'run' | 'dismiss' } pendingCommands; 409 when command is no longer at index
   sessionChoice: 'POST /api/sessions/:id/choice', // { index, choice } pendingChoices; 409 when choice is no longer at index
+  sessionTyping: 'POST /api/sessions/:id/typing', // someone types in this bot's chat box: hold its auto /compact back
   sessionKeys: 'POST /api/sessions/:id/keys', // { keys: "1" | "Escape" | ... } phone quick keys
   sessionPermission: 'GET /api/sessions/:id/permission', // { dialog: PermissionDialog | null } read off the terminal
   sessionPermissionAnswer: 'POST /api/sessions/:id/permission', // { key, text }; 409 when the dialog no longer reads `text`

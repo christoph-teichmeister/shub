@@ -2,7 +2,7 @@
      window) the chat stands alone and the two panels open on demand. No terminal here: the Sessions view has it. -->
 <script lang="ts">
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
-  import { botState, chatBot, contextLarge } from '../bots.ts';
+  import { botState, chatBot } from '../bots.ts';
   import BotBar from '../components/BotBar/BotBar.svelte';
   import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import Button from '../components/Button/Button.svelte';
@@ -139,7 +139,6 @@
               unread={bot.unread}
               onseen={(at) => void openedChat(slug, at)}
               onread={() => void readReport(slug, report!.at)}
-              large={contextLarge(session.context)}
               busy={session.status === 'working' || !!session.pendingPermission}
               onfresh={() => void freshStart(session)}
             />

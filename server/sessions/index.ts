@@ -250,6 +250,11 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     sessions.setStatus(req.params.id, 'working', null, null);
     return { ok: true };
   });
+  router.add(ROUTES.sessionTyping, (req) => {
+    requireUser(req.caller);
+    sessions.typing(req.params.id);
+    return { ok: true };
+  });
   router.add(ROUTES.sessionKeys, async (req) => {
     requireUser(req.caller);
     const { keys } = await req.json<{ keys?: unknown }>();

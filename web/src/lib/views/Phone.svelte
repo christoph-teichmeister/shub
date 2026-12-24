@@ -6,7 +6,7 @@
   import BotBar from '../components/BotBar/BotBar.svelte';
   import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import StatusBadge from '../components/StatusBadge/StatusBadge.svelte';
-  import { botAtWork, botsBadge, chatBot, contextLarge, replacedBy } from '../bots.ts';
+  import { botAtWork, botsBadge, chatBot, replacedBy } from '../bots.ts';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
   import ChoiceChip from '../components/ChoiceChip/ChoiceChip.svelte';
@@ -401,7 +401,6 @@
           unread={bot?.unread}
           onseen={(at) => void openedChat(open.bot!, at)}
           onread={() => void readReport(open.bot!, report!.at)}
-          large={contextLarge(open.context)}
           busy={open.status === 'working' || !!open.pendingPermission}
           onfresh={() => void freshStart(open)}
         />

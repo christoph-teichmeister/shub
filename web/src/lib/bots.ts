@@ -1,5 +1,5 @@
-// What a bot row shows and when "Fresh start" is offered.
-import type { Bot, ContextFill, ProjectView, Session } from '../../../shared/api.ts';
+// What a bot row shows.
+import type { Bot, ProjectView, Session } from '../../../shared/api.ts';
 import { blocksYou, bossOf } from './status.ts';
 
 export type BotState = 'asleep' | 'working' | 'needs-you' | 'awake';
@@ -79,10 +79,6 @@ export const chatBot = (
   | Pick<Bot, 'name' | 'avatar' | 'color' | 'projectId'>
   | { name: string; avatar?: undefined; color?: undefined; projectId?: undefined }
   | undefined => (session.bot ? (bots.find((b) => b.slug === session.bot) ?? { name: session.name }) : undefined);
-
-/** Past this a fresh start pays off: well before Claude Code compacts on its own (200k) or each turn gets dear (1M). */
-export const contextLarge = (context: ContextFill | null | undefined): boolean =>
-  !!context && context.tokens >= Math.min(150_000, context.window * 0.7);
 
 /** Sessions of a bot that wait on a permission or a question: its own and everything they started, in any project. */
 export function botAsking(slug: string, sessionIds: string[], sessions: Session[]): Session[] {

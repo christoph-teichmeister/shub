@@ -69,6 +69,10 @@ const DIALOG_DRAW_MS = 5000;
 const STARTED_GAP_MS = 1500;
 /** An outdated bot session is restarted only after this long without a status change. */
 const REFRESH_QUIET_MS = 30_000;
+/** A full bot is compacted only after this long without a status change or typing: the chat may go on. */
+const BOT_COMPACT_QUIET_MS = 2 * 60_000;
+/** From here on (or 70 % of a smaller window) a bot is compacted, before Claude Code does it mid-turn. */
+const BOT_COMPACT_AT = 150_000;
 
 export const tmuxName = (id: string): string => `shub-${id}`;
 const BOOT_CAP_MS = 8_000;
@@ -121,6 +125,10 @@ export class SessionsService implements Sessions {
   /** Sessions being compacted before they park -> whether they pause once the fill drops. */
   #compacting = new Map<string, boolean>();
   #compactCaps = new Map<string, NodeJS.Timeout>();
+  /** Bots compacted and not seen below their line since: a compact that did not help is not repeated. */
+  #botCompacted = new Set<string>();
+  /** When someone last typed into a session's chat box. */
+  #typed = new Map<string, number>();
   #turnChecker: TurnChecker;
   #liveShells: (id: string) => number;
   #inputEmpty: (id: string) => boolean;
@@ -486,11 +494,9 @@ export class SessionsService implements Sessions {
     this.#tmux.newSession(tmuxName(row.id), row.cwd, env, argv, opts.respawn);
   }
 
-  /** A running bot session keeps the system prompt it started with: once it is truly idle, restart it on the same
-   *  conversation. The status stays, so nobody is notified. The launch stores the new stamp before anything can
-   *  fail, so a failed resume is not retried. */
-  #refreshBot(row: Row, at: number): void {
-    if (
+  /** A turn is over and nothing is open or running in the background for `ms`. */
+  #quiet(row: Row, at: number, ms: number): boolean {
+    return !(
       !['new', 'your-turn', 'waiting', 'needs-you'].includes(row.status) ||
       row.pending_permission ||
       row.pending_commands ||
@@ -501,9 +507,45 @@ export class SessionsService implements Sessions {
       this.#booting.has(row.id) ||
       this.#compacting.has(row.id) ||
       this.#afterStart.has(row.id) ||
-      at - Date.parse(row.last_activity_at) < REFRESH_QUIET_MS
-    )
+      at - Date.parse(row.last_activity_at) < ms
+    );
+  }
+
+  /** The chat box of a bot is being typed in: hold its compact back. */
+  typing(id: string): void {
+    this.require(id);
+    this.#typed.set(id, Date.now());
+  }
+
+  #botCompactAt(id: string, window: number): number {
+    return Math.min(this.#isOrchestrator(id) ? ORCHESTRATOR_COMPACT_AT : BOT_COMPACT_AT, window * 0.7);
+  }
+
+  /** A full bot session is compacted unseen once it sits idle: nobody has to watch its context. */
+  #compactBot(row: Row, at: number): void {
+    const context = this.get(row.id)?.context;
+    if (!context || context.tokens < this.#botCompactAt(row.id, context.window) || this.#botCompacted.has(row.id))
       return;
+    if (!this.#quiet(row, at, BOT_COMPACT_QUIET_MS)) return;
+    if (at - (this.#typed.get(row.id) ?? 0) < BOT_COMPACT_QUIET_MS) return;
+    try {
+      // Half-typed input in the terminal would swallow the command.
+      if (this.#liveShells(row.id) > 0 || !this.#inputEmpty(row.id)) return;
+      this.#botCompacted.add(row.id);
+      this.#compacting.set(row.id, false);
+      this.sendKeys(row.id, ['/compact', 'Enter']);
+      // A /compact that never reports back must not block the session's next refresh or pause.
+      this.#compactCaps.set(row.id, setTimeout(() => this.#endCompact(row.id), COMPACT_PAUSE_CAP_MS).unref());
+    } catch (err) {
+      console.error(`shub: compact bot session ${row.id}`, err);
+    }
+  }
+
+  /** A running bot session keeps the system prompt it started with: once it is truly idle, restart it on the same
+   *  conversation. The status stays, so nobody is notified. The launch stores the new stamp before anything can
+   *  fail, so a failed resume is not retried. */
+  #refreshBot(row: Row, at: number): void {
+    if (!this.#quiet(row, at, REFRESH_QUIET_MS)) return;
     try {
       const bot = this.#bot(row);
       if (!bot) return;
@@ -603,7 +645,7 @@ export class SessionsService implements Sessions {
     const idle =
       ['your-turn', 'new'].includes(session.status) || (session.status === 'needs-you' && !session.pendingPermission);
     if (clean && idle) this.setStatus(id, 'waiting');
-    if (clean && idle && session.kind === 'claude') this.#compactParking(id, false);
+    if (clean && idle && session.kind === 'claude' && !session.bot) this.#compactParking(id, false);
     if (!clean && session.status === 'waiting') this.setStatus(id, 'your-turn');
     this.#services.permissions.log({
       actor,
@@ -735,6 +777,9 @@ export class SessionsService implements Sessions {
     if (JSON.stringify(session.context ?? null) === JSON.stringify(context)) return;
     this.#db.prepare('UPDATE sessions SET context = ? WHERE id = ?').run(context && JSON.stringify(context), id);
     this.#emitUpdated(id);
+    // Not the reading that ends the compact: its size leaves out the system prompt. The next turn's one tells.
+    if (context && !this.#compacting.has(id) && context.tokens < this.#botCompactAt(id, context.window))
+      this.#botCompacted.delete(id);
     const wasPaused = this.#compacting.get(id);
     // Status still "working": the compact turn has not reported its Stop yet; setStatus pauses then.
     if (
@@ -751,6 +796,7 @@ export class SessionsService implements Sessions {
     // An orchestrator needs no wait: every ended turn counts.
     else if (
       session.kind === 'claude' &&
+      !session.bot &&
       (session.status === 'waiting' || (session.status === 'your-turn' && this.#isOrchestrator(id)))
     )
       this.#compactParking(id, false);
@@ -1154,8 +1200,10 @@ export class SessionsService implements Sessions {
         continue;
       }
       // Only the bot's newest session: an older one is on its way out (fresh start).
-      if (row.bot && running.has(tmuxName(row.id)) && rows.findLast((r) => r.bot === row.bot) === row)
+      if (row.bot && running.has(tmuxName(row.id)) && rows.findLast((r) => r.bot === row.bot) === row) {
+        this.#compactBot(row, at);
         this.#refreshBot(row, at);
+      }
       if (row.status === 'waiting' && row.wait_check) void this.checkWait(row.id);
     }
   }

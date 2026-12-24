@@ -4,7 +4,6 @@ The line under a bot's chat.
 
 | Prop         | Type         | Note                                                      |
 | ------------ | ------------ | --------------------------------------------------------- |
-| `large`      | `boolean`    | Context large: notice, "Fresh start" becomes primary      |
 | `permission` | `string`     | What Claude asks for; wins over the context notice        |
 | `busy`       | `boolean`    | Disables "Fresh start" while the bot works                |
 | `onfresh`    | `() => void` | Fresh start                                               |

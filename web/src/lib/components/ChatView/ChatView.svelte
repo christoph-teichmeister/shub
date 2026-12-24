@@ -415,6 +415,13 @@
   // Only Control types text (paste); a Prompts phone answers questions with the buttons.
   const canType = $derived(!app.me?.caller?.level || app.me.caller.level === 'control');
   let sending = $state(false);
+  // The server holds a bot's background /compact back while its chat box is being typed in.
+  let typedAt = 0;
+  function ontyping() {
+    if (!bot || Date.now() - typedAt < 30_000) return;
+    typedAt = Date.now();
+    void api('sessionTyping', { params: { id: session.id } }).catch(() => {});
+  }
   let held = $state(false); // no Stop right after a send: the second tap of a double tap would hit it
   // A bot reads what you sent before its typing dots show. Only for what is sent from this open chat.
   let reading = $state(false);
@@ -783,7 +790,8 @@
             rows="1"
             placeholder="Message to {bot?.name.replace(/ \(.*\)$/, '') ?? 'Claude'}…"
             enterkeyhint="enter"
-            {onkeydown}></textarea>
+            {onkeydown}
+            oninput={ontyping}></textarea>
           {#if session.status === 'working' && !text.trim() && !shots.length && !held && !sending}
             <button
               type="button"
