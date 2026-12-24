@@ -106,6 +106,15 @@
   .floating {
     position: fixed;
     z-index: var(--z-menu);
+    animation: menu-in var(--duration-fast) var(--ease-standard);
+  }
+
+  /* No scale: the placement measures the menu while this runs. */
+  @keyframes menu-in {
+    from {
+      opacity: 0;
+      translate: 0 calc(-1 * var(--space-1));
+    }
   }
 
   .item {

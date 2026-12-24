@@ -3204,6 +3204,16 @@ for (const [device, width, touch] of [
       }
       const picker = page.getByRole('group', { name: 'Pick a reaction' });
       await expect(picker).toBeInViewport({ ratio: 1 });
+      // Right of the bubble where there is room, else on its right edge (after the opening scale).
+      const bubble = (await reply.boundingBox())!;
+      await expect
+        .poll(async () => {
+          const at = (await picker.boundingBox())!;
+          const width = page.viewportSize()!.width;
+          const want = bubble.x + bubble.width + 8;
+          return Math.abs(want + at.width <= width - 4 ? at.x - want : at.x + at.width - (bubble.x + bubble.width));
+        })
+        .toBeLessThan(2);
       await page.screenshot({ path: `test-results/reactions-${device}-picker.png` });
       await picker.getByRole('button', { name: '👍' }).click();
       const posted = () => calls.filter((c) => c.path === '/api/sessions/b1/reactions').map((c) => c.body);
@@ -3212,6 +3222,18 @@ for (const [device, width, touch] of [
       await reply.getByRole('button', { name: 'Remove your reaction 👍' }).click();
       await expect.poll(() => posted().at(-1)).toMatchObject({ emoji: null });
       await expect(reply.getByRole('button', { name: /Remove your reaction/ })).toHaveCount(0);
+      // An own message leaves no room on its right: the picker ends at the bubble's right edge, all on screen.
+      const own = log.locator('[data-id="u1"]');
+      await own.getByRole('button', { name: 'React' }).dispatchEvent('click');
+      const mine = (await own.boundingBox())!;
+      await expect
+        .poll(async () => {
+          const at = (await picker.boundingBox())!;
+          return Math.abs(at.x + at.width - (mine.x + mine.width));
+        })
+        .toBeLessThan(2);
+      await expect(picker).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: `test-results/reactions-${device}-own.png` });
       expect(errors).toEqual([]);
     });
   });

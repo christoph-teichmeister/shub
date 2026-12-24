@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { fade, fly } from 'svelte/transition';
+  import { motionMs } from '../../motion.ts';
+  // Same timing as the sidebar fold.
   import { cubicOut } from 'svelte/easing';
   import IconButton from '../IconButton/IconButton.svelte';
 
@@ -29,12 +31,6 @@
     if (open && !dialog.open) dialog.showModal();
     shown = open;
   });
-  // Same timing as the sidebar fold; the token is 0ms under prefers-reduced-motion.
-  // The CSS minifier rewrites 200ms as .2s, so read the unit too.
-  const duration = () => {
-    const v = getComputedStyle(document.documentElement).getPropertyValue('--duration-base').trim();
-    return (parseFloat(v) || 0) * (v.endsWith('ms') ? 1 : 1000);
-  };
 </script>
 
 <dialog
@@ -48,10 +44,10 @@
   onclose={() => open && onclose()}
 >
   {#if shown}
-    <div class="backdrop" aria-hidden="true" onclick={onclose} transition:fade={{ duration: duration() }}></div>
+    <div class="backdrop" aria-hidden="true" onclick={onclose} transition:fade={{ duration: motionMs() }}></div>
     <div
       class="drawer"
-      transition:fly={{ x: '100%', opacity: 1, duration: duration(), easing: cubicOut }}
+      transition:fly={{ x: '100%', opacity: 1, duration: motionMs(), easing: cubicOut }}
       onoutroend={() => dialog?.close()}
     >
       <header class="head">

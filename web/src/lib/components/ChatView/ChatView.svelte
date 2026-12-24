@@ -21,6 +21,8 @@
   import Preview from '../NotesPanel/Preview.svelte';
   import type { Snippet } from 'svelte';
   import { tick } from 'svelte';
+  import { fade, scale, slide } from 'svelte/transition';
+  import { motionMs } from '../../motion.ts';
   import { store, stored } from '../../stored.ts';
 
   interface Props {
@@ -39,6 +41,8 @@
   let behind = $state(false); // scrolled up while new messages arrive: offer the way back down
   /** Messages that arrived while the chat was open: only those fly in. */
   const arrived = new Set<string>();
+  /** Messages from an older page: they fade in above (opacity only, so the scroll position holds). */
+  const paged = new Set<string>();
   /** Bot replies that type themselves in: the word each has reached. History is never in it. */
   const typed = new Map<string, number>();
   // What was streamed before this chat opened is not typed again.
@@ -119,6 +123,7 @@
       if (transcript !== seen || from !== start || !list) return;
       const top = list.scrollTop;
       const height = list.scrollHeight;
+      for (const m of d.messages) paged.add(m.id);
       messages = prependChat(d.messages, messages);
       start = d.start ?? 0;
       await tick();
@@ -274,11 +279,22 @@
     }
     return out;
   });
-  /** The message whose picker is open; `below`: no room above it. */
-  let picking = $state<{ id: string; below: boolean }>();
-  function pick(id: string, at: Element) {
-    const room = at.getBoundingClientRect().top - list!.getBoundingClientRect().top;
-    picking = picking?.id === id ? undefined : { id, below: room < 100 };
+  /** The message whose picker is open. */
+  let picking = $state<string>();
+  const pick = (id: string) => (picking = picking === id ? undefined : id);
+  // On the right of its bubble; without room there, above (or below) it on its right edge. Never off the chat.
+  function beside(el: HTMLElement) {
+    const view = list!.getBoundingClientRect();
+    const bubble = el.parentElement!.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = el; // not the rect: it is scaled while opening
+    const gap = 8;
+    const edge = 4;
+    const fits = bubble.right + gap + width <= view.right - edge;
+    const left = fits ? bubble.right + gap : Math.max(view.left + edge, bubble.right - width);
+    const above = bubble.top - height - gap;
+    const top = fits ? bubble.top : above >= view.top + edge ? above : bubble.bottom + gap;
+    el.style.left = `${left - bubble.left}px`;
+    el.style.top = `${Math.max(view.top + edge, Math.min(top, view.bottom - height - edge)) - bubble.top}px`;
   }
   // The same emoji again takes it back.
   async function react(id: string, emoji: string, body: string, own: boolean) {
@@ -318,7 +334,7 @@
       y = e.touches[0].clientY;
       timer = setTimeout(() => {
         held = true;
-        pick(id, el);
+        pick(id);
       }, 450);
     };
     const move = (e: TouchEvent) => {
@@ -357,9 +373,11 @@
     const move = (e: TouchEvent) => {
       const right = e.touches[0].clientX - x;
       dx = right > 2 * Math.abs(e.touches[0].clientY - y) ? right : 0;
+      el.style.transition = 'none'; // follows the finger; the release glides back
       el.style.translate = dx ? `${Math.min(dx, 64)}px` : '';
     };
     const end = (e: TouchEvent) => {
+      el.style.transition = '';
       el.style.translate = '';
       if (e.type === 'touchend' && dx >= 56) replyTo(body);
       dx = 0;
@@ -494,7 +512,7 @@
   {#if canType}
     <div class="acts">
       {#if bot}
-        <button type="button" class="react" aria-label="React" title="React" onclick={(e) => pick(id, e.currentTarget)}
+        <button type="button" class="react" aria-label="React" title="React" onclick={() => pick(id)}
           ><Icon name="smile" size="sm" /></button
         >
       {/if}
@@ -503,8 +521,14 @@
       >
     </div>
   {/if}
-  {#if picking?.id === id}
-    <div class="picker" class:below={picking.below} role="group" aria-label="Pick a reaction">
+  {#if picking === id}
+    <div
+      class="picker"
+      role="group"
+      aria-label="Pick a reaction"
+      {@attach beside}
+      transition:scale={{ duration: motionMs(), start: 0.9 }}
+    >
       {#each QUICK as emoji (emoji)}
         <button type="button" aria-pressed={reactions[id] === emoji} onclick={() => react(id, emoji, body, own)}
           >{emoji}</button
@@ -531,7 +555,7 @@
   {@const theirs = botReactions.get(id)}
   {@const mine = bot ? reactions[id] : undefined}
   {#if theirs || mine}
-    <div class="reactions">
+    <div class="reactions" transition:scale={{ duration: motionMs(), start: 0.5 }}>
       {#if theirs}<span title="{bot?.name} reacted">{theirs}</span>{/if}
       {#if mine}
         <button
@@ -574,6 +598,7 @@
           <div
             class="user"
             class:fresh={arrived.has(m.id)}
+            class:paged={paged.has(m.id)}
             class:flash={flash === m.id}
             class:reacted={botReactions.has(m.id) || reactions[m.id]}
             data-id={m.id}
@@ -591,7 +616,7 @@
         {:else if m.role === 'assistant' && bot}
           <!-- The avatar once per turn: at the first message after yours. -->
           {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
-          <div class="row" class:fresh={arrived.has(m.id)}>
+          <div class="row" class:fresh={arrived.has(m.id)} class:paged={paged.has(m.id)}>
             {#if first}{@render face()}{:else}<span class="gap"></span>{/if}
             <div
               class="assistant"
@@ -610,14 +635,20 @@
             </div>
           </div>
         {:else if m.role === 'assistant'}
-          <div class="assistant" class:flash={flash === m.id} data-id={m.id} {@attach swipe(m.text)}>
+          <div
+            class="assistant"
+            class:paged={paged.has(m.id)}
+            class:flash={flash === m.id}
+            data-id={m.id}
+            {@attach swipe(m.text)}
+          >
             <Preview md={m.text} bare />
             {@render actions(m.id, m.text, false)}
           </div>
         {:else}
           {@const bad = m.calls.filter((c) => c.status === 'error').length}
           {@const busy = m.calls.some((c) => c.status === 'running')}
-          <details class="group" class:failed={bad > 0}>
+          <details class="group" class:failed={bad > 0} class:paged={paged.has(m.id)}>
             <summary>
               <span class="name">{m.calls.length} {m.calls.length === 1 ? 'tool call' : 'tool calls'}</span>
               <span class="summary">{names(m.calls)}</span>
@@ -665,7 +696,9 @@
   </div>
 
   {#if behind}
-    <button type="button" class="latest" onclick={toEnd}><Icon name="chevron-down" size="sm" /> Latest</button>
+    <button type="button" class="latest" onclick={toEnd} transition:fade={{ duration: motionMs() }}
+      ><Icon name="chevron-down" size="sm" /> Latest</button
+    >
   {/if}
 
   {@render children?.()}
@@ -675,10 +708,12 @@
       <div class="composer">
         {#if shots.length}
           <!-- ponytail: no remove button, the path is already in Claude's prompt; hold uploads until send to get one. -->
-          <div class="attached" aria-label="Attached">{@render thumbs(shots)}</div>
+          <div class="attached" aria-label="Attached" transition:slide={{ duration: motionMs() }}>
+            {@render thumbs(shots)}
+          </div>
         {/if}
         {#if reply}
-          <div class="replying" role="group" aria-label="Replying to">
+          <div class="replying" role="group" aria-label="Replying to" transition:slide={{ duration: motionMs() }}>
             <span class="quote">{reply}</span>
             <button type="button" class="composer-action" aria-label="Cancel reply" onclick={() => (reply = '')}
               ><Icon name="close" /></button
@@ -817,6 +852,19 @@
   .user,
   .assistant {
     position: relative;
+    transition:
+      margin-bottom var(--duration-base) var(--ease-standard),
+      translate var(--duration-fast) var(--ease-standard);
+  }
+
+  .paged {
+    animation: fade-in var(--duration-base) var(--ease-standard);
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
   }
 
   .acts {
@@ -874,10 +922,15 @@
     left: 100%;
   }
 
+  /* The open picker takes the buttons' place. */
+  .messenger :is(.user, .assistant) .acts:has(~ .picker) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Placed by `beside`. */
   .picker {
     position: absolute;
-    bottom: 100%;
-    left: 0;
     z-index: 2;
     display: grid;
     grid-template-columns: repeat(4, var(--size-touch));
@@ -887,16 +940,6 @@
     border-radius: var(--radius-xl);
     background: var(--panel);
     color: var(--fg);
-  }
-
-  .picker.below {
-    top: 100%;
-    bottom: auto;
-  }
-
-  .user .picker {
-    right: 0;
-    left: auto;
   }
 
   .picker :is(button, input) {

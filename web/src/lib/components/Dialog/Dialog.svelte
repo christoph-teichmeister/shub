@@ -73,10 +73,27 @@
 
     .dialog[open] {
       max-height: calc(100dvh - var(--space-12));
+      animation: sheet-up var(--duration-base) var(--ease-standard);
+    }
+
+    .dialog[open]::backdrop {
+      animation: backdrop-in var(--duration-base) var(--ease-standard);
     }
 
     .content {
       padding: var(--space-5) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+    }
+  }
+
+  @keyframes sheet-up {
+    from {
+      translate: 0 100%;
+    }
+  }
+
+  @keyframes backdrop-in {
+    from {
+      opacity: 0;
     }
   }
 

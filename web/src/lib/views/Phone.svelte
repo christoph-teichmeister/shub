@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { slide } from 'svelte/transition';
+  import { motionMs } from '../motion.ts';
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
   // Phone layout (viewport < 700 px), same routes as the desktop: #/ is the overview, #/p/<id>/<session> a terminal.
   import BotBar from '../components/BotBar/BotBar.svelte';
@@ -372,7 +374,7 @@
     {/if}
 
     {#if showServices}
-      <div class="services">
+      <div class="services" transition:slide={{ duration: motionMs() }}>
         <ServicesTree
           containers={services}
           onaction={(a, c) => serviceAction(a, c, open)}
@@ -423,7 +425,12 @@
 
       {#if open.pendingPermission && !open.bot}
         {@const isQuestion = open.pendingPermission.tool === 'AskUserQuestion'}
-        <div class="permission" role="group" aria-label="Answer the permission question">
+        <div
+          class="permission"
+          role="group"
+          aria-label="Answer the permission question"
+          transition:slide={{ duration: motionMs() }}
+        >
           {#if isQuestion && open.pendingPermission.questions}
             <QuestionForm session={open} questions={open.pendingPermission.questions} />
           {:else}
@@ -455,7 +462,7 @@
 
       <!-- Esc, arrows and Ctrl C belong to the terminal; the chat has attach and stop in its composer. -->
       {#if keysShown && !chat}
-        <div class="quick" role="group" aria-label="Quick keys">
+        <div class="quick" role="group" aria-label="Quick keys" transition:slide={{ duration: motionMs() }}>
           {#each QUICK as q (q.key)}
             <button
               type="button"
@@ -780,6 +787,31 @@
   .term-page {
     height: 100%;
     height: 100dvh;
+    animation: page-in var(--duration-base) var(--ease-standard);
+  }
+
+  /* The page slides in from the right without making the document scroll sideways. */
+  :global(#app:has(.term-page)) {
+    overflow-x: clip;
+  }
+
+  /* Opacity only: a transform would unpin the fixed New session button while it runs. */
+  .overview,
+  .term-page > :global(.chat) {
+    animation: fade-in var(--duration-base) var(--ease-standard);
+  }
+
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      translate: var(--space-4) 0;
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
   }
 
   .overview {
