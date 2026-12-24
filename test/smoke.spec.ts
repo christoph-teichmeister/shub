@@ -3110,3 +3110,44 @@ test('the bot list is a chat list: the latest message first, re-sorted live', as
   events.send(JSON.stringify({ type: 'bots.changed' }));
   await expect(rows).toHaveText([/Ada\s*\d{1,2}:\d\d.*Done/, /Bob/]);
 });
+
+for (const [device, width] of [
+  ['desktop', 1280],
+  ['phone', 390],
+] as const)
+  test(`${device} chat loads older messages on scrolling up, without a jump`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+    const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+    const range = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => ({
+        id: `a${from + i}`,
+        role: 'assistant',
+        text: `line ${from + i}`,
+      }));
+    await mockApi(page, {
+      '/api/bots': [bot],
+      '/api/sessions': [awake],
+      'POST /api/bots/ada/wake': { status: 200, json: awake },
+    });
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    await page.route('**/api/sessions/b1/messages*', async (r) => {
+      const older = new URL(r.request().url()).searchParams.has('before');
+      if (older) await held;
+      await r.fulfill({
+        json: older
+          ? { messages: range(0, 40), offset: 900, start: 0, reset: false }
+          : { messages: range(40, 80), offset: 900, start: 500, reset: true },
+      });
+    });
+    await page.goto('/#/p/ai-portal/b1');
+    const log = page.getByRole('log', { name: 'Conversation' });
+    await expect(log.getByText('line 79', { exact: true })).toBeInViewport();
+    await log.evaluate((el) => (el.scrollTop = 100));
+    const first = log.getByText('line 40', { exact: true });
+    const before = (await first.boundingBox())!.y;
+    release();
+    await expect(log.getByText('line 0', { exact: true })).toBeAttached();
+    await expect.poll(async () => Math.abs((await first.boundingBox())!.y - before)).toBeLessThan(2);
+  });

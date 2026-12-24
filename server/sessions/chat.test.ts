@@ -4,7 +4,8 @@ import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { chatSince, followTranscript, parseChat } from './chat.ts';
+import { chatBefore, chatSince, followTranscript, parseChat } from './chat.ts';
+import { prependChat } from '../../shared/chat.ts';
 
 const jsonl = (...lines: object[]) => lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
 const user = (uuid: string, content: unknown, extra = {}) => ({ type: 'user', uuid, message: { content }, ...extra });
@@ -180,6 +181,31 @@ test('chatSince without tools keeps the conversation behind a long run of calls'
   );
   writeFileSync(file, jsonl(user('u1', 'go'), ...calls));
   assert.deepEqual(chatSince(file, undefined, false).messages, [{ id: 'u1:0', role: 'user', text: 'go' }]);
+});
+
+test('chatSince and chatBefore page back through a transcript of big tool results to its first line', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'chat-')), 't.jsonl');
+  const turns = Array.from({ length: 100 }, (_, i) => [
+    user(`u${i}`, `prompt ${i}`),
+    assistant(`a${i}`, { type: 'tool_use', id: `t${i}`, name: 'Read', input: {} }),
+    user(`r${i}`, [{ type: 'tool_result', tool_use_id: `t${i}`, content: 'x'.repeat(150_000) }]),
+  ]);
+  writeFileSync(file, jsonl(...turns.flat()));
+  for (const tools of [false, true]) {
+    let chat = chatSince(file, undefined, tools);
+    assert.ok(chat.messages.filter((m) => m.role === 'user').length >= 40, 'a useful first page');
+    let all = chat.messages;
+    while (chat.start) {
+      chat = chatBefore(file, chat.start, tools);
+      all = prependChat(chat.messages, all);
+    }
+    assert.equal(all.filter((m) => m.role === 'user').length, 100);
+    assert.equal(all.length, tools ? 200 : 100);
+    assert.ok(
+      all.every((m) => m.role !== 'tool' || (m.name === 'Read' && m.status === 'ok')),
+      'every result found its call',
+    );
+  }
 });
 
 test('parseChat hands a prompt the paths of its pictures', () => {

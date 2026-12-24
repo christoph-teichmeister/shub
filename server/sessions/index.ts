@@ -10,7 +10,7 @@ import { approvalGate } from '../permissions/gate.ts';
 import { GRANT_MAX, GRANT_TTL_MS } from '../permissions/rules.ts';
 import type { Services } from '../services.ts';
 import { insideWorktree, listWorktrees } from '../projects/worktrees.ts';
-import { chatSince, followTranscript } from './chat.ts';
+import { chatBefore, chatSince, followTranscript } from './chat.ts';
 import { sendImage, viewableImage } from './image.ts';
 import { buttonPrompt, isSimpleInput } from './launch.ts';
 import { noteFile, noteUrl } from './markdown.ts';
@@ -310,7 +310,10 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
       if (file) followTranscript(file, () => ctx.bus.emit({ type: 'session.messages', sessionId: s.id }));
       if (!file) return [];
       const after = req.query.get('after');
-      if (after === null) return chatSince(file, undefined, !s.bot).messages;
+      const before = Number(req.query.get('before'));
+      if (before > 0) return chatBefore(file, before, !s.bot);
+      // Without `after`: the plain list, where a result without its call says nothing.
+      if (after === null) return chatSince(file, undefined, !s.bot).messages.filter((m) => m.role !== 'tool' || m.name);
       return chatSince(file, after === '' || isNaN(Number(after)) ? undefined : Number(after), !s.bot);
     } catch {
       return []; // removed since it was found

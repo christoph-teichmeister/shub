@@ -10,6 +10,7 @@
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
+  import { prependChat } from '../../../../../shared/chat.ts';
   import { isQuoted, quoteOf, splitQuote, withQuote } from '../../reply.ts';
   import { countWords, readingMs } from '../../typing.ts';
   import { parseDraft } from '../../draft.ts';
@@ -99,6 +100,40 @@
   // socket or tab comes back (nudges missed meanwhile are gone, the offset still catches up).
   let offset = '';
   let seen = '';
+  /** Byte of the transcript where the loaded messages begin; 0 when nothing is older. */
+  let start = $state(0);
+  let fetchingOlder = false;
+  // Scrolled near the top (or too little loaded to scroll at all): the page before goes in front, what is on screen
+  // stays where it is. Not during a jump to a quote: moving the list would stop its scroll.
+  async function older() {
+    if (!start || fetchingOlder || flash || !list?.clientHeight) return;
+    if ((stuck ? list.scrollHeight - list.clientHeight : list.scrollTop) >= 200) return;
+    fetchingOlder = true;
+    const from = start;
+    const transcript = seen;
+    try {
+      const d = await api<ChatDelta>('sessionMessages', {
+        params: { id: session.id },
+        query: { before: String(from) },
+      });
+      if (transcript !== seen || from !== start || !list) return;
+      const top = list.scrollTop;
+      const height = list.scrollHeight;
+      messages = prependChat(d.messages, messages);
+      start = d.start ?? 0;
+      await tick();
+      list.scrollTop = lastTop = top + list.scrollHeight - height;
+    } catch (err) {
+      toastError(err);
+    } finally {
+      fetchingOlder = false;
+    }
+    void tick().then(older); // a page with little in it: go on
+  }
+  $effect(() => {
+    void [messages, start, flash];
+    void tick().then(older);
+  });
   function merge(d: ChatDelta) {
     if (d.reset) return d.messages;
     const next = [...messages];
@@ -109,7 +144,8 @@
         next[i] = { ...next[i], status: m.status, result: m.result };
       else next[i] = m;
     }
-    return next.slice(-200);
+    // ponytail: no cap, a chat left open keeps all it loaded; trim at the top (and move `start`) if that gets slow.
+    return next;
   }
   $effect(() => {
     void app.messagesVersion[session.id];
@@ -120,6 +156,7 @@
       if (seen) pending = [];
       seen = session.claudeSessionId ?? '';
       offset = '';
+      start = 0;
     }
     let stale = false;
     api<ChatDelta | ChatMessage[]>('sessionMessages', { params: { id: session.id }, query: { after: offset } }).then(
@@ -148,6 +185,7 @@
           for (const s of pending.splice(i, 1)[0].shots) if (s.url) URL.revokeObjectURL(s.url);
           arrived.delete(m.id);
         }
+        if (d.reset) start = d.start ?? 0;
         messages = merge(d);
         loaded = true;
         if (!stuck && d.messages.length) behind = true;
@@ -167,6 +205,7 @@
       behind = false;
     } else if (list!.scrollTop < lastTop) stuck = false;
     lastTop = list!.scrollTop;
+    void older();
   };
   const toEnd = () => {
     stuck = true;
@@ -202,7 +241,7 @@
     reply = quoteOf(body);
     composer?.focus();
   }
-  // A tap on a quote: the newest earlier message it was taken from (none when it is older than what is loaded).
+  // A tap on a quote: the newest earlier message it was taken from (none when it is older than what is loaded so far).
   let flash = $state('');
   let flashTimer: ReturnType<typeof setTimeout>;
   async function jump(quote: string, before: number) {
@@ -317,6 +356,8 @@
     for (const m of messages) {
       const last = out.at(-1);
       if (m.role !== 'tool') out.push(m);
+      else if (!m.name)
+        continue; // a result whose call is on an older page
       else if (last?.role === 'tools') last.calls.push(m);
       else out.push({ id: m.id, role: 'tools', calls: [m] });
     }
