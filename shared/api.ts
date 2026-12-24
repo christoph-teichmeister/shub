@@ -1114,6 +1114,8 @@ export type ServerEvent =
   /** statusSince missing from servers before it existed. */
   | { type: 'session.status'; sessionId: string; status: SessionStatus; statusSince?: string }
   | { type: 'session.closed'; sessionId: string }
+  /** The turn about to end said nothing (a bot's "." to a reaction): not unread, no push. */
+  | { type: 'session.silent'; sessionId: string }
   /** The transcript has new lines: refetch GET /api/sessions/:id/messages. */
   | { type: 'session.messages'; sessionId: string }
   /** A bot's reply while Claude writes it: the next lines of message `messageId`, until the transcript has it. */

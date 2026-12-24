@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { ROUTES, type Usage, type UsageLimit } from '../../shared/api.ts';
+import { isSilent } from '../../shared/chat.ts';
 import { HttpError } from '../api/router.ts';
 import type { Context } from '../context.ts';
 import type { ShubModule } from '../module.ts';
@@ -277,6 +278,8 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
           }
           const change = transition(session.status, req.params.event, payload, !!session.waitingFor);
           if (!change) return { ok: true };
+          const silent = req.params.event === 'Stop' && isSilent(String(payload.last_assistant_message ?? ''));
+          if (silent) ctx.bus.emit({ type: 'session.silent', sessionId: session.id });
           services.sessions.setStatus(
             session.id,
             change.status,
@@ -300,7 +303,7 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
           const updated = services.sessions.get(session.id) ?? session;
           // A listener may have closed it on this very status (a bot's replaced session): nothing to point to.
           const gone = services.sessions.get(session.id)?.status === 'exited';
-          if (!gone && change.notify?.kind === 'yourTurn') services.notify.yourTurn(updated);
+          if (!gone && !silent && change.notify?.kind === 'yourTurn') services.notify.yourTurn(updated);
           if (!gone && change.notify?.kind === 'needsYou') services.notify.needsYou(updated, change.notify.text);
           return { ok: true };
         });

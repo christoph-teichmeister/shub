@@ -173,6 +173,11 @@ test('a finished turn is unread until the chat was opened', async () => {
   assert.equal(unread(), at);
   await seen(at);
   assert.equal(unread(), undefined);
+  // A turn that said nothing is no news.
+  turn(session, 'working');
+  bus.emit({ type: 'session.silent', sessionId: session.id });
+  turn(session, 'your-turn');
+  assert.equal(unread(), undefined);
 });
 
 test('a new bot gets a plain folder, and the desk talks to its session', async () => {

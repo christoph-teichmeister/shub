@@ -278,3 +278,14 @@ test('a message carries when its transcript line was written', () => {
     { id: 'a:0', role: 'user', text: 'hi', at: '2026-01-02T12:00:00.000Z' },
   ]);
 });
+
+test('a lone "." answering a reaction is not a message', () => {
+  const lines = [
+    user('u', 'hi'),
+    assistant('a1', { type: 'text', text: 'Hello.' }),
+    user('r', reactionPrompt('👍', 'Hello.', false)),
+    assistant('a2', { type: 'text', text: ' .\n' }),
+  ];
+  const texts = parseChat(lines.map((l) => JSON.stringify(l)).join('\n')).map((m) => 'text' in m && m.text);
+  assert.deepEqual(texts, ['hi', 'Hello.']);
+});
