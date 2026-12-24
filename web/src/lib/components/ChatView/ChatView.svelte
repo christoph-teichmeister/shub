@@ -831,7 +831,7 @@
     flex: 1 0 auto;
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-4);
     padding: var(--space-3);
     color: var(--fg);
     overflow-wrap: anywhere;
@@ -1179,7 +1179,7 @@
 
   /* Messenger (a bot's chat): bubbles on both sides, no tool calls. */
   .messenger .feed {
-    gap: var(--space-2);
+    gap: var(--space-3);
   }
 
   .messenger .user {
