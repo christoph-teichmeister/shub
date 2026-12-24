@@ -20,6 +20,9 @@ export const ICONS = {
   'chevron-right': { d: 'M6 4l4 4-4 4' },
   'chevron-left': { d: 'M10 4L6 8l4 4' },
   upload: { d: 'M8 11V3M4.5 6.5L8 3l3.5 3.5M3 13h10' },
+  paperclip: {
+    d: 'M13 7.5 8 12.5a3 3 0 0 1-4.24-4.24l5.5-5.5a2 2 0 0 1 2.83 2.83l-5.5 5.5a1 1 0 0 1-1.42-1.42l5-5',
+  },
   reply: { d: 'M6.5 4 3 7.5 6.5 11M3 7.5h6a4 4 0 0 1 4 4V13' },
   send: { d: 'M2.5 8h10M9 4.5 12.5 8 9 11.5' },
   split: {

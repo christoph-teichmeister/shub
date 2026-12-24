@@ -451,31 +451,33 @@
 
     {#if !chat}
       <form class="input" onsubmit={send}>
-        <button
-          type="button"
-          class="keys-toggle"
-          aria-label="Toggle quick keys"
-          aria-pressed={keysShown}
-          title="Toggle quick keys"
-          onclick={toggleKeys}><Icon name={keysShown ? 'chevron-down' : 'terminal'} /></button
-        >
-        <button
-          type="button"
-          class="keys-toggle"
-          aria-label="Attach a picture"
-          title="Attach a picture"
-          disabled={attaching}
-          onclick={() => fileInput?.click()}><Icon name="plus" /></button
-        >
-        <label class="visually-hidden" for="phone-msg">Message to Claude</label>
-        <input
-          id="phone-msg"
-          bind:value={message}
-          placeholder="Message to Claude…"
-          autocomplete="off"
-          enterkeyhint="send"
-        />
-        <button type="submit" class="send" aria-label="Send"><Icon name="send" /></button>
+        <div class="composer composer-row">
+          <button
+            type="button"
+            class="composer-action"
+            aria-label="Toggle quick keys"
+            aria-pressed={keysShown}
+            title="Toggle quick keys"
+            onclick={toggleKeys}><Icon name={keysShown ? 'chevron-down' : 'terminal'} /></button
+          >
+          <button
+            type="button"
+            class="composer-action"
+            aria-label="Attach a picture"
+            title="Attach a picture"
+            disabled={attaching}
+            onclick={() => fileInput?.click()}><Icon name="paperclip" /></button
+          >
+          <label class="visually-hidden" for="phone-msg">Message to Claude</label>
+          <input
+            id="phone-msg"
+            bind:value={message}
+            placeholder="Message to Claude…"
+            autocomplete="off"
+            enterkeyhint="send"
+          />
+          <button type="submit" class="composer-action" aria-label="Send"><Icon name="send" /></button>
+        </div>
       </form>
     {/if}
   </div>
@@ -1092,45 +1094,6 @@
 
   .input {
     flex: none;
-    display: flex;
-    gap: var(--space-2);
     padding: var(--space-2) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
-    background: var(--panel);
-  }
-
-  .input input {
-    flex: 1 1 auto;
-    min-width: 0;
-    height: var(--size-touch);
-    padding: 0 var(--space-3);
-    border: var(--hairline) solid var(--line-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    color: var(--fg);
-  }
-
-  .keys-toggle,
-  .send {
-    flex: none;
-    width: var(--size-touch);
-    height: var(--size-touch);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    border-radius: var(--radius-md);
-    background: var(--primary);
-    color: var(--primary-fg);
-    cursor: pointer;
-  }
-
-  .keys-toggle {
-    border: var(--hairline) solid var(--line-strong);
-    background: var(--raised);
-    color: var(--fg-2);
-  }
-
-  .keys-toggle:disabled {
-    opacity: 0.5;
   }
 </style>

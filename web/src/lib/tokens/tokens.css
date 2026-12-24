@@ -232,6 +232,80 @@ a {
   outline-offset: var(--ring);
 }
 
+/* The message composer (chat, phone terminal): one rounded bar, its icons and the field borderless inside. */
+.composer {
+  padding: var(--space-1);
+  border: var(--hairline) solid var(--line);
+  border-radius: calc(var(--size-touch) / 2 + var(--space-1));
+  background: var(--raised);
+  color: var(--fg);
+}
+
+.composer:focus-within {
+  border-color: var(--line-strong);
+}
+
+.composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.composer textarea,
+.composer input:not([type='file']) {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--size-touch);
+  max-height: 40dvh;
+  padding: calc((var(--size-touch) - 1.5em) / 2) var(--space-1);
+  border: 0;
+  outline: 0; /* the bar lights up instead */
+  background: transparent;
+  color: var(--fg);
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+}
+
+/* An input does not grow with its text. */
+.composer input:not([type='file']) {
+  field-sizing: fixed;
+}
+
+.composer-action {
+  flex: none;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+
+.composer-action:hover:not(:disabled),
+.composer-action[aria-pressed='true'] {
+  background: var(--line);
+  color: var(--fg);
+}
+
+.composer-action[type='submit'] {
+  color: var(--fg);
+}
+
+.composer-action.stop {
+  color: var(--danger);
+}
+
+.composer-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
