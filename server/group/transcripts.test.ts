@@ -365,3 +365,24 @@ test('the returning owner that wrote its item meanwhile still gives way to the c
   assert.deepEqual(a.group.conflicts(), []);
   assert.equal(remoteSessions(a.group).length, 0);
 });
+
+test('an old owner that wrote before it saw the takeover gets the new one, never a splice', async () => {
+  const { a, b, shared, ship } = await pair();
+  const line = (text: string) => JSON.stringify({ type: 'user', text }) + '\n';
+  const [theirs, mine] = [join(b.dir, `${ID}.jsonl`), join(a.dir, `${ID}.jsonl`)];
+  writeFileSync(theirs, line('start'));
+  b.sessions = [session(b, 'working')];
+  b.transcripts.publishSessions();
+  await ship(b, a);
+  claimSession(a.group, ID, 'a');
+  appendFileSync(mine, line('from a, a longer line than the stray one'));
+  appendFileSync(theirs, line('stray'));
+  await b.transcripts.sync(); // b has not seen the claim: its stray line reaches the folder
+  a.sessions = [session(a, 'working')];
+  a.transcripts.publishSessions();
+  await ship(a, b);
+  const want = readFileSync(mine, 'utf8');
+  assert.equal(readFileSync(join(shared, 'transcripts', 'app', `${ID}.jsonl`), 'utf8'), want);
+  assert.equal(readFileSync(theirs, 'utf8'), want);
+  assert.equal(readFileSync(`${theirs}.diverged`, 'utf8'), line('start') + line('stray'));
+});

@@ -5,7 +5,7 @@
 // both directions only append whole lines. The file is not rewritten: `claude --resume` finds it by that folder
 // name, and the old path in its entries is harmless (checked with claude 2.1.309: new entries just carry the new cwd).
 import { statSync, watch, type FSWatcher } from 'node:fs';
-import { appendFile, mkdir, open, readdir, stat } from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, rename, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import type { HandoverOffer, Session, SyncSettings, TranscriptProgress } from '../../shared/api.ts';
 import { claudeDir, encodeCwd, UUID } from '../sessions/old.ts';
@@ -28,8 +28,9 @@ export interface SessionItem {
   running?: boolean;
   /** The owner's machine shut down with this conversation open: another host may pick it up (see handovers). */
   released?: boolean;
-  /** When a host took the conversation from another one: the latest claim wins a version conflict (GroupStore.merge). */
-  claimedAt?: string;
+  /** How often a host took the conversation from another one: the later claim wins a version conflict
+   *  (GroupStore.merge). A counter, as the hosts' clocks need not agree. */
+  claim?: number;
   /** Bytes of the owner's transcript: the offset a copy elsewhere has to reach before a resume is safe. */
   size?: number;
 }
@@ -63,7 +64,7 @@ export function claimSession(group: GroupStore, claudeSessionId: string, host: s
     host,
     running: true,
     released: false,
-    claimedAt: new Date().toISOString(),
+    claim: (have.claim ?? 0) + 1,
   });
 }
 
@@ -134,13 +135,36 @@ export function continuable(
     .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }
 
+const TAIL = 4096;
+
+/** Whether `dst` is no longer the start of `src` (or the other way round): compares the last bytes both have. */
+async function diverged(src: string, dst: string, end: number): Promise<boolean> {
+  const tail = async (path: string) => {
+    const file = await open(path, 'r');
+    try {
+      const buf = Buffer.alloc(Math.min(end, TAIL));
+      await file.read(buf, 0, buf.length, end - buf.length);
+      return buf;
+    } finally {
+      await file.close();
+    }
+  };
+  return !(await tail(src)).equals(await tail(dst));
+}
+
 /**
  * Append the whole lines of `src` that `dst` lacks (a transcript only grows). A half-written last line waits for the
- * next call. Returns the bytes added.
+ * next call. `src` is the owner's side: a `dst` that went its own way (both hosts wrote before the takeover arrived)
+ * is set aside as `.diverged` and copied anew, never spliced. Returns the bytes added.
  */
 export async function pump(src: string, dst: string): Promise<number> {
   const want = (await stat(src).catch(() => null))?.size ?? 0;
-  const have = (await stat(dst).catch(() => null))?.size ?? 0;
+  let have = (await stat(dst).catch(() => null))?.size ?? 0;
+  if (have && want && (await diverged(src, dst, Math.min(have, want)).catch(() => false))) {
+    console.warn(`shub: handover: ${dst} diverged from ${src}, kept as ${dst}.diverged`);
+    await rename(dst, `${dst}.diverged`);
+    have = 0;
+  }
   if (have >= want) return 0;
   const file = await open(src, 'r').catch(() => undefined);
   if (!file) return 0;
@@ -222,7 +246,7 @@ export class Transcripts {
         hostId: this.#group.hostId,
         host: this.#deps.hostName,
         running: s.status !== 'paused' && s.status !== 'exited',
-        claimedAt: have?.claimedAt,
+        claim: have?.claim,
         // Claude keeps the transcript in the folder of the session's own cwd, a subfolder's included.
         size: statSync(join(this.#dir(s.cwd), `${s.claudeSessionId}.jsonl`), { throwIfNoEntry: false })?.size ?? 0,
       };

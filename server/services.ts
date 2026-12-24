@@ -118,6 +118,8 @@ export interface Sessions {
   setContext(id: string, context: ContextFill | null): void;
   /** Claude switched conversations (/clear, compact): remember the new id for resume. */
   setClaudeSessionId(id: string, claudeSessionId: string): void;
+  /** A fork whose own conversation id Claude has not reported yet. */
+  forking(id: string): boolean;
   /** A hook reported the mode Claude runs in (needed for "inherit", or after Shift+Tab). */
   setPermissionMode(id: string, mode: PermissionMode): void;
   /** Stop the process, keep the session; `compact` false skips the /compact that would still write the transcript. */

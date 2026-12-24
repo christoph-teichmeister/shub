@@ -240,7 +240,11 @@ export class GroupStore {
     // Two hosts wrote one conversation's item (the old owner came back before it saw the takeover): the latest
     // claim wins, nothing to ask the user.
     if (ours && order === 'conflict' && kindOf(incoming.key) === 'session') {
-      const claimed = (i: GroupItem) => (i.body as { claimedAt?: string } | null)?.claimedAt ?? '';
+      // Two claims of the same rank (both hosts took it while apart): the host id settles it the same way on both.
+      const claimed = (i: GroupItem) => {
+        const b = i.body as { claim?: number; hostId?: string } | null;
+        return b?.claim ? `${String(b.claim).padStart(9, '0')} ${b.hostId}` : '';
+      };
       if (claimed(incoming) < claimed(ours)) return 'older';
       if (claimed(incoming) > claimed(ours)) {
         incoming = { ...incoming, version: joinVersions(ours.version, incoming.version) };
@@ -415,7 +419,9 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
     onScan: async () => {
       // Another host took a conversation over: stop our process, or two Claudes write one transcript. Every scan,
       // not only after a merge: the claim may have arrived before a restart or a suspend.
-      for (const s of takenOver(group, services.sessions.list())) {
+      // A fork still carries the original's id until Claude reports its own.
+      const own = services.sessions.list().filter((s) => !services.sessions.forking(s.id));
+      for (const s of takenOver(group, own)) {
         console.log(`shub: handover ${s.claudeSessionId}: another host owns it now, pausing ${s.id}`);
         services.sessions.pause(s.id, 'group:take-over', false);
       }
@@ -453,8 +459,7 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
     if (picking.has(r.claudeSessionId) || liveHere(r.claudeSessionId)) return;
     picking.add(r.claudeSessionId);
     try {
-      for (const s of services.sessions.list())
-        if (s.claudeSessionId === r.claudeSessionId && s.status === 'paused') services.sessions.close(s.id, actor);
+      const old = services.sessions.list().filter((s) => s.claudeSessionId === r.claudeSessionId);
       const session = await services.sessions.start(
         {
           kind: 'claude',
@@ -466,6 +471,8 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
         },
         actor,
       );
+      // Only now: a start that fails leaves the row as it was.
+      for (const s of old) if (s.status === 'paused') services.sessions.close(s.id, actor);
       console.log(`shub: handover ${r.claudeSessionId}: ${takeOver ? 'continued' : 'adopted'} as ${session.id}`);
       return session;
     } finally {
