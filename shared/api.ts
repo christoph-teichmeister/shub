@@ -420,6 +420,8 @@ export interface BotProfile {
   project: string;
   /** Of bot.json. */
   version: string;
+  /** Missing from a machine on an older shub. */
+  name?: string;
   role: BotFile;
   memory: BotFile[];
   /** As in bot.json, else the default. */

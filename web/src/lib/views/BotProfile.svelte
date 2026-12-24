@@ -1,17 +1,24 @@
 <!-- A bot's profile: what is in its folder, editable. Its figure on a stage in its own colour, one topic per tab.
-     A page (#/bot/<slug>/profile) and, with `panel`, the left panel of the bot page. -->
+     A page (#/bot/<slug>/profile) and, with `panel`, the left panel of the bot page. Every field saves itself. -->
+<script module lang="ts">
+  /** Saves run one after the other per bot, also those still under way when its page was left. */
+  const queues = new Map<string, Promise<unknown>>();
+</script>
+
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
+  import { Field, type FieldOptions } from '../autosave.svelte.ts';
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
   import { WEEKDAYS, type BotCheckEdit, type BotFile, type BotHours, type BotProfile } from '../../../../shared/api.ts';
   import Button from '../components/Button/Button.svelte';
   import Checkbox from '../components/Checkbox/Checkbox.svelte';
-  import IconButton from '../components/IconButton/IconButton.svelte';
   import Icon from '../components/Icon/Icon.svelte';
   import TextField from '../components/TextField/TextField.svelte';
-  import Preview from '../components/NotesPanel/Preview.svelte';
   import { botState } from '../bots.ts';
   import ConfirmDialog, { type Confirm } from './Main/ConfirmDialog.svelte';
   import { api } from '../stores/api.ts';
+  import { selectedOrigin } from '../stores/device.ts';
   import { href } from '../stores/router.svelte.ts';
   import { app, loadBots } from '../stores/state.svelte.ts';
   import { toast, toastError } from '../stores/toasts.svelte.ts';
@@ -19,12 +26,16 @@
 
   let { slug, panel = false }: { slug: string; panel?: boolean } = $props();
 
-  const bot = $derived(app.bots.find((b) => b.slug === slug));
+  // Both pages remount for another bot or machine: what was typed here is only ever saved where it was typed.
+  const id = untrack(() => slug);
+  const origin = selectedOrigin();
+  const earlier = queues.get(id);
+
+  const bot = $derived(app.bots.find((b) => b.slug === id));
   const project = $derived(app.projects.find((p) => p.id === bot?.projectId));
   let profile = $state<BotProfile>();
   let failed = $state('');
   let confirm = $state<Confirm | null>(null);
-  let saving = $state(false);
 
   const TABS = [
     ['role', 'Role'],
@@ -50,110 +61,185 @@
     const lit = (v: number) => Math.min(255, Math.round(v * k));
     accent = a > 200 ? `rgb(${lit(r)} ${lit(green)} ${lit(b)})` : undefined;
   }
-  // One thing is edited at a time; its `base` is what the edit started from, so a change meanwhile is noticed.
-  let edit = $state<
-    | { kind: 'name'; base: string; name: string }
-    | { kind: 'file'; path: string; base: string | null; text: string }
-    | { kind: 'new'; name: string; text: string }
-    | { kind: 'hours'; base: string; hours: BotHours }
-    | { kind: 'checks'; base: string; checks: BotCheckEdit[] }
-    | null
-  >(null);
+  const FILE_MAX = 200_000;
+  const fields = new SvelteMap<string, Field<any>>();
+  const nameField = $derived(fields.get('name') as Field<string> | undefined);
+  const hoursField = $derived(fields.get('hours') as Field<BotHours> | undefined);
+  const checksField = $derived(fields.get('checks') as Field<BotCheckEdit[]> | undefined);
 
-  // With tabs an open edit can be out of sight, so replacing a changed one asks first.
-  let opened = '';
-  function start(next: NonNullable<typeof edit>) {
-    const open = () => {
-      opened = JSON.stringify(next);
-      edit = next;
-    };
-    if (!edit || JSON.stringify(edit) === opened) return open();
-    const what = edit.kind === 'file' ? edit.path : edit.kind === 'new' ? 'the new file' : `the ${edit.kind}`;
-    confirm = {
-      title: `Discard your changes to ${what}?`,
-      body: 'They are not saved yet.',
-      action: 'Discard',
-      danger: true,
-      run: open,
-    };
+  // The memory file on show, and the name of the one being created.
+  let picked = $state('');
+  let newName = $state<string>();
+  // One that was deleted on disk under unsaved text stays listed: the text is not lost.
+  const memory = $derived([
+    ...new Set([
+      ...(profile?.memory.map((f) => f.path) ?? []),
+      ...[...fields.keys()].filter((k) => k.startsWith('file:memory/')).map((k) => k.slice('file:'.length)),
+    ]),
+  ]);
+  const shown = $derived(memory.includes(picked) ? picked : memory[0]);
+
+  const call = async <T = unknown,>(name: Parameters<typeof api>[0], options: Parameters<typeof api>[1] = {}) =>
+    api<T>(name, { ...options, origin: await origin, params: { slug: id } });
+
+  function queue<T>(run: () => Promise<T>): Promise<T> {
+    const next = (queues.get(id) ?? Promise.resolve()).then(run);
+    queues.set(
+      id,
+      next.catch(() => {}),
+    );
+    return next;
   }
 
-  // The memory file on show; null shows the new file being written, if there is one.
-  let picked = $state<string | null>('');
-  const writing = $derived(edit?.kind === 'new' && picked === null);
-  const shown = $derived(profile?.memory.find((f) => f.path === picked) ?? profile?.memory[0]);
-
-  // Only the newest answer counts: an older one would hand the next edit a stale base.
+  // Only the newest answer counts: an older one would hand the next save a stale base.
   let asked = 0;
   async function load() {
+    await earlier;
     const n = ++asked;
     try {
-      const next = await api<BotProfile>('botProfile', { params: { slug } });
+      const next = await call<BotProfile>('botProfile');
       if (n !== asked) return;
       profile = next;
+      take(next);
       failed = '';
     } catch (err) {
       if (n === asked) failed = (err as Error).message;
     }
   }
-  // Again when the bots change (a new heartbeat report): an open edit keeps its own text and base.
+  // Again when the bots change (a new heartbeat report): unsaved fields keep their own value.
   $effect(() => {
     void app.bots;
-    void load();
+    untrack(() => void load());
   });
 
-  /** `done`: this ends the open edit. A picture or a delete must not throw away text being typed elsewhere. */
-  async function change(run: () => Promise<unknown>, done = false) {
-    saving = true;
-    try {
-      await run();
-      if (done) edit = null;
-      await Promise.all([load(), loadBots()]);
-    } catch (err) {
-      toastError(err);
-      await load();
-    } finally {
-      saving = false;
-    }
+  function field<T>(
+    key: string,
+    disk: T,
+    options: Pick<FieldOptions<T>, 'send' | 'key' | 'invalid'> & { delay?: number },
+  ) {
+    const found = fields.get(key);
+    if (found) found.take(disk);
+    else fields.set(key, new Field(disk, { delay: 800, reload: load, queue, ...options }));
   }
 
-  const putFile = (path: string, text: string, base: string | null) =>
-    change(() => api('botFileSave', { params: { slug }, body: { path, text, base } }), true);
-  const patch = (body: { base: string; name?: string; hours?: BotHours; checks?: BotCheckEdit[] }) =>
-    change(() => api('botSave', { params: { slug }, body }), true);
+  const versionOf = (path: string) =>
+    (path === 'bot.md' ? profile!.role : profile!.memory.find((f) => f.path === path))?.version ?? null;
 
-  function save() {
-    if (edit?.kind === 'name') void patch({ base: edit.base, name: edit.name });
-    else if (edit?.kind === 'hours') void patch({ base: edit.base, hours: $state.snapshot(edit.hours) });
-    else if (edit?.kind === 'checks') void patch({ base: edit.base, checks: $state.snapshot(edit.checks) });
-    else if (edit?.kind === 'file') void putFile(edit.path, edit.text, edit.base);
-    else if (edit?.kind === 'new') {
-      const name = edit.name.trim();
-      const path = `memory/${name.endsWith('.md') ? name : `${name}.md`}`;
-      void putFile(path, edit.text, null).then(() => {
-        if (!edit) picked = path;
+  const patch = (body: { name?: string; hours?: BotHours; checks?: BotCheckEdit[] }) =>
+    call('botSave', { body: { base: profile!.version, ...body } });
+
+  function take(next: BotProfile) {
+    field<string>('name', next.name ?? bot?.name ?? id, {
+      key: (name) => name.trim(),
+      invalid: (name) => (name.trim() ? '' : 'a bot needs a name'),
+      send: async (name) => {
+        await patch({ name: name.trim() });
+        await loadBots();
+      },
+    });
+    field<BotHours>('hours', next.hours, {
+      key: ({ days, from, to }) => JSON.stringify([days, from, to]),
+      invalid: ({ days, from, to }) =>
+        !days.length
+          ? 'pick at least one day'
+          : !from || !to
+            ? 'enter both times'
+            : from >= to
+              ? 'the start has to be before the end'
+              : '',
+      send: (hours) => patch({ hours }),
+    });
+    field<BotCheckEdit[]>(
+      'checks',
+      next.checks.map(({ name, command }) => ({ name, command })),
+      {
+        key: (checks) => JSON.stringify(checks.map((c) => [c.name.trim(), c.command.trim()])),
+        invalid: (checks) =>
+          checks.some((c) => !c.name.trim() || !c.command.trim())
+            ? 'each check needs a name and a command'
+            : new Set(checks.map((c) => c.name.trim())).size < checks.length
+              ? 'two checks have the same name'
+              : '',
+        send: (checks) => patch({ checks }),
+        // These are shell commands shub runs by itself: a half-typed one must never be saved.
+        delay: 0,
+      },
+    );
+    const files = [next.role, ...next.memory];
+    for (const { path, text, tooLarge } of files) {
+      if (tooLarge) continue;
+      field<string>(`file:${path}`, text, {
+        key: (value) => value,
+        invalid: (value) => (new Blob([value]).size > FILE_MAX ? 'the text is too long' : ''),
+        send: (value) => call('botFileSave', { body: { path, text: value, base: versionOf(path) } }),
       });
     }
+    for (const [key, gone] of fields) {
+      if (!key.startsWith('file:') || files.some((f) => `file:${f.path}` === key)) continue;
+      if (gone.dirty) gone.take('');
+      else fields.delete(key);
+    }
   }
 
-  const remove = (file: BotFile) =>
+  /** `keepChecks`: leaves the commands, which are only saved once the user has left them. */
+  const flush = (keepChecks = false) =>
+    Promise.all([...fields].filter(([key]) => !(keepChecks && key === 'checks')).map(([, f]) => f.save()));
+  const unsaved = () => [...fields.values()].some((f) => f.dirty);
+
+  onDestroy(() => {
+    void flush().then(() => {
+      if (unsaved()) toast(`Some changes to ${nameField?.value ?? id} were not saved`, 'error');
+    });
+  });
+
+  function show(next: typeof tab) {
+    tab = next;
+    void flush().then(load);
+  }
+
+  async function change(run: () => Promise<unknown>) {
+    try {
+      await queue(run);
+    } catch (err) {
+      toastError(err);
+    }
+    await Promise.all([load(), loadBots()]);
+  }
+
+  const remove = (path: string) =>
     (confirm = {
-      title: `Delete ${file.path}?`,
+      title: `Delete ${path}?`,
       body: 'The bot forgets what is in it. This cannot be undone here.',
       action: 'Delete',
       danger: true,
       run: () => {
-        if (edit?.kind === 'file' && edit.path === file.path) edit = null;
-        void change(() => api('botFileDelete', { params: { slug }, query: { path: file.path, base: file.version! } }));
+        fields.get(`file:${path}`)?.stop();
+        void change(async () => {
+          const base = versionOf(path);
+          if (base) await call('botFileDelete', { query: { path, base } });
+          fields.delete(`file:${path}`);
+        });
       },
     });
+
+  function create(event: SubmitEvent) {
+    event.preventDefault();
+    const name = newName?.trim();
+    if (!name) return;
+    const path = `memory/${name.endsWith('.md') ? name : `${name}.md`}`;
+    void change(async () => {
+      await call('botFileSave', { body: { path, text: '', base: null } });
+      picked = path;
+      newName = undefined;
+    });
+  }
 
   function upload(input: HTMLInputElement) {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
     if (file.size > 256 * 1024) return void toast('An avatar has at most 256 KB', 'error');
-    void change(() => api('botAvatar', { params: { slug }, body: file }));
+    void change(() => call('botAvatar', { body: file }));
   }
 
   const dayName = (day: string) => day[0].toUpperCase() + day.slice(1);
@@ -165,30 +251,36 @@
   const when = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
 </script>
 
-{#snippet actions()}
-  <div class="actions">
-    <Button size="sm" variant="ghost" onclick={() => (edit = null)}>Cancel</Button>
-    <Button size="sm" variant="primary" disabled={saving} onclick={save}>Save</Button>
+<!-- What happened to a field: nothing to press unless the disk changed under it. -->
+{#snippet note(f: Field<any>)}
+  <div class="note" role={f.error || f.theirs ? 'alert' : 'status'}>
+    {#if f.theirs}
+      <span class="warn">Changed on disk meanwhile. Yours is not saved.</span>
+      <Button size="sm" onclick={() => f.takeTheirs()}>Load the file's version</Button>
+      <Button size="sm" variant="ghost" onclick={() => f.keepMine()}>Overwrite with mine</Button>
+    {:else if f.error || f.hint}
+      <span class="warn">Not saved: {f.error || f.hint}</span>
+    {:else if f.saving}
+      <span class="muted">Saving…</span>
+    {:else if f.saved}
+      <span class="muted">Saved</span>
+    {/if}
   </div>
 {/snippet}
 
-{#snippet file(f: BotFile)}
-  {#if edit?.kind === 'file' && edit.path === f.path}
-    <TextField label={f.path} mono rows={16} bind:value={edit.text} />
-    {@render actions()}
-  {:else}
-    <span class="path">{f.path}</span>
-    {#if f.tooLarge}
-      <p class="muted">Too long to show here.</p>
-    {:else}
-      {#if f.path.endsWith('.md')}<Preview md={f.text} bare />{:else}<pre>{f.text}</pre>{/if}
-      <div class="actions">
-        {#if f.path !== 'bot.md'}<Button size="sm" variant="ghost" onclick={() => remove(f)}>Delete</Button>{/if}
-        <Button size="sm" onclick={() => start({ kind: 'file', path: f.path, base: f.version, text: f.text })}
-          >Edit</Button
-        >
-      </div>
+{#snippet file(path: string)}
+  {@const f = fields.get(`file:${path}`) as Field<string> | undefined}
+  {#if f}
+    <div class="group" oninput={() => f.typed()} onfocusout={() => void f.save()}>
+      <TextField label={path} mono rows={16} bind:value={f.value} />
+      {@render note(f)}
+    </div>
+    {#if path !== 'bot.md'}
+      <div class="actions"><Button size="sm" variant="ghost" onclick={() => remove(path)}>Delete</Button></div>
     {/if}
+  {:else}
+    <span class="path">{path}</span>
+    <p class="muted">Too long to show here.</p>
   {/if}
 {/snippet}
 
@@ -219,18 +311,22 @@
               onchange={(e) => upload(e.currentTarget)}
             />
           </label>
-          {#if edit?.kind === 'name'}
-            <TextField label="Name" maxlength={40} bind:value={edit.name} />
-            {@render actions()}
-          {:else}
-            <h1>{bot.name}</h1>
+          {#if nameField}
+            <div class="group" oninput={() => nameField.typed()} onfocusout={() => void nameField.save()}>
+              <!-- svelte-ignore a11y_missing_content (the input's value is the heading) -->
+              <h1>
+                <input
+                  class="name"
+                  aria-label="Name"
+                  maxlength="40"
+                  bind:value={nameField.value}
+                  onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                />
+              </h1>
+              {@render note(nameField)}
+            </div>
           {/if}
           <p>Project: <span class="mono">{project?.name ?? `${profile.project} (not on this machine)`}</span></p>
-          {#if edit?.kind !== 'name'}
-            <Button size="sm" onclick={() => start({ kind: 'name', base: profile!.version, name: bot.name })}
-              >Rename</Button
-            >
-          {/if}
         </section>
       {/if}
     </div>
@@ -240,155 +336,123 @@
         <p class="muted pane">{failed || 'Loading…'}</p>
       {:else}
         <div class="tabs" role="tablist" tabindex="-1" aria-label="Profile" onkeydown={tabKeys}>
-          {#each TABS as [id, label] (id)}
+          {#each TABS as [key, label] (key)}
             <button
               type="button"
               role="tab"
-              id="tab-{id}"
-              aria-selected={tab === id}
+              id="tab-{key}"
+              aria-selected={tab === key}
               aria-controls="pane-profile"
-              tabindex={tab === id ? 0 : -1}
-              aria-label={id === 'checks' && failing ? `${label}, a check is failing` : undefined}
-              onclick={() => (tab = id)}
+              tabindex={tab === key ? 0 : -1}
+              aria-label={key === 'checks' && failing ? `${label}, a check is failing` : undefined}
+              onclick={() => show(key)}
             >
               {label}
-              {#if id === 'checks' && failing}<span class="lamp bad" aria-hidden="true"></span>{/if}
+              {#if key === 'checks' && failing}<span class="lamp bad" aria-hidden="true"></span>{/if}
             </button>
           {/each}
         </div>
 
         <div class="pane" role="tabpanel" id="pane-profile" aria-labelledby="tab-{tab}">
           {#if tab === 'role'}
-            {@render file(profile.role)}
+            {@render file('bot.md')}
           {:else if tab === 'memory'}
             <div class="memory">
               <div class="files">
-                {#each profile.memory as f (f.path)}
-                  <button
-                    type="button"
-                    aria-current={!writing && shown?.path === f.path}
-                    onclick={() => (picked = f.path)}>{f.path.slice('memory/'.length)}</button
+                {#each memory as path (path)}
+                  <button type="button" aria-current={shown === path} onclick={() => (picked = path)}
+                    >{path.slice('memory/'.length)}</button
                   >
                 {/each}
-                <Button
-                  size="sm"
-                  icon="plus"
-                  onclick={() => {
-                    if (edit?.kind === 'new') return void (picked = null);
-                    picked = null;
-                    start({ kind: 'new', name: '', text: '' });
-                  }}>New file</Button
-                >
+                <Button size="sm" icon="plus" onclick={() => (newName ??= '')}>New file</Button>
               </div>
               <div class="reader">
-                {#if writing && edit?.kind === 'new'}
-                  <TextField label="File name" mono placeholder="notes.md" bind:value={edit.name} />
-                  <TextField label="Text" mono rows={10} bind:value={edit.text} />
-                  {@render actions()}
-                {:else if shown}
-                  {@render file(shown)}
+                {#if newName !== undefined}
+                  <form class="row" onsubmit={create}>
+                    <TextField label="File name" mono placeholder="notes.md" bind:value={newName} />
+                    <Button size="sm" type="submit" disabled={!newName.trim()}>Create</Button>
+                  </form>
+                {/if}
+                {#if shown}
+                  {#key shown}{@render file(shown)}{/key}
                 {:else}
                   <p class="muted">Nothing yet.</p>
                 {/if}
               </div>
             </div>
-          {:else if tab === 'hours'}
-            {#if edit?.kind === 'hours'}
+          {:else if tab === 'hours' && hoursField}
+            <div class="group" oninput={() => hoursField.typed()} onfocusout={() => void hoursField.save()}>
               <div class="row">
                 {#each WEEKDAYS as day (day)}
                   <Checkbox
                     label={dayName(day)}
-                    checked={edit.hours.days.includes(day)}
-                    onchange={(e) => edit?.kind === 'hours' && toggleDay(edit.hours, day, e.currentTarget.checked)}
+                    checked={hoursField.value.days.includes(day)}
+                    onchange={(e) => toggleDay(hoursField.value, day, e.currentTarget.checked)}
                   />
                 {/each}
               </div>
               <div class="row">
-                <TextField label="From" type="time" bind:value={edit.hours.from} />
-                <TextField label="To" type="time" bind:value={edit.hours.to} />
+                <TextField label="From" type="time" bind:value={hoursField.value.from} />
+                <TextField label="To" type="time" bind:value={hoursField.value.to} />
               </div>
-              {@render actions()}
-            {:else}
-              <p class="big">{profile.hours.from}–{profile.hours.to}</p>
-              <ul class="week">
-                {#each WEEKDAYS as day (day)}
-                  {@const on = profile.hours.days.includes(day)}
-                  <li class:on>{dayName(day)}<span class="visually-hidden">{on ? ': working' : ': off'}</span></li>
-                {/each}
-              </ul>
-              <div class="actions">
-                <Button
-                  size="sm"
-                  onclick={() =>
-                    start({ kind: 'hours', base: profile!.version, hours: $state.snapshot(profile!.hours) })}
-                  >Edit hours</Button
-                >
-              </div>
-            {/if}
-          {:else if tab === 'checks'}
-            {#if edit?.kind === 'checks'}
-              <p class="warn">These commands run by themselves on this machine, as you, without asking.</p>
-              {#each edit.checks as check, i (i)}
-                <div class="check">
-                  <TextField label="Name" maxlength={40} bind:value={check.name} />
-                  <TextField label="Command" mono rows={2} bind:value={check.command} />
-                  <div class="actions">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onclick={() => edit?.kind === 'checks' && edit.checks.splice(i, 1)}>Remove check</Button
-                    >
-                  </div>
-                </div>
-              {/each}
-              <div class="row">
-                <Button
-                  size="sm"
-                  icon="plus"
-                  onclick={() => edit?.kind === 'checks' && edit.checks.push({ name: '', command: '' })}
-                  >Add check</Button
-                >
-              </div>
-              {@render actions()}
-            {:else}
+              {@render note(hoursField)}
+            </div>
+          {:else if tab === 'checks' && checksField}
+            <p class="warn">
+              These commands run by themselves on this machine, as you, without asking. A change is saved when you leave
+              the field.
+            </p>
+            <!-- Leaving the window (to copy a command) is not leaving the field. -->
+            <div
+              class="group"
+              oninput={() => checksField.typed()}
+              onfocusout={() => document.hasFocus() && void checksField.save()}
+            >
               <div class="list">
-                {#each profile.checks as check (check.name)}
+                {#each checksField.value as check, i (i)}
+                  {@const run = profile.checks.find((c) => c.name === check.name)}
                   <div class="check">
                     <strong
-                      ><span class="lamp" class:ok={!check.fails && check.lines} class:bad={check.fails}
-                      ></span>{check.name}</strong
+                      ><span class="lamp" class:ok={run && !run.fails && run.lines} class:bad={run?.fails}
+                      ></span>{check.name || 'New check'}</strong
                     >
-                    <code>{check.command}</code>
-                    {#if check.fails}
-                      <p class="warn">Failed {check.fails}× in a row.</p>
-                    {:else if check.lines}
+                    <TextField label="Name" maxlength={40} bind:value={check.name} />
+                    <TextField label="Command" mono rows={2} maxlength={2000} bind:value={check.command} />
+                    {#if run?.fails}
+                      <p class="warn">Failed {run.fails}× in a row.</p>
+                    {:else if run?.lines}
                       <details>
-                        {@render more(
-                          `Last output: ${check.lines.length} ${check.lines.length === 1 ? 'line' : 'lines'}`,
-                        )}
-                        <pre>{check.lines.join('\n')}</pre>
+                        {@render more(`Last output: ${run.lines.length} ${run.lines.length === 1 ? 'line' : 'lines'}`)}
+                        <pre>{run.lines.join('\n')}</pre>
                       </details>
                     {:else}
                       <p class="muted">No result yet.</p>
                     {/if}
+                    <div class="actions">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onclick={() => {
+                          checksField.value.splice(i, 1);
+                          void checksField.save();
+                        }}>Remove check</Button
+                      >
+                    </div>
                   </div>
                 {:else}
                   <p class="muted">No checks.</p>
                 {/each}
               </div>
-              {#if profile.checks.length}<p class="muted">Woken today: {profile.wakesToday}×</p>{/if}
-              <div class="actions">
-                <Button
-                  size="sm"
-                  onclick={() =>
-                    start({
-                      kind: 'checks',
-                      base: profile!.version,
-                      checks: profile!.checks.map(({ name, command }) => ({ name, command })),
-                    })}>Edit checks</Button
-                >
-              </div>
-            {/if}
+              {#if checksField.value.length < 20}
+                <div class="row">
+                  <Button size="sm" icon="plus" onclick={() => checksField.value.push({ name: '', command: '' })}
+                    >Add check</Button
+                  >
+                </div>
+              {/if}
+              {@render note(checksField)}
+            </div>
+            {#if profile.checks.length}<p class="muted">Woken today: {profile.wakesToday}×</p>{/if}
           {:else}
             <div class="list">
               {#each profile.reports as report (report.at)}
@@ -410,6 +474,16 @@
 
 <ConfirmDialog bind:confirm />
 
+<svelte:window
+  onpagehide={() => void flush(true)}
+  onbeforeunload={(e) => {
+    if (!unsaved()) return;
+    void flush(true);
+    e.preventDefault();
+  }}
+/>
+<svelte:document onvisibilitychange={() => document.hidden && void flush(true)} />
+
 <style>
   .profile {
     height: 100%;
@@ -417,6 +491,17 @@
     overflow-y: auto;
     background: var(--bg);
     container-type: inline-size;
+  }
+
+  /* The header stays where it is on every tab: a scrollbar that comes and goes would shift it sideways... */
+  .page {
+    height: 100%;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .page > * {
+    flex-shrink: 0;
   }
 
   .layout {
@@ -497,15 +582,45 @@
     overflow-wrap: anywhere;
   }
 
+  .name {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-bottom: var(--hairline) solid transparent;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: center;
+    text-overflow: ellipsis;
+  }
+
+  .name:hover,
+  .name:focus {
+    border-bottom-color: var(--line-strong);
+  }
+
+  /* Always as high as one line of text, so "Saved" moves nothing. */
+  .note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: calc(var(--text-sm) * 1.5);
+    font-size: var(--text-sm);
+  }
+
   p,
   ul {
     margin: 0;
   }
 
+  /* ...and a short tab would pull a scrolled page back down, so every tab is at least a screen high. */
   .content {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    min-height: 100dvh;
   }
 
   .tabs {
@@ -542,7 +657,8 @@
 
   .pane,
   .reader,
-  .list {
+  .list,
+  .group {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
@@ -599,38 +715,6 @@
     gap: var(--space-2);
   }
 
-  .big {
-    font-size: var(--text-display);
-    font-weight: var(--weight-semibold);
-    font-variant-numeric: tabular-nums;
-    line-height: var(--leading-tight);
-  }
-
-  .week {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: var(--space-1);
-    max-width: var(--size-login);
-    padding: 0;
-    list-style: none;
-  }
-
-  .week li {
-    padding: var(--space-1-5) 0;
-    border: var(--hairline) solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    color: var(--muted);
-    font-size: var(--text-xs);
-    text-align: center;
-  }
-
-  .week li.on {
-    border-color: var(--primary);
-    background: var(--primary);
-    color: var(--primary-fg);
-    font-weight: var(--weight-semibold);
-  }
-
   .check {
     display: flex;
     flex-direction: column;
@@ -647,6 +731,12 @@
     align-items: center;
     gap: var(--space-2);
     overflow-wrap: anywhere;
+  }
+
+  .who > .group {
+    align-items: center;
+    width: 100%;
+    gap: var(--space-1);
   }
 
   .lamp {
@@ -697,19 +787,14 @@
 
   .path,
   .mono,
-  code,
   pre {
     font-family: var(--font-mono);
     overflow-wrap: anywhere;
   }
 
-  code,
   pre {
     font-size: var(--text-sm);
     white-space: pre-wrap;
-  }
-
-  pre {
     max-height: 40vh;
     margin: 0;
     overflow: auto;
@@ -729,6 +814,8 @@
   @container (width >= 50rem) {
     .page {
       display: grid;
+      overflow: hidden;
+      scrollbar-gutter: auto;
       grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
       grid-template-rows: minmax(0, 1fr);
       height: 100%;
@@ -751,6 +838,7 @@
     }
 
     .page .content {
+      min-height: 0;
       overflow-y: auto;
     }
 

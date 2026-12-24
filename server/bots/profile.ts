@@ -100,6 +100,7 @@ export function botProfile(bot: BotFolder, stateDir: string, now = new Date()): 
   return {
     project: bot.project,
     version: hash(json),
+    name: bot.name,
     hours: bot.hours ?? DEFAULT_BOT_HOURS,
     role: readFile(bot, 'bot.md'),
     memory: memoryFiles(bot).map((path) => readFile(bot, path)),
@@ -133,8 +134,7 @@ function write(file: string, data: string | Buffer): void {
 /** 409 unless the file still is what the user edited (`base` null: it did not exist). */
 function unchanged(file: string, base: unknown): void {
   const current = stat(file) ? hash(readFileSync(file)) : null;
-  if (current !== base)
-    throw new HttpError(409, 'the file changed meanwhile: copy your text, cancel and edit it again');
+  if (current !== base) throw new HttpError(409, 'the file changed meanwhile');
 }
 
 export function saveFile(bot: BotFolder, path: unknown, text: unknown, base: unknown): void {
