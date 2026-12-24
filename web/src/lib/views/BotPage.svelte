@@ -61,7 +61,7 @@
 {#snippet profile()}
   <div class="scroll">
     <div class="links">
-      <a href={href('bot', slug, 'profile')}>Edit profile</a>
+      <a href={href('bot', slug, 'profile')}>Full profile</a>
       {#if session}<a href={sessionHref(session)}>Open session</a>{/if}
     </div>
     <BotProfile {slug} panel />
@@ -179,6 +179,9 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+
+    /* A scrollbar that comes and goes with the profile's tabs must not shift its header. */
+    scrollbar-gutter: stable;
   }
 
   /* The panel is narrow: the profile page's own scrolling and margins give way to the panel's. */

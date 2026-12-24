@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { chromium, expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import type { Approval, ProjectView, Session } from '../shared/api.ts';
 import { contrastRatio } from '../web/src/lib/tokens/contrast.ts';
 
@@ -2626,9 +2626,11 @@ for (const [device, size] of [
     await page.screenshot({ path: `test-results/bots-${device}.png` });
 
     await page.getByRole('button', { name: 'New bot' }).click();
-    await page.getByRole('textbox', { name: 'Name' }).fill('Bo Peep');
-    await expect(page.getByRole('textbox', { name: 'Id' })).toHaveValue('bo-peep');
-    await page.getByRole('button', { name: 'Create' }).click();
+    // Scoped to the dialog: the bot's profile beside it has a Name field too.
+    const create = page.getByRole('form', { name: 'New bot' });
+    await create.getByRole('textbox', { name: 'Name' }).fill('Bo Peep');
+    await expect(create.getByRole('textbox', { name: 'Id' })).toHaveValue('bo-peep');
+    await create.getByRole('button', { name: 'Create' }).click();
     await expect
       .poll(() => calls.find((c) => c.method === 'POST' && c.path === '/api/bots')?.body)
       .toMatchObject({
@@ -2926,47 +2928,136 @@ test('a question card under a long chat shows all options without scrolling insi
   expect(await form.locator('xpath=ancestor::div[contains(@class,"prompts")]').evaluate(hidden)).toBeLessThanOrEqual(1);
 });
 
-test('a bot profile shows one topic per tab, keeps a draft across them and fits a phone', async ({ page }) => {
-  const role = { path: 'bot.md', text: 'Waters the greenhouse.', version: 'r1' };
-  const { errors, calls } = await mockApi(page, {
-    '/api/bots': [{ slug: 'mira', name: 'Mira', projectId: 'ai-portal', decisions: 0 }],
-    '/api/bots/mira/profile': {
-      project: 'ai-portal',
-      version: 'v1',
-      role,
-      memory: [{ path: 'memory/beds.md', text: 'Bed A is thirsty.', version: 'm1' }],
-      hours: { days: ['mon', 'fri'], from: '08:00', to: '16:00' },
-      checks: [{ name: 'Frost', command: './frost.sh', fails: 3, lines: null }],
-      wakesToday: 2,
-      reports: [{ at: '2026-10-19T09:00:00Z', text: 'Bed B is dry.' }],
-    },
-  });
+const profileMocks = () => ({
+  '/api/bots': [{ slug: 'mira', name: 'Mira', projectId: 'ai-portal', decisions: 0 }],
+  '/api/bots/mira/profile': {
+    project: 'ai-portal',
+    version: 'v1',
+    name: 'Mira',
+    role: { path: 'bot.md', text: 'Waters the greenhouse.', version: 'r1' },
+    memory: [{ path: 'memory/beds.md', text: 'Bed A is thirsty.', version: 'm1' }],
+    hours: { days: ['mon', 'fri'], from: '08:00', to: '16:00' },
+    checks: [{ name: 'Frost', command: './frost.sh', fails: 3, lines: null }],
+    wakesToday: 2,
+    reports: [{ at: '2026-10-19T09:00:00Z', text: 'Bed B is dry.' }],
+  },
+});
+const writes = (calls: { method: string; path: string; body: unknown }[]) =>
+  calls.filter((c) => c.method !== 'GET' && c.path.startsWith('/api/bots/mira')).map((c) => c.body as any);
+
+test('a bot profile saves its fields by itself, never a half-typed or invalid one', async ({ page }) => {
+  const { errors, calls } = await mockApi(page, profileMocks());
   await page.goto('/#/bot/mira/profile');
   await expect(page.getByRole('heading', { name: 'Mira' })).toBeVisible();
-  await expect(page.getByText('Waters the greenhouse.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Save|Edit|Rename|Cancel)/ })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Heartbeat checks, a check is failing' })).toBeVisible();
 
+  await page.getByRole('textbox', { name: 'bot.md' }).fill('Waters everything.');
+  await expect.poll(() => writes(calls)).toEqual([{ path: 'bot.md', text: 'Waters everything.', base: 'r1' }]);
+  calls.length = 0;
+
+  // A tab switch does not wait for the debounce.
   await page.getByRole('tab', { name: 'Memory' }).click();
-  await expect(page.getByText('Bed A is thirsty.')).toBeVisible();
-  await page.getByRole('button', { name: 'New file' }).click();
-  await page.getByLabel('File name').fill('herbs');
+  await page.getByRole('textbox', { name: 'memory/beds.md' }).fill('Bed A is fine.');
   await page.getByRole('tab', { name: 'Working hours' }).click();
-  await expect(page.getByText('08:00–16:00')).toBeVisible();
-  // The draft is out of sight here: another edit asks before it replaces it.
-  await page.getByRole('button', { name: 'Edit hours' }).click();
-  await expect(page.getByText('Discard your changes to the new file?')).toBeVisible();
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  expect(writes(calls)).toEqual([{ path: 'memory/beds.md', text: 'Bed A is fine.', base: 'm1' }]);
+  calls.length = 0;
+
+  await page.getByRole('tab', { name: 'Memory' }).click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect.poll(() => calls.filter((c) => c.method === 'DELETE').length).toBe(1);
+  await page.getByRole('tab', { name: 'Working hours' }).click();
+  calls.length = 0;
+
+  await page.getByLabel('From').fill('18:00');
+  await expect(page.getByText('Not saved: the start has to be before the end')).toBeVisible();
   await page.getByRole('tab', { name: 'Recent reports' }).click();
   await page.locator('summary').click();
   await expect(page.getByText('Bed B is dry.')).toBeVisible();
-  await page.getByRole('tab', { name: 'Memory' }).click();
-  await expect(page.getByLabel('File name')).toHaveValue('herbs');
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect.poll(() => calls.find((c) => c.method !== 'GET' && c.path.includes('/bots/mira'))?.body).toBeTruthy();
+  await page.getByRole('tab', { name: 'Working hours' }).click();
+  await expect(page.getByLabel('From')).toHaveValue('18:00');
+  expect(writes(calls)).toEqual([]);
+  await page.getByLabel('From').fill('09:00');
+  await expect.poll(() => writes(calls).at(-1)?.hours).toEqual({ days: ['mon', 'fri'], from: '09:00', to: '16:00' });
+  calls.length = 0;
 
-  await page.setViewportSize({ width: 390, height: 780 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // A command shub runs by itself: not while it is being typed, only once the field is left.
+  await page.getByRole('tab', { name: 'Heartbeat checks' }).click();
+  await page.getByRole('textbox', { name: 'Command' }).fill('./frost.sh --all');
+  await page.waitForTimeout(1200);
+  expect(writes(calls)).toEqual([]);
+  // Leaving the page does not lose it.
+  await page.evaluate(() => (location.hash = '#/bots'));
+  await expect.poll(() => writes(calls).at(-1)?.checks).toEqual([{ name: 'Frost', command: './frost.sh --all' }]);
   expect(errors).toEqual([]);
+});
+
+test('a bot file changed on disk is not overwritten unasked, and typing survives a refresh', async ({ page }) => {
+  const mocks: Record<string, any> = profileMocks();
+  const { calls } = await mockApi(page, mocks);
+  await page.goto('/#/bot/mira/profile');
+  const role = page.getByRole('textbox', { name: 'bot.md' });
+  await expect(role).toHaveValue('Waters the greenhouse.');
+
+  // Untouched text follows the disk.
+  const disk = (text: string, version: string) =>
+    (mocks['/api/bots/mira/profile'] = {
+      ...profileMocks()['/api/bots/mira/profile'],
+      role: { path: 'bot.md', text, version },
+    });
+  disk('The bot wrote this.', 'r2');
+  await page.getByRole('tab', { name: 'Role' }).click();
+  await expect(role).toHaveValue('The bot wrote this.');
+
+  disk('The bot wrote again.', 'r3');
+  mocks['PUT /api/bots/mira/file'] = { status: 409, json: { error: 'the file changed meanwhile' } };
+  await role.fill('Mine.');
+  await expect(page.getByText('Changed on disk meanwhile.')).toBeVisible();
+  await expect(role).toHaveValue('Mine.');
+  expect(writes(calls)).toEqual([{ path: 'bot.md', text: 'Mine.', base: 'r2' }]);
+
+  delete mocks['PUT /api/bots/mira/file'];
+  await page.getByRole('button', { name: 'Overwrite with mine' }).click();
+  await expect.poll(() => writes(calls).at(-1)).toEqual({ path: 'bot.md', text: 'Mine.', base: 'r3' });
+});
+
+test('a bot profile keeps its header in place on every tab, desktop and phone', async ({ baseURL }) => {
+  // Its own browser: headless hides the scrollbars whose coming and going shifted the header.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+  const page = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const mocks = profileMocks();
+  mocks['/api/bots/mira/profile'].role.text = 'A long rule.\n'.repeat(80);
+  await mockApi(page, mocks);
+  for (const [width, url] of [
+    [1400, '/#/bot/mira/profile'],
+    [1400, '/#/bot/mira'],
+    [390, '/#/bot/mira/profile'],
+    [390, '/#/bot/mira'],
+  ] as const) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(url);
+    if (width < 900 && !url.endsWith('profile'))
+      await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    const avatar = page.locator('.who .bot-avatar');
+    for (const scroll of [0, 120]) {
+      await page.getByRole('tab', { name: 'Role' }).click();
+      await page.getByRole('textbox', { name: 'bot.md' }).waitFor();
+      // The header's own scroller: the page or the panel.
+      await avatar.evaluate((el, top) => {
+        let box = el.parentElement;
+        while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+        box!.scrollTop = top;
+      }, scroll);
+      const at = await avatar.boundingBox();
+      for (const tab of ['Memory', 'Working hours', 'Heartbeat checks', 'Recent reports']) {
+        await page.getByRole('tab', { name: tab }).click();
+        expect(await avatar.boundingBox(), `${width} ${url} ${tab}, scrolled ${scroll}`).toEqual(at);
+      }
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await browser.close();
 });
 
 test('only the bot profile badges the avatar with the project image', async ({ page }) => {

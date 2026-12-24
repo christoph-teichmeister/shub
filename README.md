@@ -122,8 +122,8 @@ resuming it. The desk's Markdown is rendered as text and http(s)/mailto links, n
 
 **Profile.** The left column: picture and name on a stage in the colour of the picture, then one tab each for the role,
 the memory files, working hours, heartbeat checks with their last
-output, and recent reports. All but the reports can be edited there or on a full page ("Edit profile"); a file the bot
-changed meanwhile is not overwritten. A new name shows on the session after "Fresh start".
+output, and recent reports. All but the reports are edited in place, there or on a full page ("Full profile"), and save
+themselves (check commands once you leave the field); a file the bot changed meanwhile is not overwritten unasked. A new name shows on the session after "Fresh start".
 
 ![A bot's chat: avatar, bubbles and typing dots](docs/screenshots/bot-chat-typing.png)
 
