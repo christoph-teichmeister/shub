@@ -3518,3 +3518,44 @@ test('the profile column folds away, the chat takes its third and it stays so', 
   await expect(page.getByRole('button', { name: /(Show|Hide) profile/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('switching bots keeps the columns filled and in place while the next one loads', async ({ page }) => {
+  const bots = ['ada', 'mira'].map((slug) => ({ slug, name: slug, projectId: 'ai-portal', decisions: 0 }));
+  const sessions = bots.map(({ slug }, i) => ({ ...session, id: `s${i + 1}`, bot: slug, name: slug }));
+  const { errors } = await mockApi(page, { '/api/bots': bots, '/api/sessions': sessions });
+  const slow = (url: string, json: unknown) =>
+    page.route(url, async (r) => {
+      await new Promise((done) => setTimeout(done, 250));
+      await r.fulfill({ json, headers: CORS });
+    });
+  await slow('**/api/bots/*/desk', { desk: { updated: '', decisions: [], notes: '', working: '', prepared: '' } });
+  await slow('**/api/bots/*/profile', profileMocks()['/api/bots/mira/profile']);
+  await slow('**/api/sessions/*/messages*', [{ id: 'm1', role: 'user', text: 'Hi' }]);
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/#/bot/ada');
+  await expect(page.locator('.left .tabs')).toBeVisible();
+  await expect(page.getByText('Nothing to decide.')).toBeVisible();
+  await expect(page.getByRole('log').getByText('Hi')).toBeVisible();
+  // Every frame of the switch: nothing of the three columns may be missing or a different height.
+  const worst = await page.evaluate(async () => {
+    const seen = () =>
+      ['.left .tabs', '.middle [role="log"]', '.middle .user', '.right section']
+        .map((s) => {
+          const box = document.querySelector(s);
+          return `${s} ${box ? Math.round((box as HTMLElement).offsetHeight) : 'gone'}`;
+        })
+        .join(', ');
+    const all = new Set([seen()]);
+    const start = performance.now();
+    location.hash = '#/bot/mira';
+    while (performance.now() - start < 900) {
+      await new Promise(requestAnimationFrame);
+      all.add(seen());
+    }
+    return [...all];
+  });
+  expect(worst).toHaveLength(1);
+  await expect(page.getByRole('heading', { name: 'Mira' })).toBeVisible();
+  expect(errors).toEqual([]);
+});

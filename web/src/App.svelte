@@ -152,10 +152,12 @@
   {#if route.name === 'bots'}
     {@render lazy(import('./lib/views/Bots.svelte'))}
   {:else if route.name === 'bot'}
-    {#key route.slug + route.profile}{@render lazy(
-        route.profile ? import('./lib/views/BotProfile.svelte') : import('./lib/views/BotPage.svelte'),
-        { slug: route.slug },
-      )}{/key}
+    {#if route.profile}
+      {#key route.slug}{@render lazy(import('./lib/views/BotProfile.svelte'), { slug: route.slug })}{/key}
+    {:else}
+      <!-- Stays for the next bot: a new page would be blank for a frame and lose its columns. -->
+      {@render lazy(import('./lib/views/BotPage.svelte'), { slug: route.slug })}
+    {/if}
   {/if}
 {/snippet}
 

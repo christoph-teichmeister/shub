@@ -53,11 +53,30 @@ export function resolve(name: RouteName, params: Record<string, string> = {}): {
   return { method, path };
 }
 
+/** Answers fetched ahead, each handed out once: a view that mounts then paints with its data at once. */
+const ahead = new Map<string, unknown>();
+/** Reads `name` now for the next call of the same URL. A failure is left to that call. */
+export async function preload(name: RouteName, options: Pick<CallOptions, 'params' | 'query'>): Promise<void> {
+  const data = await api(name, options).catch(() => undefined);
+  if (data === undefined) return;
+  const key = `${await selectedOrigin()} ${target(resolve(name, options.params).path, options.query)}`;
+  ahead.set(key, data);
+  // Not taken (another view, a slow page): it must not pass for fresh later.
+  setTimeout(() => ahead.get(key) === data && ahead.delete(key), 2000);
+}
+const target = (path: string, query?: Record<string, string>) =>
+  query ? `${path}?${new URLSearchParams(query)}` : path;
+
 export async function api<T = unknown>(name: RouteName, options: CallOptions = {}): Promise<T> {
   const { method, path } = resolve(name, options.params);
   const origin = options.origin ?? (await selectedOrigin());
-  const url =
-    (origin === here ? '' : origin) + (options.query ? `${path}?${new URLSearchParams(options.query)}` : path);
+  const url = (origin === here ? '' : origin) + target(path, options.query);
+  const key = `${origin} ${target(path, options.query)}`;
+  if (method === 'GET' && ahead.has(key)) {
+    const data = ahead.get(key) as T;
+    ahead.delete(key);
+    return data;
+  }
   const { body } = options;
   const init: RequestInit = {
     method,
