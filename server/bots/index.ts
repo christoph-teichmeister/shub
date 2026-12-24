@@ -53,7 +53,9 @@ const preview = (text: string): string =>
 /** The last thing typed into a session, from its transcript. */
 function lastPrompt(session: Session): string {
   const found = session.claudeSessionId ? findTranscript(session.claudeSessionId, session.cwd) : null;
-  const prompt = found && chatSince(found.file).messages.findLast((m) => m.role === 'user' && !m.queued);
+  const prompt =
+    found &&
+    chatSince(found.file, undefined, true, 2 * 1024 * 1024).messages.findLast((m) => m.role === 'user' && !m.queued);
   return prompt && 'text' in prompt ? prompt.text : '';
 }
 

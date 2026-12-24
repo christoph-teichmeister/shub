@@ -1035,7 +1035,7 @@ export const ROUTES = {
   sessionPermissionAnswer: 'POST /api/sessions/:id/permission', // { key, text }; 409 when the dialog no longer reads `text`
   sessionPaste: 'POST /api/sessions/:id/paste', // text (with `submit: true`: pressed Enter, once more if a hook dropped it) or multipart image -> path inserted
   pasteSave: 'POST /api/pastes', // a file body (X-Filename) -> { path }: saved like a session paste, nothing typed (new-session dialog)
-  sessionMessages: 'GET /api/sessions/:id/messages', // -> ChatMessage[]: the last messages of the Claude transcript (phone chat view); with ?after=<offset> (empty: first call) -> ChatDelta
+  sessionMessages: 'GET /api/sessions/:id/messages', // -> ChatMessage[]: the last messages of the Claude transcript (phone chat view); with ?after=<offset> (empty: first call) -> ChatDelta; with ?before=<start> the page of older messages -> ChatDelta
   sessionLink: 'POST /api/sessions/:id/links', // SessionLink
   sessionTodos: 'PUT /api/sessions/:id/todos', // { todos: string[] } replaces the list -> Session
   sessionBoard: 'PUT /api/sessions/:id/board', // { board: Board | null } replaces it -> Session
@@ -1161,8 +1161,9 @@ export type ChatMessage =
 /**
  * Answer to `sessionMessages?after=`: the messages since byte `offset` of the transcript, to merge by id (a tool message
  * with an empty name only updates status and result of the call the client has); `reset`: replace the list instead.
+ * `start` (on `reset` and `?before=`): the byte where `messages` begin, 0 when nothing is older.
  */
-export type ChatDelta = { messages: ChatMessage[]; offset: number; reset: boolean };
+export type ChatDelta = { messages: ChatMessage[]; offset: number; reset: boolean; start?: number };
 
 /**
  * resize: client to server. size: server to a `follow` client (query `follow=1`, `seed=1` replays recent output first).

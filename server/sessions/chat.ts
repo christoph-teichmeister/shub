@@ -6,9 +6,14 @@
 // command wrappers (`<command-name>`, `<local-command-stdout>`); a prompt like "<div> breaks" is real.
 import { closeSync, openSync, readSync, statSync, watch, type FSWatcher } from 'node:fs';
 import type { ChatDelta, ChatMessage } from '../../shared/api.ts';
+import { prependChat } from '../../shared/chat.ts';
 
 // Transcripts carry big non-message lines (attachments, request logs): 512 KB lost the first prompt of a new chat.
 const TAIL = 2 * 1024 * 1024;
+/** A page of history is read backwards in chunks of this size until it holds LIMIT messages. */
+const CHUNK = 256 * 1024;
+/** One request reads no further back than this (or forward, on a poll): the client asks again for more. */
+const PAGE_MAX = 16 * 1024 * 1024;
 /** How far back a cut line is searched for its start: a prompt with a picture is one line of several MB (base64). */
 const LINE_MAX = 32 * 1024 * 1024;
 const LIMIT = 80;
@@ -120,34 +125,68 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
   return out.slice(-limit);
 }
 
+/** The lines in bytes `start` to `end`. */
+function lines(fd: number, start: number, end: number): Buffer {
+  const buf = Buffer.alloc(end - start);
+  readSync(fd, buf, 0, buf.length, start);
+  return buf;
+}
+
 /**
- * The chat of a transcript file by byte offset. Without `after` (or when it is past the end, or more than the tail
- * behind) it is the last messages (`reset`); otherwise only those of the lines complete since `after`. `offset` is
- * where the next call continues: after the last complete line. Without `tools` (a bot's chat) tool calls are left out
- * before the limit, so a long run of them cannot push the conversation out.
+ * The messages before byte `end` (where a line starts), read backwards until there are LIMIT of them, `max` bytes are
+ * read or the transcript begins. `start` is where they begin, for the page before; 0 when nothing is older.
  */
-export function chatSince(file: string, after?: number, tools = true): ChatDelta {
+function page(fd: number, end: number, tools: boolean, max: number): { messages: ChatMessage[]; start: number } {
+  let start = end;
+  let messages: ChatMessage[] = [];
+  let found = 0;
+  while (start > 0 && found < LIMIT && end - start < max) {
+    const pos = start - CHUNK;
+    // A line is never cut: a huge one (a prompt with a picture) would be lost whole.
+    let begin = pos > 0 ? lineStart(fd, pos) : 0;
+    if (begin < 0) begin = pos; // longer than LINE_MAX: given up on
+    const chunk = parseChat(lines(fd, begin, start).toString('utf8'), Infinity, true).filter(
+      (m) => tools || m.role !== 'tool',
+    );
+    found += chunk.filter((m) => m.role !== 'tool' || m.name).length;
+    messages = prependChat(chunk, messages);
+    start = begin;
+  }
+  return { messages, start };
+}
+
+/**
+ * The chat of a transcript file by byte offset. Without `after` (or when it is past the end, or PAGE_MAX behind) it is
+ * the last page (`reset`, with `start` for the pages before it); otherwise only the messages of the lines complete
+ * since `after`. `offset` is where the next call continues: after the last complete line. Without `tools` (a bot's
+ * chat) tool calls are left out before the count, so a long run of them cannot push the conversation out.
+ */
+export function chatSince(file: string, after?: number, tools = true, max = PAGE_MAX): ChatDelta {
   const size = statSync(file).size;
-  const full = after === undefined || after > size || size - after > TAIL;
   const fd = openSync(file, 'r');
   try {
-    let start = full ? Math.max(0, size - TAIL) : after;
-    // The tail may start inside a line; a huge one (a prompt with a picture) would be skipped whole, so go back to its start.
-    const aligned = full && start > 0 ? lineStart(fd, start) : -1;
-    if (aligned >= 0) start = aligned;
-    const buf = Buffer.alloc(size - start);
-    readSync(fd, buf, 0, buf.length, start);
-    // Without an aligned start (line longer than LINE_MAX): skip to the first newline. An unfinished last line waits.
-    const from = full && start > 0 && aligned < 0 ? buf.indexOf(10) + 1 : 0;
+    if (after === undefined || after > size || size - after > PAGE_MAX) {
+      const offset = Math.max(0, lineStart(fd, size)); // an unfinished last line waits
+      return { ...page(fd, offset, tools, max), offset, reset: true };
+    }
+    const buf = lines(fd, after, size);
     const to = buf.lastIndexOf(10) + 1;
-    const text = to > from ? buf.toString('utf8', from, to) : '';
     return {
-      messages: parseChat(text, Infinity, !full)
-        .filter((m) => tools || m.role !== 'tool')
-        .slice(full ? -LIMIT : 0),
-      offset: start + Math.max(from, to),
-      reset: full,
+      messages: parseChat(buf.toString('utf8', 0, to), Infinity, true).filter((m) => tools || m.role !== 'tool'),
+      offset: after + to,
+      reset: false,
     };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The page of messages before byte `before`, the `start` of the page the client has. */
+export function chatBefore(file: string, before: number, tools = true): ChatDelta {
+  const size = statSync(file).size;
+  const fd = openSync(file, 'r');
+  try {
+    return { ...page(fd, Math.min(before, size), tools, PAGE_MAX), offset: size, reset: false };
   } finally {
     closeSync(fd);
   }
