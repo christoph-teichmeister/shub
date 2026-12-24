@@ -5,7 +5,8 @@
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '../../components/Button/Button.svelte';
   import Conflicts from '../../components/Conflicts/Conflicts.svelte';
-  import { botsBadge } from '../../bots.ts';
+  import { avatarSrc, botRows, botsBadge, botState } from '../../bots.ts';
+  import BotList from '../../components/BotList/BotList.svelte';
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
   import Icon from '../../components/Icon/Icon.svelte';
   import Kbd from '../../components/Kbd/Kbd.svelte';
@@ -29,7 +30,7 @@
   import { crossfade, slide } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { isFolded, setFolded } from '../../stores/folded.svelte.ts';
-  import { go, href } from '../../stores/router.svelte.ts';
+  import { go, href, lastView, router } from '../../stores/router.svelte.ts';
   import {
     app,
     loadProjects,
@@ -75,6 +76,16 @@
   const globalSession = $derived(app.sessions.find((s) => s.kind === 'global') ?? null);
   const needsYou = $derived(needsYouCount() > 0);
   const bots = $derived(botsBadge(app.bots, app.sessions));
+  // Two views share the sidebar: sessions per project, or the bots. The route says which one.
+  const botView = $derived(router.route.name === 'bot' || router.route.name === 'bots');
+  const openSlug = $derived(router.route.name === 'bot' ? router.route.slug : undefined);
+  const botsHref = $derived.by(() => {
+    // Read the route so the remembered bot is read again after each move.
+    void router.route;
+    const last = stored('shub.bot.last');
+    const slug = app.bots.some((b) => b.slug === last) ? last : app.bots[0]?.slug;
+    return slug ? href('bot', slug) : href('bots');
+  });
   let helpAt = $state<{ x: number; y: number } | null>(null);
   const pendingApprovals = $derived(app.approvals.filter((a) => a.state === 'pending').length);
 
@@ -101,9 +112,7 @@
   let wasActive = new Set<string>();
   // `.pre`: runs before the DOM update, so the project never leaves the list for a frame (which would drop it without a glide).
   $effect.pre(() => {
-    const live = new Set(
-      app.sessions.filter((s) => s.kind !== 'shell' && !s.bot && s.projectId).map((s) => s.projectId!),
-    );
+    const live = new Set(app.sessions.filter((s) => s.kind !== 'shell' && s.projectId).map((s) => s.projectId!));
     for (const id of wasActive) if (!live.has(id)) leftAt[id] = Date.now();
     for (const id of live) delete leftAt[id];
     wasActive = live;
@@ -245,13 +254,7 @@
   const dormantCount = $derived(app.projects.filter((p) => p.visibility === 'dormant').length);
 
   // ---------- Child worktrees: created by a session, nested under it ----------
-  const placed = $derived(
-    placeChildren(
-      app.children,
-      // A bot has no row to nest under: its worktrees show like those of a closed session.
-      app.sessions.filter((s) => !s.bot),
-    ),
-  );
+  const placed = $derived(placeChildren(app.children, app.sessions));
   // Worktree children start folded under their session (or project); opened ones stay open until a reload.
   let openChildren = $state<Record<string, boolean>>({});
   const childrenOpen = (key: string, list: ChildWorktree[]) =>
@@ -513,262 +516,297 @@
         {#if globalSession}<span class="rail-dot"><StatusDot status={globalSession.status} /></span>{/if}
       </button>
     </div>
-    <div class="find">
-      <MachineSwitcher compact />
-      <button type="button" class="search" title="Search or add project (Alt K)" onclick={() => (ui.search = true)}>
-        <Icon name="search" />
-        <span class="grow">Search or add project</span>
-        <Kbd keys="Alt K" />
-      </button>
-    </div>
-    <nav class="nav" aria-label="Views">
-      <a class="nav-item" href={href('bots')} title="Your project bots and their desks" class:selected={!!active?.bot}>
-        <Icon name="sparkle" /><span>Bots</span>
+    <nav class="switch" aria-label="Switch view">
+      <a href={lastView.sessions} aria-current={botView ? undefined : 'page'}>Sessions</a>
+      <a href={botsHref} aria-current={botView ? 'page' : undefined}>
+        Bots
         {#if bots.decisions}<StatusBadge text={String(bots.decisions)} tone="needs-you" />{/if}
         {#if bots.unread}<span class="bots-dot" role="img" aria-label="Something new"></span>{/if}
       </a>
-      <a
-        class="nav-item"
-        href={href('overview')}
-        title="All running sessions as live terminals, normally up to 6 (Alt O)"
-      >
-        <Icon name="grid" /><span>Overview</span>
-      </a>
-      <a class="nav-item" href={href('stats')} title="Time, tokens, limits, tools">
-        <Icon name="chart" /><span>Stats</span>
-      </a>
     </nav>
+    <div class="find">
+      <MachineSwitcher compact />
+      {#if !botView}
+        <button type="button" class="search" title="Search or add project (Alt K)" onclick={() => (ui.search = true)}>
+          <Icon name="search" />
+          <span class="grow">Search or add project</span>
+          <Kbd keys="Alt K" />
+        </button>
+      {/if}
+    </div>
+    {#if !botView}
+      <nav class="nav" aria-label="Views">
+        <a
+          class="nav-item"
+          href={href('overview')}
+          title="All running sessions as live terminals, normally up to 6 (Alt O)"
+        >
+          <Icon name="grid" /><span>Overview</span>
+        </a>
+        <a class="nav-item" href={href('stats')} title="Time, tokens, limits, tools">
+          <Icon name="chart" /><span>Stats</span>
+        </a>
+      </nav>
+    {/if}
     <Conflicts />
     {#if pendingApprovals > 1}
       <span class="approvals"><StatusBadge text="{pendingApprovals} approvals waiting" tone="needs-you" /></span>
     {/if}
   {/snippet}
 
-  {#each pluginSections as section (section.plugin + section.id)}
-    <SidebarSection
-      flat
-      title={section.title}
-      defaultCollapsed
-      badge={section.content.badge}
-      entries={section.content.entries}
-      onentry={(entry) =>
-        entry.embed && entry.url
-          ? go('plugin', section.plugin, entry.id)
-          : pluginEntry(section.plugin, entry.action, entry.id)}
+  {#if botView}
+    <BotList
+      bots={botRows(app.bots, app.sessions, app.projects)}
+      selected={openSlug}
+      onopen={(bot) => go('bot', bot.slug)}
     />
-  {/each}
+    <Button size="sm" variant="ghost" icon="plus" onclick={() => go('bots')}>New bot</Button>
+  {:else}
+    {#each pluginSections as section (section.plugin + section.id)}
+      <SidebarSection
+        flat
+        title={section.title}
+        defaultCollapsed
+        badge={section.content.badge}
+        entries={section.content.entries}
+        onentry={(entry) =>
+          entry.embed && entry.url
+            ? go('plugin', section.plugin, entry.id)
+            : pluginEntry(section.plugin, entry.action, entry.id)}
+      />
+    {/each}
 
-  <div class="filter">
-    <span class="projects-label">Projects</span>
-    {#if dormantCount}
-      <button type="button" class="dormant" title="Find them with Alt K" onclick={() => (ui.search = true)}
-        >{dormantCount} dormant</button
-      >
-    {/if}
-    <div class="segments" role="group" aria-label="Show projects">
-      <button
-        type="button"
-        aria-pressed={!app.config?.activeGroup}
-        onclick={() => app.config?.activeGroup && toggleActiveGroup()}>All</button
-      >
-      <button
-        type="button"
-        aria-pressed={!!app.config?.activeGroup}
-        title="Only projects with a session (kept 10 minutes after the last one closes)"
-        onclick={() => app.config?.activeGroup || toggleActiveGroup()}>Active</button
-      >
+    <div class="filter">
+      <span class="projects-label">Projects</span>
+      {#if dormantCount}
+        <button type="button" class="dormant" title="Find them with Alt K" onclick={() => (ui.search = true)}
+          >{dormantCount} dormant</button
+        >
+      {/if}
+      <div class="segments" role="group" aria-label="Show projects">
+        <button
+          type="button"
+          aria-pressed={!app.config?.activeGroup}
+          onclick={() => app.config?.activeGroup && toggleActiveGroup()}>All</button
+        >
+        <button
+          type="button"
+          aria-pressed={!!app.config?.activeGroup}
+          title="Only projects with a session (kept 10 minutes after the last one closes)"
+          onclick={() => app.config?.activeGroup || toggleActiveGroup()}>Active</button
+        >
+      </div>
     </div>
-  </div>
 
-  {#if app.config?.activeGroup}
-    <SidebarSection
-      title="Active"
-      collapsedBadge={groupBadge(activeProjects)}
-      entries={activeProjects.length ? undefined : []}
-      ondrop={() => dropActive(null)}
-    >
-      {#each openProjects as p (p.id)}
-        {@const list = placeRolled(sessionsOf(p.id))}
-        <div animate:flip={{ duration: glide, easing: cubicOut }} in:receive={{ key: p.id }} out:send={{ key: p.id }}>
-          <div>
+    {#if app.config?.activeGroup}
+      <SidebarSection
+        title="Active"
+        collapsedBadge={groupBadge(activeProjects)}
+        entries={activeProjects.length ? undefined : []}
+        ondrop={() => dropActive(null)}
+      >
+        {#each openProjects as p (p.id)}
+          {@const list = placeRolled(sessionsOf(p.id))}
+          <div animate:flip={{ duration: glide, easing: cubicOut }} in:receive={{ key: p.id }} out:send={{ key: p.id }}>
+            <div>
+              <ProjectRow
+                dimmed={!!sunkIds[p.id]}
+                pulse={!!landed[p.id]}
+                hold={!!rising[p.id]}
+                project={p}
+                sessions={list}
+                href={href('p', p.id)}
+                settingsHref={href('settings', 'project', p.id)}
+                selected={p.id === project?.id}
+                ondragstart={(e) => {
+                  dragId = p.id;
+                  e.dataTransfer?.setData('text/plain', p.name);
+                }}
+                ondrop={() => dropActive(p.id)}
+                onnewsession={() => onnewsession(p)}
+                onmenu={(e) => onprojectmenu({ project: p, x: e.clientX, y: e.clientY })}
+              >
+                {@render sessionRows(list, p.id)}
+              </ProjectRow>
+            </div>
+          </div>
+        {/each}
+        {#if minimizedProjects.length}
+          <div class="minimized" transition:slide={{ duration: glide ? 250 : 0 }}>
+            <span>Minimized</span><span class="count">{minimizedProjects.length}</span><span class="rule"></span>
+          </div>
+          <div class="strip">
+            {#each minimizedProjects as p (p.id)}
+              {@const list = sessionsOf(p.id)}
+              {@const g = grace(p.id)}
+              {@const badge = projectBadge(list.map(rolledUp))}
+              {@const count = (status: string) => list.filter((x) => rolledUp(x).status === status).length}
+              <a
+                class="tile"
+                class:selected={p.id === project?.id}
+                in:receive={{ key: p.id }}
+                out:send={{ key: p.id }}
+                href={href('p', p.id)}
+                aria-label={[
+                  p.name,
+                  list.length ? plural(list.length, 'session') : 'closing',
+                  g && `Leaves the Active group in ${g.text}`,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+                title={[
+                  p.name,
+                  ...list.map((s) => `${s.name}: ${s.status}`),
+                  g && `Leaves the Active group in ${g.text}`,
+                ]
+                  .filter(Boolean)
+                  .join('\n')}
+                style:opacity={g?.opacity}
+                onclick={() => isFolded(p.id) && setFolded(p.id, false)}
+                oncontextmenu={(e) => (e.preventDefault(), onprojectmenu({ project: p, x: e.clientX, y: e.clientY }))}
+              >
+                <ProjectIcon icon={p.resolvedIcon} name={p.name} />
+                {#if g}
+                  <span class="tile-tag">{g.text}</span>
+                {:else if badge}
+                  <!-- Number and colour say what the open sessions do: orange need you, blue are working. -->
+                  <span class="tile-tag {badge.tone}">{count(badge.tone === 'working' ? 'working' : 'needs-you')}</span>
+                {:else if list.length}
+                  <span class="tile-tag">{list.length}</span>
+                {/if}
+              </a>
+            {/each}
+          </div>
+          <p class="strip-names">{minimizedProjects.map((p) => p.name).join(', ')}</p>
+        {/if}
+      </SidebarSection>
+    {:else}
+      {#each groups as group (group.name)}
+        <SidebarSection
+          title={group.name}
+          collapsedBadge={groupBadge(group.projects)}
+          ondrop={() => dropProject(group.name, null)}
+        >
+          {#each group.projects as p (p.id)}
+            {@const list = placeRolled(sessionsOf(p.id))}
             <ProjectRow
-              dimmed={!!sunkIds[p.id]}
-              pulse={!!landed[p.id]}
-              hold={!!rising[p.id]}
               project={p}
               sessions={list}
               href={href('p', p.id)}
               settingsHref={href('settings', 'project', p.id)}
               selected={p.id === project?.id}
+              onnewsession={() => onnewsession(p)}
               ondragstart={(e) => {
                 dragId = p.id;
                 e.dataTransfer?.setData('text/plain', p.name);
               }}
-              ondrop={() => dropActive(p.id)}
-              onnewsession={() => onnewsession(p)}
+              ondrop={() => dropProject(group.name, p.id)}
               onmenu={(e) => onprojectmenu({ project: p, x: e.clientX, y: e.clientY })}
             >
               {@render sessionRows(list, p.id)}
             </ProjectRow>
-          </div>
-        </div>
-      {/each}
-      {#if minimizedProjects.length}
-        <div class="minimized" transition:slide={{ duration: glide ? 250 : 0 }}>
-          <span>Minimized</span><span class="count">{minimizedProjects.length}</span><span class="rule"></span>
-        </div>
-        <div class="strip">
-          {#each minimizedProjects as p (p.id)}
-            {@const list = sessionsOf(p.id)}
-            {@const g = grace(p.id)}
-            {@const badge = projectBadge(list.map(rolledUp))}
-            {@const count = (status: string) => list.filter((x) => rolledUp(x).status === status).length}
-            <a
-              class="tile"
-              class:selected={p.id === project?.id}
-              in:receive={{ key: p.id }}
-              out:send={{ key: p.id }}
-              href={href('p', p.id)}
-              aria-label={[
-                p.name,
-                list.length ? plural(list.length, 'session') : 'closing',
-                g && `Leaves the Active group in ${g.text}`,
-              ]
-                .filter(Boolean)
-                .join(', ')}
-              title={[p.name, ...list.map((s) => `${s.name}: ${s.status}`), g && `Leaves the Active group in ${g.text}`]
-                .filter(Boolean)
-                .join('\n')}
-              style:opacity={g?.opacity}
-              onclick={() => isFolded(p.id) && setFolded(p.id, false)}
-              oncontextmenu={(e) => (e.preventDefault(), onprojectmenu({ project: p, x: e.clientX, y: e.clientY }))}
-            >
-              <ProjectIcon icon={p.resolvedIcon} name={p.name} />
-              {#if g}
-                <span class="tile-tag">{g.text}</span>
-              {:else if badge}
-                <!-- Number and colour say what the open sessions do: orange need you, blue are working. -->
-                <span class="tile-tag {badge.tone}">{count(badge.tone === 'working' ? 'working' : 'needs-you')}</span>
-              {:else if list.length}
-                <span class="tile-tag">{list.length}</span>
-              {/if}
-            </a>
           {/each}
-        </div>
-        <p class="strip-names">{minimizedProjects.map((p) => p.name).join(', ')}</p>
-      {/if}
-    </SidebarSection>
-  {:else}
-    {#each groups as group (group.name)}
-      <SidebarSection
-        title={group.name}
-        collapsedBadge={groupBadge(group.projects)}
-        ondrop={() => dropProject(group.name, null)}
-      >
-        {#each group.projects as p (p.id)}
-          {@const list = placeRolled(sessionsOf(p.id))}
-          <ProjectRow
-            project={p}
-            sessions={list}
-            href={href('p', p.id)}
-            settingsHref={href('settings', 'project', p.id)}
-            selected={p.id === project?.id}
-            onnewsession={() => onnewsession(p)}
-            ondragstart={(e) => {
-              dragId = p.id;
-              e.dataTransfer?.setData('text/plain', p.name);
-            }}
-            ondrop={() => dropProject(group.name, p.id)}
-            onmenu={(e) => onprojectmenu({ project: p, x: e.clientX, y: e.clientY })}
-          >
-            {@render sessionRows(list, p.id)}
-          </ProjectRow>
-        {/each}
-      </SidebarSection>
-    {/each}
-  {/if}
+        </SidebarSection>
+      {/each}
+    {/if}
 
-  {#if app.ready && !app.config?.activeGroup && groups.length === 0}
-    <p class="hint">No projects yet. Use "Search or add project" above (<Kbd keys="Alt K" />) or add one here.</p>
-    <Button size="sm" variant="primary" onclick={() => go('settings', 'project', 'new')}>Add project</Button>
+    {#if app.ready && !app.config?.activeGroup && groups.length === 0}
+      <p class="hint">No projects yet. Use "Search or add project" above (<Kbd keys="Alt K" />) or add one here.</p>
+      <Button size="sm" variant="primary" onclick={() => go('settings', 'project', 'new')}>Add project</Button>
+    {/if}
   {/if}
 
   {#snippet rail()}
-    <button
-      type="button"
-      class="rail-item"
-      title={dormantCount ? `Search or add project (Alt K) · ${dormantCount} dormant` : 'Search or add project (Alt K)'}
-      onclick={() => (ui.search = true)}
-    >
-      <Icon name="search" />
-      <span class="visually-hidden">Search or add project</span>
-    </button>
-    <button
-      type="button"
-      class="rail-item"
-      title="Global Claude (Alt G)"
-      aria-expanded={ui.drawer}
-      onclick={() => (ui.drawer = !ui.drawer)}
-    >
-      <span class="global-icon" aria-hidden="true"><Icon name="sparkle" size="sm" weight={2} /></span>
-      {#if globalSession}<span class="rail-dot"><StatusDot status={globalSession.status} /></span>{/if}
-    </button>
-    {@render overviewButton()}
-    {@render statsButton()}
-    {@render gameButton()}
-    <a
-      class="rail-item"
-      class:selected={!!active?.bot}
-      href={href('bots')}
-      title={bots.decisions ? `Bots · ${bots.decisions} open` : 'Bots'}
-      aria-label={bots.unread ? 'Bots, something new' : 'Bots'}
-    >
-      <Icon name="sparkle" />
-      {#if bots.unread || bots.decisions}<span class="rail-dot rail-unread"></span>{/if}
-    </a>
-    {#if needsYouTotal}
-      <button
-        type="button"
-        class="rail-item rail-next"
-        aria-label="{needsYouTotal} need you, jump to the next (Alt J)"
-        title="Next that needs you (Alt J)"
-        onclick={onnextneedsyou}>{needsYouTotal}</button
-      >
-    {/if}
-    {#if pendingApprovals > 1}
-      <span class="rail-count" title="{pendingApprovals} approvals waiting">
-        <StatusBadge text={String(pendingApprovals)} tone="needs-you" />
-      </span>
-    {/if}
-    {#each pluginSections as section (section.plugin + section.id)}
-      {@const badge = section.content.badge}
+    {#if botView}
+      <a class="rail-item" href={lastView.sessions} title="Sessions" aria-label="Sessions">
+        <Icon name="terminal" />
+      </a>
+      {#each app.bots as bot (bot.slug)}
+        <a
+          class="rail-item"
+          class:selected={bot.slug === openSlug}
+          href={href('bot', bot.slug)}
+          title={bot.name}
+          aria-label={bot.name}
+        >
+          {#if bot.avatar}
+            <img class="rail-face" src={avatarSrc(bot.avatar, botState(bot, app.sessions) === 'working')} alt="" />
+          {:else}<Icon name="sparkle" />{/if}
+        </a>
+      {/each}
+    {:else}
       <button
         type="button"
         class="rail-item"
-        title={badge ? `${section.title} · ${badge.text}` : section.title}
-        onclick={toggleSidebar}
+        title={dormantCount
+          ? `Search or add project (Alt K) · ${dormantCount} dormant`
+          : 'Search or add project (Alt K)'}
+        onclick={() => (ui.search = true)}
       >
-        <Icon name="board" />
-        {#if badge && badge.tone !== 'neutral'}<span class="rail-dot"><StatusDot status={badge.tone} /></span>{/if}
+        <Icon name="search" />
+        <span class="visually-hidden">Search or add project</span>
       </button>
-    {/each}
-    {#each app.config?.activeGroup ? [{ name: 'Active', projects: activeProjects }] : groups as group (group.name)}
-      <hr class="rail-group" title={group.name} />
-      {#each group.projects as p (p.id)}
-        {@const list = sessionsOf(p.id)}
-        {@const badge = projectBadge(list.map(rolledUp))}
-        <a
-          class="rail-item"
-          class:selected={p.id === project?.id}
-          href={href('p', p.id)}
-          title={[p.name, badge?.text, ...list.map((s) => `${s.name}: ${s.status}`)].filter(Boolean).join('\n')}
-          aria-current={p.id === project?.id ? 'page' : undefined}
+      <button
+        type="button"
+        class="rail-item"
+        title="Global Claude (Alt G)"
+        aria-expanded={ui.drawer}
+        onclick={() => (ui.drawer = !ui.drawer)}
+      >
+        <span class="global-icon" aria-hidden="true"><Icon name="sparkle" size="sm" weight={2} /></span>
+        {#if globalSession}<span class="rail-dot"><StatusDot status={globalSession.status} /></span>{/if}
+      </button>
+      {@render overviewButton()}
+      {@render statsButton()}
+      {@render gameButton()}
+      <a class="rail-item" href={botsHref} aria-label={bots.unread ? 'Bots, something new' : 'Bots'} title="Bots">
+        <Icon name="sparkle" />
+        {#if bots.unread || bots.decisions}<span class="rail-dot rail-unread"></span>{/if}
+      </a>
+      {#if needsYouTotal}
+        <button
+          type="button"
+          class="rail-item rail-next"
+          aria-label="{needsYouTotal} need you, jump to the next (Alt J)"
+          title="Next that needs you (Alt J)"
+          onclick={onnextneedsyou}>{needsYouTotal}</button
         >
-          <ProjectIcon icon={p.resolvedIcon} name={p.name} />
-          {#if badge}<span class="rail-dot"><StatusDot status={badge.tone} /></span>{/if}
-        </a>
+      {/if}
+      {#if pendingApprovals > 1}
+        <span class="rail-count" title="{pendingApprovals} approvals waiting">
+          <StatusBadge text={String(pendingApprovals)} tone="needs-you" />
+        </span>
+      {/if}
+      {#each pluginSections as section (section.plugin + section.id)}
+        {@const badge = section.content.badge}
+        <button
+          type="button"
+          class="rail-item"
+          title={badge ? `${section.title} · ${badge.text}` : section.title}
+          onclick={toggleSidebar}
+        >
+          <Icon name="board" />
+          {#if badge && badge.tone !== 'neutral'}<span class="rail-dot"><StatusDot status={badge.tone} /></span>{/if}
+        </button>
       {/each}
-    {/each}
+      {#each app.config?.activeGroup ? [{ name: 'Active', projects: activeProjects }] : groups as group (group.name)}
+        <hr class="rail-group" title={group.name} />
+        {#each group.projects as p (p.id)}
+          {@const list = sessionsOf(p.id)}
+          {@const badge = projectBadge(list.map(rolledUp))}
+          <a
+            class="rail-item"
+            class:selected={p.id === project?.id}
+            href={href('p', p.id)}
+            title={[p.name, badge?.text, ...list.map((s) => `${s.name}: ${s.status}`)].filter(Boolean).join('\n')}
+            aria-current={p.id === project?.id ? 'page' : undefined}
+          >
+            <ProjectIcon icon={p.resolvedIcon} name={p.name} />
+            {#if badge}<span class="rail-dot"><StatusDot status={badge.tone} /></span>{/if}
+          </a>
+        {/each}
+      {/each}
+    {/if}
     <a
       class="rail-item rail-user"
       href={href('settings')}
@@ -978,6 +1016,42 @@
     background: var(--raised);
   }
 
+  .switch {
+    display: flex;
+    gap: var(--space-0-5);
+    padding: var(--space-0-5);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+  }
+
+  .switch a {
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--size-control);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .switch a:hover {
+    color: var(--fg);
+  }
+
+  .switch a[aria-current] {
+    background: var(--raised);
+    color: var(--fg);
+  }
+
+  .rail-face {
+    width: var(--size-tile);
+    height: var(--size-tile);
+    border-radius: var(--radius-round);
+    object-fit: cover;
+  }
+
   .nav {
     display: flex;
     flex-direction: column;
@@ -995,8 +1069,7 @@
     text-decoration: none;
   }
 
-  .nav-item:hover,
-  .nav-item.selected {
+  .nav-item:hover {
     background: var(--raised);
     color: var(--fg);
   }

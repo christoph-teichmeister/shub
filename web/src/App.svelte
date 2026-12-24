@@ -153,7 +153,7 @@
     {@render lazy(import('./lib/views/Bots.svelte'))}
   {:else if route.name === 'bot'}
     {#key route.slug + route.profile}{@render lazy(
-        route.profile ? import('./lib/views/BotProfile.svelte') : import('./lib/views/BotDesk.svelte'),
+        route.profile ? import('./lib/views/BotProfile.svelte') : import('./lib/views/BotPage.svelte'),
         { slug: route.slug },
       )}{/key}
   {/if}

@@ -207,8 +207,8 @@ export const needsYouCount = (sessions: Session[] = app.sessions): number => ses
 
 export function sessionsOf(projectId: string | null): Session[] {
   // Only top-level sessions: panes (a second Claude, a terminal) live in their parent's control center.
-  // A bot is no project session: its entry at the top of the sidebar is the only place for it.
-  return app.sessions.filter((s) => s.projectId === projectId && !s.parentId && !s.bot);
+  // A bot's session is one of them: its row carries the bot's avatar.
+  return app.sessions.filter((s) => s.projectId === projectId && !s.parentId);
 }
 
 export function childrenOf(sessionId: string): Session[] {
@@ -320,7 +320,6 @@ export async function openBot(bot: Bot): Promise<void> {
   const session = await api<Session>('botWake', { params: { slug: bot.slug } }).catch(toastError);
   if (!session) return;
   upsert(app.sessions, session);
-  location.hash = sessionHref(session);
 }
 
 export const readReport = (slug: string, at: string) =>
@@ -333,7 +332,8 @@ export async function freshStart(s: Session): Promise<void> {
   const next = await api<Session>('botFresh', { params: { slug: s.bot! } }).catch(toastError);
   if (!next) return;
   upsert(app.sessions, next);
-  location.hash = sessionHref(next);
+  // The bot page shows the bot's newest session by itself.
+  if (!location.hash.startsWith('#/bot/')) location.hash = sessionHref(next);
   if (next.id !== s.id) toast(`${s.name} starts fresh; the old chat saves its notes in the background`);
 }
 

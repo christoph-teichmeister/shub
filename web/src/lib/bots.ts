@@ -1,5 +1,5 @@
 // What a bot row shows and when "Fresh start" is offered.
-import type { Bot, ContextFill, Session } from '../../../shared/api.ts';
+import type { Bot, ContextFill, ProjectView, Session } from '../../../shared/api.ts';
 import { blocksYou } from './status.ts';
 
 export type BotState = 'asleep' | 'working' | 'needs-you' | 'awake';
@@ -18,6 +18,14 @@ export function botState(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[])
   if (blocksYou(session)) return 'needs-you';
   return session.status === 'working' ? 'working' : 'awake';
 }
+
+/** What a `BotList` shows. */
+export const botRows = (bots: Bot[], sessions: Session[], projects: ProjectView[]) =>
+  bots.map((bot) => ({
+    bot,
+    state: botState(bot, sessions),
+    project: projects.find((p) => p.id === bot.projectId)?.name,
+  }));
 
 /** What the "Bots" entry counts: open decisions, and whether anything there is unread or blocked. */
 export function botsBadge(bots: Bot[], sessions: Session[]): { decisions: number; unread: boolean } {

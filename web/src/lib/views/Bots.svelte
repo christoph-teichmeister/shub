@@ -1,7 +1,8 @@
-<!-- All bots (#/bots) and the "New bot" form. -->
+<!-- The "New bot" form (#/bots); on the phone also the list of bots, which the desktop has in its sidebar. -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { NewBot } from '../../../../shared/api.ts';
-  import { botId, botState } from '../bots.ts';
+  import { botId, botRows } from '../bots.ts';
   import BotList from '../components/BotList/BotList.svelte';
   import Button from '../components/Button/Button.svelte';
   import EmptyState from '../components/EmptyState/EmptyState.svelte';
@@ -37,6 +38,14 @@
       saving = false;
     }
   }
+
+  // On the desktop the sidebar lists the bots, so "New bot" there lands straight in the form.
+  let offered = false;
+  $effect(() => {
+    if (offered || ui.phone || !app.bots.length || !app.projects.length) return;
+    offered = true;
+    untrack(open);
+  });
 
   // Desks are files: a bot can write one without any event.
   $effect(() => {
@@ -86,16 +95,9 @@
       </form>
     {/if}
 
-    {#if app.bots.length}
-      <BotList
-        bots={app.bots.map((bot) => ({
-          bot,
-          state: botState(bot, app.sessions),
-          project: app.projects.find((p) => p.id === bot.projectId)?.name,
-        }))}
-        onopen={(bot) => go('bot', bot.slug)}
-      />
-    {:else if !form}
+    {#if app.bots.length && ui.phone}
+      <BotList bots={botRows(app.bots, app.sessions, app.projects)} onopen={(bot) => go('bot', bot.slug)} />
+    {:else if !app.bots.length && !form}
       <EmptyState title="No bots yet" body="A bot looks after one project and keeps a desk you can read at a glance." />
     {/if}
   </div>

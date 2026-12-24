@@ -1,4 +1,4 @@
-<!-- A bot's profile (#/bot/<slug>): what is in its folder, editable. -->
+<!-- A bot's profile: what is in its folder, editable. A page (#/bot/<slug>/profile) and, with `panel`, the left panel of the bot page. -->
 <script lang="ts">
   import { WEEKDAYS, type BotCheckEdit, type BotFile, type BotHours, type BotProfile } from '../../../../shared/api.ts';
   import Button from '../components/Button/Button.svelte';
@@ -13,7 +13,7 @@
   import { app, loadBots } from '../stores/state.svelte.ts';
   import { toast, toastError } from '../stores/toasts.svelte.ts';
 
-  let { slug }: { slug: string } = $props();
+  let { slug, panel = false }: { slug: string; panel?: boolean } = $props();
 
   const bot = $derived(app.bots.find((b) => b.slug === slug));
   const project = $derived(app.projects.find((p) => p.id === bot?.projectId));
@@ -134,12 +134,14 @@
   {/if}
 {/snippet}
 
-<main class="profile">
+<svelte:element this={panel ? 'div' : 'main'} class="profile">
   <div class="column">
-    <header>
-      <IconButton label="Back to the desk" icon="chevron-left" size="lg" href={href('bot', slug)} />
-      <span>Back to the desk</span>
-    </header>
+    {#if !panel}
+      <header>
+        <IconButton label="Back to the bot" icon="chevron-left" size="lg" href={href('bot', slug)} />
+        <span>Back to the bot</span>
+      </header>
+    {/if}
 
     {#if !bot || !profile}
       <p class="muted">{failed || 'Loading…'}</p>
@@ -171,7 +173,14 @@
 
       <section aria-labelledby="h-role">
         <h2 id="h-role">Role <small>bot.md</small></h2>
-        {@render file(profile.role)}
+        {#if panel && !(edit?.kind === 'file' && edit.path === profile.role.path)}
+          <details>
+            <summary>Show</summary>
+            {@render file(profile.role)}
+          </details>
+        {:else}
+          {@render file(profile.role)}
+        {/if}
       </section>
 
       <section aria-labelledby="h-memory">
@@ -293,7 +302,7 @@
       </section>
     {/if}
   </div>
-</main>
+</svelte:element>
 
 <ConfirmDialog bind:confirm />
 

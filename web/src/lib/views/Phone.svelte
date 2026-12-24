@@ -69,7 +69,7 @@
   // The global Claude is a side channel: a quiet row under "More", in the sections only while it really blocks.
   const globalClaude = $derived(app.sessions.find((s) => s.kind === 'global') ?? null);
   const visible = $derived(
-    app.sessions.filter((s) => s.kind !== 'shell' && !s.bot && (s.kind !== 'global' || blocksYou(s))).map(turnOf),
+    app.sessions.filter((s) => s.kind !== 'shell' && (s.kind !== 'global' || blocksYou(s))).map(turnOf),
   );
   // Where you are needed first (needs you, your turn), then Claude at work; the quiet rest folds into one "More".
   const SECTIONS: { status: SessionStatus; title: string }[] = [
@@ -278,6 +278,16 @@
     { label: '/', key: '/', aria: 'Slash' },
   ];
 </script>
+
+<!-- A bot's session says so: its avatar before the name. -->
+{#snippet botMark(s: Session)}
+  {#if s.bot}
+    {@const face = chatBot(s, app.bots)?.avatar}
+    {#if face}<img class="bot-face" src={face} alt="Bot" />{:else}<span role="img" aria-label="Bot"
+        ><Icon name="sparkle" size="sm" /></span
+      >{/if}
+  {/if}
+{/snippet}
 
 {#if open}
   {@const p = projectOf(open)}
@@ -508,6 +518,7 @@
               <article class="card needs-card">
                 <div class="card-head">
                   {#if p}<ProjectIcon icon={p.resolvedIcon} name={p.name} />{:else}<Icon name="sparkle" />{/if}
+                  {@render botMark(s)}
                   <span class="grow stack"
                     ><span class="strong">{s.name}</span><span class="sub">{projectName(s)}</span></span
                   >
@@ -545,6 +556,7 @@
             {:else}
               <a class="card row" href={sessionHref(s)}>
                 <StatusDot status={s.status} idle={idleWithAgents(s)} />
+                {@render botMark(s)}
                 <span class="grow stack"
                   ><span class="row-name">{s.name}</span><span class="sub">{projectName(s)}</span></span
                 >

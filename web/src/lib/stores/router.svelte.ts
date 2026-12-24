@@ -1,4 +1,4 @@
-// Hash router: #/, #/g, #/p/<projectId>[/<sessionId>], #/game, #/browser/<sessionId> (pop-out window), #/overview, #/stats, #/bots, #/bot/<slug> (a bot's desk), #/bot/<slug>/profile, #/plugin/<name>/<entryId> (a plugin's embedded page), #/styleguide, #/login, #/settings/...
+// Hash router: #/, #/g, #/p/<projectId>[/<sessionId>], #/game, #/browser/<sessionId> (pop-out window), #/overview, #/stats, #/bots, #/bot/<slug> (the bot view's page: profile, chat, desk), #/bot/<slug>/profile, #/plugin/<name>/<entryId> (a plugin's embedded page), #/styleguide, #/login, #/settings/...
 // Plus one path route: /pair/<code> (the phone opens the QR link; the server serves index.html for it).
 // Settings: #/settings[/<area>], #/settings/project/<id|new>, #/settings/theme/<id|new>, #/settings/import.
 import { tick } from 'svelte';
@@ -60,10 +60,13 @@ export const router = $state({ route: current() });
 /** The last place outside the game and the overview, where "← shub" and Alt V / Alt O go back to. */
 let beforeGame = '#/';
 let fade = 0;
+/** The last place outside the bot view: the sidebar's "Sessions" button goes back there. */
+export const lastView = $state({ sessions: '#/' });
 window.addEventListener('hashchange', (e) => {
   const old = new URL(e.oldURL).hash;
   if (!['game', 'overview'].includes(parseHash(old).name)) beforeGame = old || '#/';
   const next = current();
+  if (!['bot', 'bots', 'game', 'overview'].includes(parseHash(old).name)) lastView.sessions = old || '#/';
   // Main <-> overview: the old view shrinks away at once, then the new one settles in (see tokens.css). The grid
   // mounts heavy terminals, so the exit plays before the switch to give feedback while that blocks the thread.
   const root = document.documentElement;
