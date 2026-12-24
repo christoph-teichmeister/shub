@@ -47,8 +47,9 @@ import {
   RUN_HINT,
   bossHint,
 } from './launch.ts';
-import { botPrompt, botsDir, noteFile, readBot, withBotAccess, type BotFolder } from '../bots/files.ts';
+import { botPrompt, botsDir, noteFile, readBot, withBotAccess, writeNote, type BotFolder } from '../bots/files.ts';
 import { reportsDir } from '../bots/heartbeat.ts';
+import { chatSince } from './chat.ts';
 import { claudeDir, encodeCwd, findTranscript, listOldSessions, summarizeTranscript, UUID } from './old.ts';
 import { Tmux } from './tmux.ts';
 import { claimSession, remoteSessions, resumeGuard } from '../group/transcripts.ts';
@@ -71,6 +72,8 @@ const STARTED_GAP_MS = 1500;
 const REFRESH_QUIET_MS = 30_000;
 /** A full bot is compacted only after this long without a status change or typing: the chat may go on. */
 const BOT_COMPACT_QUIET_MS = 2 * 60_000;
+/** How much of a sleeping bot's last chat its next one reads, in characters. */
+const WAKE_TAIL = 6_000;
 /** From here on (or 70 % of a smaller window) a bot is compacted, before Claude Code does it mid-turn. */
 const BOT_COMPACT_AT = 150_000;
 
@@ -857,7 +860,8 @@ export class SessionsService implements Sessions {
     const session = this.require(id);
     if (session.kind === 'shell') throw new HttpError(400, 'shells cannot be paused');
     // Full and idle: compact first, so the resume later does not carry 160k+ tokens; the pause follows.
-    if (compact && session.kind === 'claude' && this.#compactParking(id, true)) return session;
+    // A bot wakes into a new chat: nothing to shrink.
+    if (compact && session.kind === 'claude' && !session.bot && this.#compactParking(id, true)) return session;
     this.#endCompact(id);
     this.#tmux.kill(tmuxName(id));
     this.#restorable.delete(id);
@@ -866,15 +870,18 @@ export class SessionsService implements Sessions {
     return this.get(id)!;
   }
 
-  /** Paused or restorable sessions: Claude resumes its conversation, shells start fresh. */
+  /** Paused or restorable sessions: Claude resumes its conversation, shells start fresh. A sleeping bot gets a new
+   *  chat in the same session, so its crew, waits and links stay with it. */
   resume(id: string, actor: string): Session {
     const session = this.require(id);
     if (this.#tmux.has(tmuxName(id))) throw new HttpError(409, 'session is already running');
     // A conversation without a prompt has no transcript, and `claude --resume` would exit at once: start it fresh.
     const transcript = session.claudeSessionId ? findTranscript(session.claudeSessionId, session.cwd) : null;
-    const hasTranscript = !!transcript;
+    const woken = !!session.bot && session.status === 'paused' && !!transcript;
+    if (woken) this.#newChat(session, transcript.file);
+    const hasTranscript = !!transcript && !woken;
     // It moved into a worktree: resume it there, or Claude starts an empty conversation under the old id.
-    if (transcript && transcript.cwd !== session.cwd) {
+    if (hasTranscript && transcript.cwd !== session.cwd) {
       this.#db.prepare('UPDATE sessions SET cwd = ? WHERE id = ?').run(transcript.cwd, id);
     }
     this.#launch(this.#row(id)!, { resume: hasTranscript });
@@ -887,6 +894,27 @@ export class SessionsService implements Sessions {
     );
     this.#services.permissions.log({ actor, action: 'session.resume', detail: `${id}: ${session.name}` });
     return this.get(id)!;
+  }
+
+  /** Drops a bot's conversation (its transcript stays on disk). What was said last goes along with the first
+   *  message of the new one, so nothing said just before the sleep is gone. */
+  #newChat(session: Session, transcript: string): void {
+    const said = chatSince(transcript, undefined, false)
+      .messages.flatMap((m) =>
+        m.role === 'user' || m.role === 'assistant' ? [`${m.role === 'user' ? 'User' : 'You'}: ${m.text}`] : [],
+      )
+      .join('\n\n')
+      .slice(-WAKE_TAIL);
+    if (said)
+      writeNote(
+        noteFile(this.#ctx.paths.stateDir, session.id),
+        `You slept, this is a new chat. Below is how your previous one ended (all of it: ${transcript}). It is context only: answer the new message, not these.\n\n${said}`,
+      );
+    const home = this.#services.config.project(session.projectId!)?.path ?? session.cwd;
+    this.#db
+      .prepare('UPDATE sessions SET claude_session_id = ?, cwd = ?, context = NULL, todos = NULL WHERE id = ?')
+      .run(randomUUID(), home, session.id);
+    this.#botCompacted.delete(session.id);
   }
 
   restorable(): Session[] {

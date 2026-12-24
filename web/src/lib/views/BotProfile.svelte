@@ -260,8 +260,7 @@
   /** Stops its chat's Claude; the conversation stays and "Wake" resumes it. */
   async function sleep(sessionId: string) {
     try {
-      const after = await api<Session>('sessionPause', { params: { id: sessionId } });
-      if (after.status !== 'paused') toast('It falls asleep once it has compacted its chat');
+      await api('sessionPause', { params: { id: sessionId } });
     } catch (err) {
       toastError(err);
     }
