@@ -159,8 +159,12 @@
 {/if}
 
 <style>
+  /* Thirds with three columns; the chat alone (narrow) takes the whole width. */
   .bot-page {
-    display: flex;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     height: 100%;
     max-height: 100dvh;
     min-height: 0;
@@ -175,12 +179,10 @@
   }
 
   .left {
-    flex: 0 0 16rem;
     border-right: var(--hairline) solid var(--line);
   }
 
   .right {
-    flex: 0 0 clamp(18rem, 30%, 26rem);
     border-left: var(--hairline) solid var(--line);
     background: var(--bg);
   }
@@ -211,7 +213,6 @@
   }
 
   .middle {
-    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     min-width: 0;

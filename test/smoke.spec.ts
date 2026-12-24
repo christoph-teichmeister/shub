@@ -2411,6 +2411,21 @@ test('a bot opens as a chat in the bot view, its terminal in the sessions view',
   await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'About the bot' })).toContainText('Open session');
   await expect(page.getByRole('complementary', { name: 'Desk' })).toBeVisible();
+  // The three columns are equal thirds.
+  const columns = [
+    page.getByRole('complementary', { name: 'About the bot' }),
+    page.getByRole('region', { name: 'Chat', exact: true }),
+    page.getByRole('complementary', { name: 'Desk' }),
+  ];
+  for (const width of [1920, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect
+      .poll(
+        async () =>
+          new Set(await Promise.all(columns.map(async (c) => Math.round((await c.boundingBox())!.width)))).size,
+      )
+      .toBe(1);
+  }
   let index = 0;
   const delta = (text: string) =>
     events.send(
