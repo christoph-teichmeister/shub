@@ -3239,6 +3239,59 @@ for (const [device, width, touch] of [
     });
   });
 
+test('the buttons beside a tall bubble are reachable from low in the message', async ({ page }) => {
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  const { errors } = await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [awake],
+    '/api/sessions/b1/services': [],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+  });
+  const tall = Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n\n');
+  const messages = [
+    { id: 'u1', role: 'user', text: tall },
+    { id: 'a1', role: 'assistant', text: tall },
+  ];
+  await page.route('**/api/sessions/b1/messages*', (r) =>
+    r.fulfill({ json: { messages, offset: 1, reset: true, start: 0, reactions: {} } }),
+  );
+  await page.goto('/#/p/ai-portal/b1');
+  const log = page.getByRole('log', { name: 'Conversation' });
+  for (const [id, own] of [
+    ['a1', false],
+    ['u1', true],
+  ] as const) {
+    const bubble = log.locator(`[data-id="${id}"]`);
+    // The message's top is scrolled away, its lower part is on screen.
+    await bubble.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+    const box = (await bubble.boundingBox())!;
+    // Low in the bubble, close to the side the buttons are on.
+    await page.mouse.move(own ? box.x + 20 : box.x + box.width - 20, box.y + box.height - 40);
+    const reply = bubble.getByRole('button', { name: 'Reply' });
+    await expect(reply).toBeInViewport({ ratio: 1 });
+    const to = (await reply.boundingBox())!;
+    // Up and sideways in one stroke, out of the bubble far below the buttons' starting place.
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 40 });
+    await page.mouse.down();
+    await page.mouse.up();
+    const replying = page.getByRole('group', { name: 'Replying to' });
+    await expect(replying).toBeVisible();
+    await replying.getByRole('button', { name: 'Cancel reply' }).click();
+    await expect(replying).toHaveCount(0);
+  }
+  // The reaction menu opens from a button far down and stays while the pointer goes to it.
+  const bubble = log.locator('[data-id="a1"]');
+  await bubble.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await bubble.hover({ position: { x: 40, y: (await bubble.boundingBox())!.height - 40 } });
+  await bubble.getByRole('button', { name: 'React' }).click();
+  const picker = page.getByRole('group', { name: 'Pick a reaction' });
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  await picker.getByRole('button', { name: '👍' }).click();
+  await expect(bubble.getByRole('button', { name: 'Remove your reaction 👍' })).toBeAttached();
+  expect(errors).toEqual([]);
+});
+
 test('phone view switches slide in from the side they head to', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
