@@ -3414,3 +3414,25 @@ test('a bot profile editor fills the height that is left', async ({ page }) => {
       await expect(editor).toBeInViewport();
     }
 });
+
+test('a bot colour is picked on the profile and paints my bubbles in its chat', async ({ page }) => {
+  const mocks: Record<string, any> = profileMocks();
+  mocks['/api/bots/mira/profile'].color = '';
+  const { errors, calls } = await mockApi(page, mocks);
+  await page.goto('/#/bot/mira/profile');
+  await page.getByRole('button', { name: 'Green' }).click();
+  await expect.poll(() => writes(calls)).toEqual([{ base: 'v1', color: '#15803d' }]);
+  expect(errors).toEqual([]);
+
+  const chat = { ...session, bot: 'mira', name: 'Mira' };
+  await mockApi(page, {
+    '/api/bots': [{ slug: 'mira', name: 'Mira', projectId: 'ai-portal', decisions: 0, color: '#ffee00' }],
+    '/api/sessions': [chat],
+    '/api/sessions/s1/messages': [{ id: 'm1', role: 'user', text: 'Water them.' }],
+  });
+  await page.goto('/#/bot/mira');
+  await page.reload();
+  const bubble = page.getByRole('log').getByText('Water them.').locator('xpath=..');
+  await expect(bubble).toHaveCSS('background-color', 'rgb(255, 238, 0)');
+  await expect(bubble).toHaveCSS('color', 'rgb(0, 0, 0)');
+});

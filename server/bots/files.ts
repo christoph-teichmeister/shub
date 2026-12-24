@@ -1,4 +1,4 @@
-// A bot on disk: <botsDir>/<slug>/bot.json {name, project, avatar, heartbeat}, bot.md (role and rules) and memory/.
+// A bot on disk: <botsDir>/<slug>/bot.json {name, project, avatar, color, heartbeat}, bot.md (role and rules) and memory/.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, extname, join, resolve, sep } from 'node:path';
@@ -12,6 +12,8 @@ export interface BotFolder {
   /** As written in bot.json: a project id, name or folder name. */
   project: string;
   avatar?: string;
+  /** The user's colour for it, "#rrggbb"; without one the app takes it from the avatar. */
+  color?: string;
   heartbeat?: BotHeartbeat;
   /** When it works on its own; the default when bot.json has none. */
   hours?: BotHours;
@@ -22,6 +24,8 @@ export interface BotHeartbeat {
   checks: { name: string; command: string }[];
   wakesPerDay?: number;
 }
+
+export const COLOR = /^#[0-9a-f]{6}$/i;
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -72,7 +76,9 @@ export function readBot(dir: string, slug: string): BotFolder | null {
   if (!SLUG.test(slug)) return null;
   const folder = join(dir, slug);
   try {
-    const { name, project, avatar, heartbeat, hours } = JSON.parse(readFileSync(join(folder, 'bot.json'), 'utf8'));
+    const { name, project, avatar, color, heartbeat, hours } = JSON.parse(
+      readFileSync(join(folder, 'bot.json'), 'utf8'),
+    );
     if (typeof name !== 'string' || !name.trim() || typeof project !== 'string' || !project) return null;
     return {
       slug,
@@ -81,6 +87,7 @@ export function readBot(dir: string, slug: string): BotFolder | null {
       project,
       hours: parseHours(hours) ?? DEFAULT_BOT_HOURS,
       ...(typeof avatar === 'string' && { avatar }),
+      ...(typeof color === 'string' && COLOR.test(color) && { color }),
       ...(parseHeartbeat(heartbeat) && { heartbeat: parseHeartbeat(heartbeat) }),
     };
   } catch {
@@ -106,10 +113,35 @@ export function avatarFile(bot: BotFolder): { file: string; type: string } | und
   return { file, type };
 }
 
+/**
+ * A picked colour takes over the background: the stops of the SVG's gradient `id="bg"`, lighter to darker.
+ * The figure, and a picture without that gradient, stay as they are.
+ */
+export function tinted(svg: string, color: string): string {
+  const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  return svg.replace(/<(radial|linear)Gradient\b[^>]*\bid=["']bg["'][^>]*[^/]>[\s\S]*?<\/\1Gradient>/, (gradient) => {
+    const last = (gradient.match(/stop-color=/g)?.length ?? 1) - 1 || 1;
+    let n = 0;
+    return gradient.replace(/stop-color=(["'])[^"']*\1/g, () => {
+      // From a quarter towards white to almost half towards black.
+      const t = 0.25 - (0.7 * n++) / last;
+      const hex = rgb.map((v) =>
+        Math.round(v + (t > 0 ? (255 - v) * t : v * t))
+          .toString(16)
+          .padStart(2, '0'),
+      );
+      return `stop-color="#${hex.join('')}"`;
+    });
+  });
+}
+
 /** The avatar as a data: URL, so an <img> needs no login of its own. */
 export function avatarUrl(bot: BotFolder): string | undefined {
   const avatar = avatarFile(bot);
-  return avatar && `data:${avatar.type};base64,${readFileSync(avatar.file).toString('base64')}`;
+  if (!avatar) return;
+  let data = readFileSync(avatar.file);
+  if (bot.color && avatar.type === 'image/svg+xml') data = Buffer.from(tinted(data.toString('utf8'), bot.color));
+  return `data:${avatar.type};base64,${data.toString('base64')}`;
 }
 
 /** The project bot.json means: by id, else by name, else by the project folder's name. */

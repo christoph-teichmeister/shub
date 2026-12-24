@@ -359,6 +359,7 @@ export function create(
             name: b.name,
             projectId: botProject(b, projects)?.id ?? null,
             avatar: avatarUrl(b),
+            color: b.color,
             report: readState(ctx.paths.stateDir, b.slug).report,
             unread: readState(ctx.paths.stateDir, b.slug).unread,
             last: lastOf(b.slug),

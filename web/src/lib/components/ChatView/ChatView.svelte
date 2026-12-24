@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { pictureColor, textOn } from '../../botColor.ts';
   import BotAvatar from '../BotAvatar/BotAvatar.svelte';
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
@@ -31,9 +32,22 @@
     /** Shown between the messages and the input: permission question, command chips. */
     children?: Snippet;
     /** A bot's chat looks like a messenger: its avatar beside its messages, typing dots while it works. */
-    bot?: { name: string; avatar?: string | null; projectId?: string | null };
+    bot?: { name: string; avatar?: string | null; color?: string; projectId?: string | null };
   }
   let { session, children, bot }: Props = $props();
+
+  // The user's bubbles in a bot's chat are in the bot's colour.
+  let sampled = $state<string>();
+  const avatar = $derived(bot?.avatar);
+  $effect(() => {
+    const src = avatar;
+    sampled = undefined;
+    if (!src) return;
+    const img = new Image();
+    img.onload = () => src === avatar && (sampled = pictureColor(img));
+    img.src = src;
+  });
+  const own = $derived(bot?.color || sampled);
 
   let messages = $state<ChatMessage[]>([]);
   let loaded = $state(false);
@@ -597,6 +611,8 @@
 <div
   class="chat"
   class:messenger={bot}
+  style:--own={own}
+  style:--own-fg={own && textOn(own)}
   role="group"
   onpaste={(e) => take(e, e.clipboardData)}
   ondragover={(e) => canType && e.dataTransfer?.types.includes('Files') && e.preventDefault()}
@@ -1167,8 +1183,8 @@
   }
 
   .messenger .user {
-    background: var(--primary);
-    color: var(--primary-fg);
+    background: var(--own, var(--primary));
+    color: var(--own-fg, var(--primary-fg));
   }
 
   .row {

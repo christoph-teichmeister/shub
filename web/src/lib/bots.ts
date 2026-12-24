@@ -76,8 +76,8 @@ export const chatBot = (
   session: Session,
   bots: Bot[],
 ):
-  | Pick<Bot, 'name' | 'avatar' | 'projectId'>
-  | { name: string; avatar?: undefined; projectId?: undefined }
+  | Pick<Bot, 'name' | 'avatar' | 'color' | 'projectId'>
+  | { name: string; avatar?: undefined; color?: undefined; projectId?: undefined }
   | undefined => (session.bot ? (bots.find((b) => b.slug === session.bot) ?? { name: session.name }) : undefined);
 
 /** Past this a fresh start pays off: well before Claude Code compacts on its own (200k) or each turn gets dear (1M). */

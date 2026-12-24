@@ -9,6 +9,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { Field, type FieldOptions } from '../autosave.svelte.ts';
+  import { BOT_COLORS, evenedHex, pictureColor } from '../botColor.ts';
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
   import { WEEKDAYS, type BotCheckEdit, type BotFile, type BotHours, type BotProfile } from '../../../../shared/api.ts';
   import Button from '../components/Button/Button.svelte';
@@ -49,25 +50,15 @@
   const fill = $derived(tab === 'role' || tab === 'memory');
   const failing = $derived(!!profile?.checks.some((c) => c.fails));
 
-  // The stage takes the colour behind the figure: the pixel at the top of the picture.
-  let accent = $state<string>();
-  function sample(img: HTMLImageElement) {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 16;
-    const g = canvas.getContext('2d');
-    if (!g) return;
-    g.drawImage(img, 0, 0, 16, 16);
-    const [r, green, b, a] = g.getImageData(8, 1, 1, 1).data;
-    // One brightness for every picture, so white on the stage stays readable on a pale one too.
-    const k = Math.min(2, 100 / Math.max(1, 0.21 * r + 0.72 * green + 0.07 * b));
-    const lit = (v: number) => Math.min(255, Math.round(v * k));
-    accent = a > 200 ? `rgb(${lit(r)} ${lit(green)} ${lit(b)})` : undefined;
-  }
+  // The stage takes the bot's colour: the picked one, else the one behind its figure.
+  let sampled = $state<string>();
   const FILE_MAX = 200_000;
   const fields = new SvelteMap<string, Field<any>>();
   const nameField = $derived(fields.get('name') as Field<string> | undefined);
   const hoursField = $derived(fields.get('hours') as Field<BotHours> | undefined);
   const checksField = $derived(fields.get('checks') as Field<BotCheckEdit[]> | undefined);
+  const colorField = $derived(fields.get('color') as Field<string> | undefined);
+  const accent = $derived(colorField?.value ? evenedHex(colorField.value) : sampled);
 
   // The memory file on show, and the name of the one being created.
   let picked = $state('');
@@ -127,7 +118,7 @@
   const versionOf = (path: string) =>
     (path === 'bot.md' ? profile!.role : profile!.memory.find((f) => f.path === path))?.version ?? null;
 
-  const patch = (body: { name?: string; hours?: BotHours; checks?: BotCheckEdit[] }) =>
+  const patch = (body: { name?: string; color?: string; hours?: BotHours; checks?: BotCheckEdit[] }) =>
     call('botSave', { body: { base: profile!.version, ...body } });
 
   function take(next: BotProfile) {
@@ -139,6 +130,14 @@
         await loadBots();
       },
     });
+    // Not there on a machine with an older shub.
+    if (next.color !== undefined)
+      field<string>('color', next.color, {
+        send: async (color) => {
+          await patch({ color });
+          await loadBots();
+        },
+      });
     field<BotHours>('hours', next.hours, {
       key: ({ days, from, to }) => JSON.stringify([days, from, to]),
       invalid: ({ days, from, to }) =>
@@ -244,6 +243,12 @@
     void change(() => call('botAvatar', { body: file }));
   }
 
+  function pick(f: Field<string>, color: string) {
+    f.value = color;
+    f.typed();
+    void f.save();
+  }
+
   const dayName = (day: string) => day[0].toUpperCase() + day.slice(1);
 
   function toggleDay(hours: BotHours, day: BotHours['days'][number], on: boolean) {
@@ -302,7 +307,7 @@
             {bot}
             badge
             working={botState(bot, app.sessions) === 'working'}
-            onload={(e) => sample(e.currentTarget as HTMLImageElement)}
+            onload={(e) => (sampled = pictureColor(e.currentTarget as HTMLImageElement))}
           />
           <label class="upload">
             Change picture
@@ -326,6 +331,39 @@
                 />
               </h1>
               {@render note(nameField)}
+            </div>
+          {/if}
+          {#if colorField}
+            <div class="group" onfocusout={() => void colorField.save()}>
+              <div class="swatches" role="group" aria-label="Colour">
+                <button
+                  type="button"
+                  class="from-picture"
+                  aria-pressed={!colorField.value}
+                  onclick={() => pick(colorField, '')}>Auto</button
+                >
+                {#each BOT_COLORS as [label, color] (color)}
+                  <button
+                    type="button"
+                    class="swatch"
+                    style:background={color}
+                    aria-label={label}
+                    aria-pressed={colorField.value === color}
+                    onclick={() => pick(colorField, color)}
+                  ></button>
+                {/each}
+                <input
+                  type="color"
+                  class="swatch"
+                  aria-label="Own colour"
+                  value={colorField.value || sampled}
+                  oninput={(e) => {
+                    colorField.value = e.currentTarget.value;
+                    colorField.typed();
+                  }}
+                />
+              </div>
+              {@render note(colorField)}
             </div>
           {/if}
           <p>Project: <span class="mono">{project?.name ?? `${profile.project} (not on this machine)`}</span></p>
@@ -562,6 +600,44 @@
 
   .who :global(.bot-avatar) {
     filter: drop-shadow(0 var(--space-3) var(--space-4) var(--shadow));
+  }
+
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .swatch,
+  .from-picture {
+    height: var(--size-control-md);
+    border: var(--hairline) solid var(--line-strong);
+    border-radius: var(--radius-xl);
+    cursor: pointer;
+  }
+
+  .swatch {
+    width: var(--size-control-md);
+    padding: 0;
+  }
+
+  input.swatch {
+    overflow: hidden;
+    background: none;
+  }
+
+  .from-picture {
+    padding: 0 var(--space-2);
+    background: none;
+    color: inherit;
+    font-size: var(--text-sm);
+  }
+
+  .swatches [aria-pressed='true'] {
+    outline: var(--ring) solid var(--primary);
+    outline-offset: var(--space-0-5);
   }
 
   .upload {
