@@ -344,9 +344,9 @@
     input.value = '';
     if (first && isEmoji(first.segment)) void react(id, first.segment, body, own);
   }
-  // A long press opens the picker (a finger has no hover).
+  // A long press opens the message's menu (a finger has no hover): its time and copy, in a bot's chat reactions too.
   const hold = (id: string) => (el: HTMLElement) => {
-    if (!bot || !canType) return;
+    if (bot && !canType) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let held = false;
     let x = 0;
@@ -565,24 +565,27 @@
   {#if picking === id}
     <div
       class="picker"
+      class:plain={!bot}
       role="group"
-      aria-label="Pick a reaction"
+      aria-label={bot ? 'Pick a reaction' : 'Message'}
       {@attach beside}
       transition:scale={{ duration: motionMs(), start: 0.9 }}
     >
       <!-- With a finger there is no hover: the long press shows when it was said. -->
       {#if at}{@render time(at)}{/if}
-      {#each QUICK as emoji (emoji)}
-        <button type="button" aria-pressed={reactions[id] === emoji} onclick={() => react(id, emoji, body, own)}
-          >{emoji}</button
-        >
-      {/each}
-      <input
-        aria-label="Any emoji"
-        placeholder="+"
-        oninput={(e) => typedEmoji(e.currentTarget, id, body, own)}
-        autocomplete="off"
-      />
+      {#if bot}
+        {#each QUICK as emoji (emoji)}
+          <button type="button" aria-pressed={reactions[id] === emoji} onclick={() => react(id, emoji, body, own)}
+            >{emoji}</button
+          >
+        {/each}
+        <input
+          aria-label="Any emoji"
+          placeholder="+"
+          oninput={(e) => typedEmoji(e.currentTarget, id, body, own)}
+          autocomplete="off"
+        />
+      {/if}
       <!-- A long press is taken for the picker: copying stays possible from here. -->
       <button
         type="button"
@@ -692,6 +695,7 @@
             class:flash={flash === m.id}
             data-id={m.id}
             {@attach swipe(m.text)}
+            {@attach hold(m.id)}
           >
             <Preview md={m.text} bare />
             {@render actions(m.id, m.text, false, m.at)}
@@ -966,10 +970,17 @@
     }
   }
 
+  /* A long press is the menu, which copies the message; code stays selectable. */
   @media (hover: none) {
-    .messenger :is(.user, .assistant) {
+    .user,
+    .assistant {
       user-select: none;
       -webkit-touch-callout: none;
+    }
+
+    .assistant :global(pre) {
+      user-select: text;
+      -webkit-touch-callout: default;
     }
   }
 
@@ -1026,8 +1037,14 @@
     cursor: pointer;
   }
 
+  .picker.plain {
+    grid-template-columns: minmax(var(--size-touch), auto);
+    justify-items: center;
+  }
+
   .picker time {
     display: none;
+    white-space: nowrap;
     grid-column: 1 / -1;
     text-align: center;
     color: var(--fg-2);
