@@ -60,6 +60,11 @@ export const router = $state({ route: current() });
 /** The last place outside the game and the overview, where "← shub" and Alt V / Alt O go back to. */
 let beforeGame = '#/';
 let fade = 0;
+/** How deep a view sits: going deeper slides it in from the right, going back from the left (tokens.css). */
+const depth = (r: Route): number => {
+  if (r.name === 'bot') return r.profile ? 3 : 2;
+  return r.name === 'bots' || r.name === 'global' || (r.name === 'project' && r.sessionId) ? 1 : 0;
+};
 /** The last place outside the bot view: the sidebar's "Sessions" button goes back there. */
 export const lastView = $state({ sessions: '#/' });
 window.addEventListener('hashchange', (e) => {
@@ -89,6 +94,9 @@ window.addEventListener('hashchange', (e) => {
     return;
   }
   delete root.dataset.vt;
+  // Same depth (another pane) keeps the attribute: changing it would replay the page that stays.
+  const step = depth(next) - depth(parseHash(old));
+  if (step) root.dataset.nav = step > 0 ? 'forward' : 'back';
   router.route = next;
 });
 export const gameBack = () => beforeGame;

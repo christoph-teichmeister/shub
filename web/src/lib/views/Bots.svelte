@@ -55,7 +55,7 @@
   });
 </script>
 
-<main class="bots-page">
+<main class="bots-page nav-page">
   <div class="column">
     <header>
       {#if ui.phone}<IconButton label="Back to overview" icon="chevron-left" size="lg" href={href()} />{/if}

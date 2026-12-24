@@ -3025,7 +3025,8 @@ test('a bot file changed on disk is not overwritten unasked, and typing survives
 test('a bot profile keeps its header in place on every tab, desktop and phone', async ({ baseURL }) => {
   // Its own browser: headless hides the scrollbars whose coming and going shifted the header.
   const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
-  const page = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  // Reduced motion: the header is measured, not the slide between views.
+  const page = await browser.newPage({ baseURL, serviceWorkers: 'block', reducedMotion: 'reduce' });
   const mocks = profileMocks();
   mocks['/api/bots/mira/profile'].role.text = 'A long rule.\n'.repeat(80);
   await mockApi(page, mocks);
@@ -3204,6 +3205,16 @@ for (const [device, width, touch] of [
       }
       const picker = page.getByRole('group', { name: 'Pick a reaction' });
       await expect(picker).toBeInViewport({ ratio: 1 });
+      // Right of the bubble where there is room, else on its right edge (after the opening scale).
+      const bubble = (await reply.boundingBox())!;
+      await expect
+        .poll(async () => {
+          const at = (await picker.boundingBox())!;
+          const width = page.viewportSize()!.width;
+          const want = bubble.x + bubble.width + 8;
+          return Math.abs(want + at.width <= width - 4 ? at.x - want : at.x + at.width - (bubble.x + bubble.width));
+        })
+        .toBeLessThan(2);
       await page.screenshot({ path: `test-results/reactions-${device}-picker.png` });
       await picker.getByRole('button', { name: '👍' }).click();
       const posted = () => calls.filter((c) => c.path === '/api/sessions/b1/reactions').map((c) => c.body);
@@ -3212,6 +3223,40 @@ for (const [device, width, touch] of [
       await reply.getByRole('button', { name: 'Remove your reaction 👍' }).click();
       await expect.poll(() => posted().at(-1)).toMatchObject({ emoji: null });
       await expect(reply.getByRole('button', { name: /Remove your reaction/ })).toHaveCount(0);
+      // An own message leaves no room on its right: the picker ends at the bubble's right edge, all on screen.
+      const own = log.locator('[data-id="u1"]');
+      await own.getByRole('button', { name: 'React' }).dispatchEvent('click');
+      const mine = (await own.boundingBox())!;
+      await expect
+        .poll(async () => {
+          const at = (await picker.boundingBox())!;
+          return Math.abs(at.x + at.width - (mine.x + mine.width));
+        })
+        .toBeLessThan(2);
+      await expect(picker).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: `test-results/reactions-${device}-own.png` });
       expect(errors).toEqual([]);
     });
   });
+
+test('phone view switches slide in from the side they head to', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [awake],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/bots/ada/desk': { desk: null },
+  });
+  await page.goto('/#/');
+  const moves = (view: string) => page.locator(view).evaluate((el) => getComputedStyle(el).animationName);
+  await page.getByRole('link', { name: /Bots/ }).click();
+  await expect.poll(() => moves('.bots-page')).toBe('nav-forward');
+  await page.getByRole('button', { name: /^Ada/ }).click();
+  await expect.poll(() => moves('.bot-page')).toBe('nav-forward');
+  await page.getByRole('link', { name: 'All bots' }).click();
+  await expect.poll(() => moves('.bots-page')).toBe('nav-back');
+  await page.getByRole('link', { name: 'Back to overview' }).click();
+  await expect.poll(() => moves('.overview')).toBe('nav-back');
+});
