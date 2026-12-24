@@ -135,7 +135,15 @@ test('401, 403, 404 and 410 push responses delete the subscription, other errors
 });
 
 test('notify-send gets title and body after `--`, so they cannot act as options', () => {
-  assert.deepEqual(notifySendArgs('--help', '-u critical'), ['-a', 'shub', '--', '--help', '-u critical']);
+  const head = ['-a', 'shub', '-n', '/i.png', '-h'];
+  assert.deepEqual(notifySendArgs('--help', '-u critical', '/i.png'), [
+    ...head,
+    'string:image-path:/i.png',
+    '--',
+    '--help',
+    '-u critical',
+  ]);
+  assert.equal(notifySendArgs('t', 'b', '/i.png', '/bot/avatar.svg')[5], 'string:image-path:/bot/avatar.svg');
 });
 
 test('only the browsers’ push services are accepted as endpoints', () => {

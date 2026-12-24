@@ -194,6 +194,7 @@ export function create(
       kept ? 'The old chat of the bot is kept in its project.' : 'The old chat of the bot was closed before it saved.',
       '/',
       `bot-${pending.slug}`,
+      pending.slug,
     );
   }
 
@@ -273,7 +274,7 @@ export function create(
         // A report stays above the chat; a failure is only ever said once, so the break lock does not eat it.
         if (!failed && services.breaks?.locked()) return;
         // Check names only: what they found may be confidential and a push shows on the lock screen.
-        services.notify.info(b.name, message, failed ? '/' : `/?bot=${b.slug}`, `bot-${b.slug}`);
+        services.notify.info(b.name, message, failed ? '/' : `/?bot=${b.slug}`, `bot-${b.slug}`, b.slug);
       },
     },
     runner,

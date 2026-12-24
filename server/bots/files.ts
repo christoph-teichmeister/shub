@@ -95,15 +95,21 @@ export function listBots(dir: string): BotFolder[] {
     .flatMap((slug) => readBot(dir, slug) ?? []);
 }
 
-/** The avatar as a data: URL, so an <img> needs no login of its own. Only a small picture inside the bot folder. */
-export function avatarUrl(bot: BotFolder): string | undefined {
+/** The avatar's path and type, if it is a small picture inside the bot folder. */
+export function avatarFile(bot: BotFolder): { file: string; type: string } | undefined {
   if (!bot.avatar) return;
   const file = resolve(bot.dir, bot.avatar);
   const type = AVATAR_TYPES[extname(file).toLowerCase()];
   if (!type || !file.startsWith(bot.dir + sep)) return;
   const stat = statSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile() || stat.size > AVATAR_MAX) return;
-  return `data:${type};base64,${readFileSync(file).toString('base64')}`;
+  return { file, type };
+}
+
+/** The avatar as a data: URL, so an <img> needs no login of its own. */
+export function avatarUrl(bot: BotFolder): string | undefined {
+  const avatar = avatarFile(bot);
+  return avatar && `data:${avatar.type};base64,${readFileSync(avatar.file).toString('base64')}`;
 }
 
 /** The project bot.json means: by id, else by name, else by the project folder's name. */
