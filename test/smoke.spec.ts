@@ -2938,3 +2938,28 @@ test('a bot profile shows one topic per tab, keeps a draft across them and fits 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(errors).toEqual([]);
 });
+
+test('a bot avatar carries the image of its project as a badge', async ({ page }) => {
+  const svg = (body: string) =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">${body}</svg>`)}`;
+  const image = svg('<rect width="8" height="8" fill="teal"/><path d="M2 2h4v4H2z" fill="white"/>');
+  const bot = {
+    slug: 'ada',
+    name: 'Ada',
+    projectId: 'ai-portal',
+    decisions: 0,
+    avatar: svg('<circle cx="4" cy="4" r="4" fill="orange"/>'),
+  };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  await mockApi(page, {
+    '/api/projects': [{ ...project, resolvedIcon: { kind: 'image', path: image } }],
+    '/api/bots': [bot],
+    '/api/sessions': [awake],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/bots/ada/desk': { desk: null },
+  });
+  await page.goto('/#/bot/ada');
+  const badge = page.getByRole('complementary', { name: 'About the bot' }).locator('.bot-avatar .badge');
+  await expect(badge).toHaveAttribute('src', image);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});

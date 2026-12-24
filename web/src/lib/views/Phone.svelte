@@ -1,9 +1,10 @@
 <script lang="ts">
+  import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
   // Phone layout (viewport < 700 px), same routes as the desktop: #/ is the overview, #/p/<id>/<session> a terminal.
   import BotBar from '../components/BotBar/BotBar.svelte';
   import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import StatusBadge from '../components/StatusBadge/StatusBadge.svelte';
-  import { avatarSrc, botAtWork, botsBadge, chatBot, contextLarge, replacedBy } from '../bots.ts';
+  import { botAtWork, botsBadge, chatBot, contextLarge, replacedBy } from '../bots.ts';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
   import ChoiceChip from '../components/ChoiceChip/ChoiceChip.svelte';
@@ -283,10 +284,7 @@
 <!-- A bot's session says so: its avatar before the name. -->
 {#snippet botMark(s: Session)}
   {#if s.bot}
-    {@const face = chatBot(s, app.bots)?.avatar}
-    {#if face}<img class="bot-face" src={face} alt="Bot" />{:else}<span role="img" aria-label="Bot"
-        ><Icon name="sparkle" size="sm" /></span
-      >{/if}
+    <BotAvatar bot={chatBot(s, app.bots)} alt="Bot" />
   {/if}
 {/snippet}
 
@@ -296,8 +294,7 @@
     <header class="bar">
       <IconButton label="Back to overview" icon="chevron-left" size="lg" href={href()} />
       {#snippet title()}
-        {@const face = chatBot(open, app.bots)?.avatar}
-        {#if face}<img class="bot-face" src={avatarSrc(face, botAtWork(open!, app.bots, app.sessions))} alt="" />{/if}
+        {#if open.bot}<BotAvatar bot={chatBot(open, app.bots)} working={botAtWork(open, app.bots, app.sessions)} />{/if}
         <div class="grow">
           <h1 class="name">{chatBot(open, app.bots)?.name ?? open.name}</h1>
           <span class="sub status" class:needs={open.status === 'needs-you'}
@@ -702,13 +699,6 @@
     gap: var(--space-2);
     color: inherit;
     text-decoration: none;
-  }
-
-  .bot-face {
-    width: var(--size-tile-lg);
-    height: var(--size-tile-lg);
-    border-radius: var(--radius-round);
-    object-fit: cover;
   }
 
   .panes {

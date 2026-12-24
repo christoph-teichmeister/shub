@@ -1,6 +1,7 @@
 <!-- A bot's profile: what is in its folder, editable. Its figure on a stage in its own colour, one topic per tab.
      A page (#/bot/<slug>/profile) and, with `panel`, the left panel of the bot page. -->
 <script lang="ts">
+  import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
   import { WEEKDAYS, type BotCheckEdit, type BotFile, type BotHours, type BotProfile } from '../../../../shared/api.ts';
   import Button from '../components/Button/Button.svelte';
   import Checkbox from '../components/Checkbox/Checkbox.svelte';
@@ -8,7 +9,7 @@
   import Icon from '../components/Icon/Icon.svelte';
   import TextField from '../components/TextField/TextField.svelte';
   import Preview from '../components/NotesPanel/Preview.svelte';
-  import { avatarSrc, botState } from '../bots.ts';
+  import { botState } from '../bots.ts';
   import ConfirmDialog, { type Confirm } from './Main/ConfirmDialog.svelte';
   import { api } from '../stores/api.ts';
   import { href } from '../stores/router.svelte.ts';
@@ -203,15 +204,11 @@
       {/if}
       {#if bot && profile}
         <section class="who" aria-label="Bot">
-          {#if bot.avatar}
-            <img
-              src={avatarSrc(bot.avatar, botState(bot, app.sessions) === 'working')}
-              alt=""
-              onload={(e) => sample(e.currentTarget as HTMLImageElement)}
-            />
-          {:else}
-            <span class="fallback"><Icon name="sparkle" /></span>
-          {/if}
+          <BotAvatar
+            {bot}
+            working={botState(bot, app.sessions) === 'working'}
+            onload={(e) => sample(e.currentTarget as HTMLImageElement)}
+          />
           <label class="upload">
             Change picture
             <input
@@ -465,6 +462,8 @@
   }
 
   .who {
+    --bot-size: var(--size-figure);
+
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -473,20 +472,8 @@
     min-width: 0;
   }
 
-  .who img,
-  .fallback {
-    width: var(--size-figure);
-    height: var(--size-figure);
-    border-radius: var(--radius-round);
-    object-fit: cover;
+  .who :global(.bot-avatar) {
     filter: drop-shadow(0 var(--space-3) var(--space-4) var(--shadow));
-  }
-
-  .fallback {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--raised);
   }
 
   .upload {
@@ -758,10 +745,8 @@
       left: var(--space-5);
     }
 
-    .page .who img,
-    .page .fallback {
-      width: var(--size-figure-lg);
-      height: var(--size-figure-lg);
+    .page .who {
+      --bot-size: var(--size-figure-lg);
     }
 
     .page .content {
