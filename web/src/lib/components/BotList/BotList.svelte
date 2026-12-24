@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { Bot } from '../../../../../shared/api.ts';
-  import { avatarSrc, BOT_STATE_LABEL, type BotState } from '../../bots.ts';
+  import { avatarSrc, BOT_STATE_LABEL, type BotLook, type BotState } from '../../bots.ts';
   import { chatTime } from '../../format.ts';
   import { clock } from '../../stores/clock.svelte.ts';
   import Icon from '../Icon/Icon.svelte';
 
   interface Props {
-    bots: { bot: Bot; state: BotState; project?: string }[];
+    bots: { bot: Bot; state: BotState; look?: BotLook; project?: string }[];
     onopen: (bot: Bot) => void;
     /** Slug of the bot that is open. */
     selected?: string;
@@ -19,7 +19,7 @@
 </script>
 
 <ul class="bots" aria-label="Bots">
-  {#each ordered as { bot, state, project } (bot.slug)}
+  {#each ordered as { bot, state, look, project } (bot.slug)}
     {#if bot.slug === firstAsleep}<li class="section">Asleep</li>{/if}
     <li>
       <button
@@ -29,7 +29,7 @@
         onclick={() => onopen(bot)}
         aria-current={bot.slug === selected ? 'page' : undefined}
       >
-        {#if bot.avatar}<img src={avatarSrc(bot.avatar, state === 'working')} alt="" />{:else}<span class="fallback"
+        {#if bot.avatar}<img src={avatarSrc(bot.avatar, look ?? '')} alt="" />{:else}<span class="fallback"
             ><Icon name="sparkle" /></span
           >{/if}
         <span class="who">
@@ -112,7 +112,8 @@
     background: var(--raised);
   }
 
-  .asleep img,
+  /* An SVG shows its own sleep (nap.ts); other pictures are dimmed. */
+  .asleep img:not([src^='data:image/svg']),
   .asleep .fallback {
     opacity: 0.6;
   }

@@ -1,18 +1,18 @@
 <script lang="ts">
-  import { avatarSrc } from '../../bots.ts';
+  import { avatarSrc, type BotLook } from '../../bots.ts';
   import { app } from '../../stores/state.svelte.ts';
   import Icon from '../Icon/Icon.svelte';
 
   interface Props {
     bot?: { avatar?: string | null; projectId?: string | null };
-    /** An SVG avatar animates while the bot works. */
-    working?: boolean;
+    /** An SVG avatar poses accordingly: at work or asleep. */
+    look?: BotLook;
     alt?: string;
     onload?: (e: Event) => void;
     /** Shows the project's image as a badge. */
     badge?: boolean;
   }
-  let { bot, working = false, alt = '', onload, badge = false }: Props = $props();
+  let { bot, look = '', alt = '', onload, badge = false }: Props = $props();
 
   const icon = $derived(app.projects.find((p) => p.id === bot?.projectId)?.resolvedIcon);
   /** Path of the project image that failed to load: then no badge. */
@@ -21,7 +21,7 @@
 </script>
 
 <span class="bot-avatar">
-  {#if bot?.avatar}<img class="face" src={avatarSrc(bot.avatar, working)} {alt} {onload} />{:else}<span
+  {#if bot?.avatar}<img class="face" src={avatarSrc(bot.avatar, look)} {alt} {onload} />{:else}<span
       class="face fallback"
       role={alt ? 'img' : undefined}
       aria-label={alt || undefined}><Icon name="sparkle" /></span

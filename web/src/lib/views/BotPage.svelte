@@ -15,7 +15,7 @@
 
 <script lang="ts">
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
-  import { botState, chatBot } from '../bots.ts';
+  import { botLook, botState, chatBot } from '../bots.ts';
   import BotBar from '../components/BotBar/BotBar.svelte';
   import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import Button from '../components/Button/Button.svelte';
@@ -118,7 +118,7 @@
           aria-expanded={narrow ? side === 'profile' : profileOpen}
           onclick={toggleProfile}
         >
-          <BotAvatar {bot} working={!!bot && botState(bot, app.sessions) === 'working'} />
+          <BotAvatar {bot} look={bot && botLook(bot, app.sessions)} />
           <span class="name">{bot?.name ?? slug}</span>
           {#if bot && botState(bot, app.sessions) === 'asleep'}<span class="asleep">asleep</span>{/if}
         </button>

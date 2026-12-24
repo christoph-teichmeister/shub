@@ -616,7 +616,7 @@
 {/snippet}
 
 {#snippet face(working = false)}
-  <BotAvatar {bot} {working} />
+  <BotAvatar {bot} look={working ? 'working' : ''} />
 {/snippet}
 
 <!-- Paste and drop attach files, anywhere in the chat. -->

@@ -6,7 +6,7 @@
   import BotBar from '../components/BotBar/BotBar.svelte';
   import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import StatusBadge from '../components/StatusBadge/StatusBadge.svelte';
-  import { botAtWork, botsBadge, chatBot, replacedBy } from '../bots.ts';
+  import { sessionLook, botsBadge, chatBot, replacedBy } from '../bots.ts';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
   import ChoiceChip from '../components/ChoiceChip/ChoiceChip.svelte';
@@ -331,7 +331,7 @@
     <header class="bar">
       <IconButton label="Back to overview" icon="chevron-left" size="lg" href={href()} />
       {#snippet title()}
-        {#if open.bot}<BotAvatar bot={chatBot(open, app.bots)} working={botAtWork(open, app.bots, app.sessions)} />{/if}
+        {#if open.bot}<BotAvatar bot={chatBot(open, app.bots)} look={sessionLook(open, app.bots, app.sessions)} />{/if}
         <div class="grow">
           <h1 class="name">{chatBot(open, app.bots)?.name ?? open.name}</h1>
           <span class="sub status" class:needs={open.status === 'needs-you'}

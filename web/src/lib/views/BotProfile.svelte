@@ -23,7 +23,7 @@
   import Checkbox from '../components/Checkbox/Checkbox.svelte';
   import Icon from '../components/Icon/Icon.svelte';
   import TextField from '../components/TextField/TextField.svelte';
-  import { botState } from '../bots.ts';
+  import { botLook, botState } from '../bots.ts';
   import ConfirmDialog, { type Confirm } from './Main/ConfirmDialog.svelte';
   import { api } from '../stores/api.ts';
   import { selectedOrigin } from '../stores/device.ts';
@@ -324,7 +324,7 @@
           <BotAvatar
             {bot}
             badge
-            working={botState(bot, app.sessions) === 'working'}
+            look={botLook(bot, app.sessions)}
             onload={(e) => (sampled = pictureColor(e.currentTarget as HTMLImageElement))}
           />
           <label class="upload">

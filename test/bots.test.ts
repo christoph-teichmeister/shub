@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../shared/api.ts';
-import { avatarSrc, botAsking, botId, botRows, botsBadge, botState } from '../web/src/lib/bots.ts';
+import { avatarSrc, botAsking, botId, botLook, botRows, botsBadge, botState } from '../web/src/lib/bots.ts';
+import { NAPS } from '../web/src/lib/nap.ts';
 
 const session = (over: Partial<Session>) =>
   ({ bot: 'ada', status: 'your-turn', startedBy: 'user', parentId: null, ...over }) as Session;
@@ -44,9 +45,30 @@ test('the Bots entry counts open decisions; a new id comes from the name', () =>
 });
 
 test('only an SVG avatar gets the working fragment', () => {
-  assert.equal(avatarSrc('data:image/svg+xml;base64,AA', true), 'data:image/svg+xml;base64,AA#working');
-  assert.equal(avatarSrc('data:image/svg+xml;base64,AA', false), 'data:image/svg+xml;base64,AA');
-  assert.equal(avatarSrc('data:image/png;base64,AA', true), 'data:image/png;base64,AA');
+  assert.equal(avatarSrc('data:image/svg+xml;base64,AA', 'working'), 'data:image/svg+xml;base64,AA#working');
+  assert.equal(avatarSrc('data:image/svg+xml;base64,AA', ''), 'data:image/svg+xml;base64,AA');
+  assert.equal(avatarSrc('data:image/png;base64,AA', 'working'), 'data:image/png;base64,AA');
+  assert.equal(avatarSrc('data:image/png;base64,AA', 'night'), 'data:image/png;base64,AA');
+});
+
+test('a sleeping bot keeps one look per sleep, drawn into its picture', () => {
+  const bot = { slug: 'ada' };
+  const asleep = (statusSince: string) => [session({ status: 'paused', statusSince })];
+  assert.equal(botLook(bot, asleep('2026-01-01T18:00:00Z')), botLook(bot, asleep('2026-01-01T18:00:00Z')));
+  const looks = new Set(Array.from({ length: 30 }, (_, day) => botLook(bot, asleep(`2026-01-${day}`))));
+  assert.deepEqual([...looks].sort(), [...NAPS].sort());
+  assert.equal(botLook(bot, [session({})]), '');
+
+  // Umlauts stay whole; open eyes give way to closed ones where the eye whites are.
+  const art =
+    '<svg><title>Müde</title><g class="lids"><ellipse cx="25.6" cy="29.5"/><ellipse cx="38.4" cy="29.5"/></g></svg>';
+  for (const nap of NAPS) {
+    const src = avatarSrc(`data:image/svg+xml;base64,${Buffer.from(art).toString('base64')}`, nap);
+    const svg = Buffer.from(src.split(',')[1], 'base64').toString('utf8');
+    assert.match(svg, /<title>Müde<\/title>/);
+    assert.match(svg, /M22\.1 30q/);
+    assert.match(svg, /\.lids\{display:none\}<\/style><\/svg>$/);
+  }
 });
 
 test('a bot shows what its own session and its crew wait on, nobody else', () => {

@@ -5,7 +5,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '../../components/Button/Button.svelte';
   import Conflicts from '../../components/Conflicts/Conflicts.svelte';
-  import { avatarSrc, botRows, botsBadge, botState } from '../../bots.ts';
+  import { avatarSrc, botRows, botsBadge, botLook } from '../../bots.ts';
   import BotList from '../../components/BotList/BotList.svelte';
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
   import Icon from '../../components/Icon/Icon.svelte';
@@ -730,7 +730,7 @@
           aria-label={bot.name}
         >
           {#if bot.avatar}
-            <img class="rail-face" src={avatarSrc(bot.avatar, botState(bot, app.sessions) === 'working')} alt="" />
+            <img class="rail-face" src={avatarSrc(bot.avatar, botLook(bot, app.sessions))} alt="" />
           {:else}<Icon name="sparkle" />{/if}
         </a>
       {/each}
