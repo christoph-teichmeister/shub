@@ -1,5 +1,6 @@
 // Reactive app state, loaded over HTTP and kept fresh by the /api/events WebSocket.
 import { replacedBy } from '../bots.ts';
+import { cacheNotificationAvatars } from '../notifyAvatars.ts';
 import type {
   Bot,
   BreaksState,
@@ -312,8 +313,10 @@ export async function loadConfig(): Promise<void> {
 }
 export const loadBreaks = async () => (app.breaks = (await guard(api<BreaksState>('breaks'))) ?? app.breaks);
 // An older server (another machine) has no bots: none, silently.
-export const loadBots = async () =>
-  (app.bots = await api<Bot[]>('bots').catch((err) => (err instanceof ApiError && err.status === 404 ? [] : app.bots)));
+export const loadBots = async () => {
+  app.bots = await api<Bot[]>('bots').catch((err) => (err instanceof ApiError && err.status === 404 ? [] : app.bots));
+  void cacheNotificationAvatars(app.bots);
+};
 
 /** Opens a bot: its running session, else one the server resumes or starts. */
 export async function openBot(bot: Bot): Promise<void> {

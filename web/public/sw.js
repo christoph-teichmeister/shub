@@ -150,7 +150,7 @@ async function serve(event, req, url) {
   }
 }
 
-// Payload: { title, body, tag, url, origin, machine }. Same tag replaces the previous notification for that session.
+// Payload: { title, body, tag, url, bot, origin, machine }. Same tag replaces the previous notification for that session.
 // `origin` is the machine that sent it; a tap opens the app on that machine.
 self.addEventListener('push', (event) => {
   let data = {};
@@ -160,16 +160,27 @@ self.addEventListener('push', (event) => {
     data = { body: event.data?.text() };
   }
   event.waitUntil(
-    self.registration.showNotification(machineTitle(data), {
-      body: data.body || '',
-      tag: data.origin ? `${data.origin} ${data.tag}` : data.tag,
-      renotify: Boolean(data.tag),
-      icon: '/icons/icon-192.png',
-      badge: '/icons/badge-96.png',
-      data: { url: data.url || '/', origin: data.origin },
-    }),
+    botIcon(data.bot).then((icon) =>
+      self.registration.showNotification(machineTitle(data), {
+        body: data.body || '',
+        tag: data.origin ? `${data.origin} ${data.tag}` : data.tag,
+        renotify: Boolean(data.tag),
+        icon: icon || '/icons/icon-192.png',
+        badge: '/icons/badge-96.png',
+        data: { url: data.url || '/', origin: data.origin },
+      }),
+    ),
   );
 });
+
+/** The bot's avatar as the app left it (lib/notifyAvatars.ts); none: the app icon. Never costs the notification. */
+async function botIcon(slug) {
+  if (!slug) return;
+  try {
+    const hit = await (await caches.open(META)).match(`/__shub/avatar/${slug}`);
+    return await hit?.text();
+  } catch {}
+}
 
 /** "Session name · pc" when another machine sent it. */
 function machineTitle(data) {

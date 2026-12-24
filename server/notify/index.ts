@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import webpush from 'web-push';
 import { ROUTES, type Approval, type Session } from '../../shared/api.ts';
 import { HttpError, requireUser, type Router } from '../api/router.ts';
+import { avatarFile, botsDir, readBot } from '../bots/files.ts';
 import { publicUrl } from '../config/index.ts';
 import type { Context } from '../context.ts';
 import type { ShubModule } from '../module.ts';
@@ -23,6 +24,8 @@ export interface PushPayload {
   body: string;
   url: string;
   tag: string;
+  /** Slug of the bot it is from: sw.js shows that bot's avatar. */
+  bot?: string;
   /** This machine's public URL, so an app that knows several opens the right one. */
   origin?: string;
   /** This machine's name (as in GET /api/health), shown in the title on another machine's app. */
@@ -56,13 +59,19 @@ function loadVapid(stateDir: string): Vapid {
 /** How this computer is called in a phone app that knows several (SHUB_MACHINE_NAME overrides the hostname). */
 export const machineName = (): string => process.env.SHUB_MACHINE_NAME || hostname();
 
-export const notifySendArgs = (title: string, body: string): string[] => ['-a', 'shub', '--', title, body];
-
-function desktop(title: string, body: string): void {
-  // Callback swallows ENOENT: no notify-send installed means no desktop notifications.
+/** `icon` is the sender shown in the header, `picture` the notification's image (GNOME reads the image-path hint). */
+export const notifySendArgs = (title: string, body: string, icon: string, picture = icon): string[] => [
+  '-a',
+  'shub',
+  '-n',
+  icon,
+  '-h',
+  `string:image-path:${picture}`,
   // `--` keeps a title like `--help` or `-u critical` from being read as an option.
-  execFile('notify-send', notifySendArgs(title, body), { timeout: 5000 }, () => {});
-}
+  '--',
+  title,
+  body,
+];
 
 /** Heartbeats come every 30 s; one missed beat is still "in use". */
 const DESKTOP_ACTIVE_MS = 75_000;
@@ -135,8 +144,20 @@ export class NotifyService implements Notify {
     );
   }
 
+  #desktop(title: string, body: string, bot?: string): void {
+    const icon = join(this.#ctx.paths.appDir, 'web', 'dist', 'icons', 'icon-192.png');
+    const folder = bot ? readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), bot) : null;
+    const picture = (folder && avatarFile(folder)?.file) || icon;
+    // Callback swallows ENOENT: no notify-send installed means no desktop notifications.
+    execFile('notify-send', notifySendArgs(title, body, icon, picture), { timeout: 5000 }, (err) => {
+      // An older notify-send knows no `-n` and exits with an error.
+      if (typeof err?.code === 'number')
+        execFile('notify-send', ['-a', 'shub', '-i', picture, '--', title, body], { timeout: 5000 }, () => {});
+    });
+  }
+
   devicePending(name: string): void {
-    desktop('shub: new device', `${name} wants to pair. Approve it in shub > Settings > Devices.`);
+    this.#desktop('shub: new device', `${name} wants to pair. Approve it in shub > Settings > Devices.`);
   }
 
   forgetDevice(deviceId: string): void {
@@ -177,9 +198,9 @@ export class NotifyService implements Notify {
     if (this.#services.breaks?.locked()) return;
     const settings = this.#services.config.get().notifications;
     const title = session.name;
-    if (settings.desktopNeedsYou) desktop(title, text);
+    if (settings.desktopNeedsYou) this.#desktop(title, text, session.bot);
     if (settings.pushNeedsYou && !this.#phoneQuiet())
-      void this.push({ title, body: text, url: sessionUrl(session), tag: `session-${session.id}` });
+      void this.push({ title, body: text, url: sessionUrl(session), tag: `session-${session.id}`, bot: session.bot });
   }
 
   yourTurn(session: Session): void {
@@ -201,30 +222,33 @@ export class NotifyService implements Notify {
     )
       return;
     const title = session.name;
-    void this.push({ title, body: 'Claude finished.', url: sessionUrl(session), tag: `session-${session.id}` });
+    const tag = `session-${session.id}`;
+    void this.push({ title, body: 'Claude finished.', url: sessionUrl(session), tag, bot: session.bot });
   }
 
   approval(approval: Approval): void {
     if (this.#services.breaks?.locked()) return;
     const title = 'shub: approval needed';
-    desktop(title, approval.summary);
+    const bot = this.#services.sessions.list().find((s) => `session:${s.id}` === approval.requestedBy)?.bot;
+    this.#desktop(title, approval.summary, bot);
     if (!this.#phoneQuiet())
       void this.push({
         title,
         body: approval.summary,
         url: `/?approval=${approval.id}`,
         tag: `approval-${approval.id}`,
+        bot,
       });
   }
 
-  info(title: string, body: string, url: string, tag: string): void {
-    desktop(title, body);
-    if (!this.#phoneQuiet()) void this.push({ title, body, url, tag });
+  info(title: string, body: string, url: string, tag: string, bot?: string): void {
+    this.#desktop(title, body, bot);
+    if (!this.#phoneQuiet()) void this.push({ title, body, url, tag, bot });
   }
 
   /** Pushes to that device only; without one (cli) to all devices. */
   async test(deviceId?: string): Promise<void> {
-    desktop('shub', 'Test notification');
+    this.#desktop('shub', 'Test notification');
     await this.push({ title: 'shub', body: 'Test notification', url: '/', tag: 'test' }, deviceId);
   }
 }
