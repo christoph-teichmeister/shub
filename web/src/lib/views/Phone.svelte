@@ -10,7 +10,13 @@
   import CommandChip from '../components/CommandChip/CommandChip.svelte';
   import MachineSwitcher from '../components/MachineSwitcher/MachineSwitcher.svelte';
   import { fleet } from '../stores/machines.svelte.ts';
-  import { type OldSession, type ServiceContainer, type Session, type SessionStatus } from '../../../../shared/api.ts';
+  import {
+    type OldSession,
+    type ServiceContainer,
+    type Session,
+    type SessionStatus,
+    type PermissionDialog,
+  } from '../../../../shared/api.ts';
   import Button from '../components/Button/Button.svelte';
   import Dialog from '../components/Dialog/Dialog.svelte';
   import TextField from '../components/TextField/TextField.svelte';
@@ -49,6 +55,7 @@
   import { pushEnabled, pushSupported, subscribePush } from '../stores/push.ts';
   import { toast, toastError } from '../stores/toasts.svelte.ts';
   import { shortAge } from '../format.ts';
+  import { alwaysOption } from '../permissionDialog.ts';
   import { store, stored } from '../stored.ts';
 
   const route = $derived(router.route);
@@ -198,6 +205,33 @@
     void open?.pendingPermission?.summary;
     askOpen = false;
   });
+
+  // "Always" sits on another digit per dialog and some offer none ("2" is "No" there): read the dialog, show the
+  // button only when it has such an option, and answer against the text that was read.
+  const asking = $derived(
+    open?.pendingPermission && !open.pendingPermission.questions && !open.bot ? open.id : undefined,
+  );
+  let always = $state<{ id: string; key: string; text: string; label: string } | null>(null);
+  $effect(() => {
+    const id = asking;
+    void open?.pendingPermission?.summary;
+    always = null;
+    if (!id) return;
+    let stale = false;
+    const load = () =>
+      api<{ dialog: PermissionDialog | null }>('sessionPermission', { params: { id } }).then(
+        ({ dialog }) => {
+          const option = dialog && alwaysOption(dialog);
+          if (!stale) always = option ? { id, text: dialog.text, ...option } : null;
+        },
+        () => {}, // no dialog to read: Yes and No still work
+      );
+    void load();
+    const timer = setInterval(() => void load(), 2000);
+    return () => ((stale = true), clearInterval(timer));
+  });
+  const allowAlways = ({ id, key, text }: { id: string; key: string; text: string }) =>
+    void api('sessionPermissionAnswer', { params: { id }, body: { key, text } }).catch(toastError);
 
   // Quick keys cost a row; a phone keyboard has no Esc or arrows, so they start shown and the choice sticks.
   const KEYS_SHOWN = 'shub.quickKeys';
@@ -411,7 +445,11 @@
             <div class="big">
               <button type="button" class="key yes" onclick={() => sendKeys(open.id, ['1'])}>Yes</button>
               <button type="button" class="key no" onclick={() => sendKeys(open.id, ['Escape'])}>No</button>
-              <button type="button" class="key always" onclick={() => sendKeys(open.id, ['2'])}>Always</button>
+              {#if always}
+                <button type="button" class="key always" title={always.label} onclick={() => allowAlways(always!)}
+                  >Always</button
+                >
+              {/if}
             </div>
           {/if}
         </div>
