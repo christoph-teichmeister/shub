@@ -1036,6 +1036,7 @@ export const ROUTES = {
   sessionPaste: 'POST /api/sessions/:id/paste', // text (with `submit: true`: pressed Enter, once more if a hook dropped it) or multipart image -> path inserted
   pasteSave: 'POST /api/pastes', // a file body (X-Filename) -> { path }: saved like a session paste, nothing typed (new-session dialog)
   sessionMessages: 'GET /api/sessions/:id/messages', // -> ChatMessage[]: the last messages of the Claude transcript (phone chat view); with ?after=<offset> (empty: first call) -> ChatDelta; with ?before=<start> the page of older messages -> ChatDelta
+  sessionReact: 'POST /api/sessions/:id/reactions', // { message, emoji (null removes), quote, own } a bot chat; a new reaction is a turn for the bot
   sessionLink: 'POST /api/sessions/:id/links', // SessionLink
   sessionTodos: 'PUT /api/sessions/:id/todos', // { todos: string[] } replaces the list -> Session
   sessionBoard: 'PUT /api/sessions/:id/board', // { board: Board | null } replaces it -> Session
@@ -1156,6 +1157,8 @@ export type ChatMessage =
   // images: paths of the pictures sent along; queued: typed while Claude worked, taken in mid-turn
   | { id: string; role: 'user'; text: string; images?: string[]; queued?: true }
   | { id: string; role: 'assistant'; text: string }
+  // The bot's emoji on the last user message before it, or on the one `quote` is from. Never a bubble of its own.
+  | { id: string; role: 'reaction'; emoji: string; quote?: string }
   | { id: string; role: 'tool'; name: string; summary: string; status: 'running' | 'ok' | 'error'; result?: string };
 
 /**
@@ -1163,7 +1166,14 @@ export type ChatMessage =
  * with an empty name only updates status and result of the call the client has); `reset`: replace the list instead.
  * `start` (on `reset` and `?before=`): the byte where `messages` begin, 0 when nothing is older.
  */
-export type ChatDelta = { messages: ChatMessage[]; offset: number; reset: boolean; start?: number };
+export type ChatDelta = {
+  messages: ChatMessage[];
+  offset: number;
+  reset: boolean;
+  start?: number;
+  /** A bot chat: the user's reactions by message id, all of them every time. */
+  reactions?: Record<string, string>;
+};
 
 /**
  * resize: client to server. size: server to a `follow` client (query `follow=1`, `seed=1` replays recent output first).

@@ -14,3 +14,24 @@ export function prependChat(older: ChatMessage[], newer: ChatMessage[]): ChatMes
   }
   return out;
 }
+
+/** Exactly one emoji: what a reaction may be. */
+// Built at run time: the `v` flag is newer than the compile target.
+const ONE_EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v');
+export const isEmoji = (text: string): boolean => ONE_EMOJI.test(text);
+
+/** A bot's reaction, alone on a line of its reply: `[react 🎉]` or `[react 🎉 to "words of that message"]`. */
+const MARKER = new RegExp('^[ \\t]*\\[react (\\p{RGI_Emoji})(?: to "([^"\\n]*)")?\\][ \\t]*$', 'gmv');
+
+/** A reply without its reaction markers, and the reactions they ask for. */
+export function takeReactions(text: string): { text: string; reactions: { emoji: string; quote?: string }[] } {
+  const reactions: { emoji: string; quote?: string }[] = [];
+  const rest = text.replace(MARKER, (_, emoji: string, quote?: string) => {
+    reactions.push({ emoji, ...(quote && { quote }) });
+    return '';
+  });
+  return { text: rest.trim(), reactions };
+}
+
+/** The tag around the turn that tells a bot about a reaction: never shown in the chat. */
+export const REACTION_TAG = 'shub-reaction';

@@ -3153,3 +3153,65 @@ for (const [device, width] of [
     await expect(log.getByText('line 0', { exact: true })).toBeAttached();
     await expect.poll(async () => Math.abs((await first.boundingBox())!.y - before)).toBeLessThan(2);
   });
+
+for (const [device, width, touch] of [
+  ['desktop', 1280, false],
+  ['phone', 390, true],
+] as const)
+  test.describe(`${device} reactions`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch });
+
+    test(`${device}: react to a bot chat message and take it back; the bot's reaction sits on yours`, async ({
+      page,
+    }) => {
+      const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+      const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+      const { calls, errors } = await mockApi(page, {
+        '/api/bots': [bot],
+        '/api/sessions': [awake],
+        '/api/sessions/b1/services': [],
+        'POST /api/bots/ada/wake': { status: 200, json: awake },
+      });
+      await page.route('**/api/sessions/b1/messages*', (r) =>
+        r.fulfill({
+          json: {
+            messages: [
+              { id: 'u1', role: 'user', text: 'I broke the build' },
+              { id: 'a1', role: 'assistant', text: 'It happens to the best.' },
+              { id: 'a1:r0', role: 'reaction', emoji: '😂' },
+            ],
+            offset: 1,
+            reset: true,
+            start: 0,
+            reactions: {},
+          },
+        }),
+      );
+      await page.goto('/#/p/ai-portal/b1');
+      const log = page.getByRole('log', { name: 'Conversation' });
+      await expect(log.locator('[data-id="u1"]').getByTitle('Ada reacted')).toHaveText('😂');
+      const reply = log.locator('[data-id="a1"]');
+      if (touch) {
+        const box = (await reply.boundingBox())!;
+        const cdp = await page.context().newCDPSession(page);
+        const at = { x: box.x + 20, y: box.y + box.height / 2 };
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+        await expect(page.getByRole('group', { name: 'Pick a reaction' })).toBeVisible();
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        await reply.hover();
+        await reply.getByRole('button', { name: 'React' }).click();
+      }
+      const picker = page.getByRole('group', { name: 'Pick a reaction' });
+      await expect(picker).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: `test-results/reactions-${device}-picker.png` });
+      await picker.getByRole('button', { name: '👍' }).click();
+      const posted = () => calls.filter((c) => c.path === '/api/sessions/b1/reactions').map((c) => c.body);
+      await expect.poll(posted).toEqual([{ message: 'a1', emoji: '👍', quote: 'It happens to the best.', own: false }]);
+      await page.screenshot({ path: `test-results/reactions-${device}.png` });
+      await reply.getByRole('button', { name: 'Remove your reaction 👍' }).click();
+      await expect.poll(() => posted().at(-1)).toMatchObject({ emoji: null });
+      await expect(reply.getByRole('button', { name: /Remove your reaction/ })).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  });

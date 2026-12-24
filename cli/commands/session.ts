@@ -122,7 +122,7 @@ async function read(id: string | undefined, last: string | true | undefined, jso
   const n = last === undefined ? 5 : Number(last);
   if (!Number.isInteger(n) || n < 1) throw new CliError('--last takes a number of messages, e.g. --last 20');
   const all = await api<ChatMessage[]>('GET', `/api/sessions/${encodeURIComponent(id)}/messages`);
-  const said = all.filter((m) => m.role !== 'tool').slice(-n);
+  const said = all.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-n);
   output(said, json, () => (said.length ? said.map((m) => `[${m.role}] ${m.text}`).join('\n\n') : 'Nothing said yet.'));
 }
 
