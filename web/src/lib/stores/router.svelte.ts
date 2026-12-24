@@ -94,6 +94,30 @@ window.addEventListener('hashchange', (e) => {
     return;
   }
   delete root.dataset.vt;
+  delete root.dataset.bot;
+  // One bot's page to another's: chat and desk fade out, the new ones rise in (tokens.css). A further click
+  // takes over: only the last one swaps the page and ends the transition.
+  const was = parseHash(old);
+  if (
+    next.name === 'bot' &&
+    was.name === 'bot' &&
+    !next.profile &&
+    !was.profile &&
+    next.slug !== was.slug &&
+    !matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) {
+    delete root.dataset.nav;
+    root.dataset.bot = 'leave';
+    setTimeout(async () => {
+      if (seq !== fade) return;
+      router.route = current();
+      await tick();
+      if (seq !== fade) return;
+      root.dataset.bot = 'enter';
+      setTimeout(() => seq === fade && delete root.dataset.bot, 400);
+    }, 90);
+    return;
+  }
   // Same depth (another pane) keeps the attribute: changing it would replay the page that stays.
   const step = depth(next) - depth(parseHash(old));
   if (step) root.dataset.nav = step > 0 ? 'forward' : 'back';

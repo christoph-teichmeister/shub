@@ -181,6 +181,28 @@
   animation: vt-enter var(--duration-base) var(--ease-standard);
 }
 
+/* From one bot to another (router.svelte.ts sets data-bot): chat and desk leave, then rise in, the desk a beat later. */
+:root[data-bot='leave'] .bot-page > :is(.middle, .right) {
+  animation: bot-leave 90ms ease-in forwards;
+}
+:root[data-bot='enter'] .bot-page > :is(.middle, .right) {
+  animation: bot-enter 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+:root[data-bot='enter'] .bot-page > .right {
+  animation-delay: 70ms;
+}
+@keyframes bot-leave {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes bot-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
 /* View switches (router.svelte.ts sets data-nav): a .nav-page fades in; on a phone it comes from the side you are
    heading to. It moves by `left`, not a transform, which would unpin its fixed buttons while it runs. */
 :root[data-nav] .nav-page {

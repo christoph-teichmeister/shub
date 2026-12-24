@@ -3436,3 +3436,31 @@ test('a bot colour is picked on the profile and paints my bubbles in its chat', 
   await expect(bubble).toHaveCSS('background-color', 'rgb(255, 238, 0)');
   await expect(bubble).toHaveCSS('color', 'rgb(0, 0, 0)');
 });
+
+test('switching bots fades chat and desk over and leaves nothing hidden, also on quick clicks', async ({ page }) => {
+  const bots = ['ada', 'mira', 'zed'].map((slug) => ({ slug, name: slug, projectId: 'ai-portal', decisions: 0 }));
+  const { errors } = await mockApi(page, { '/api/bots': bots });
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/#/bot/ada');
+  await expect(page.getByText('ada is asleep')).toBeVisible();
+  const root = page.locator('html');
+  await page.evaluate(() => {
+    location.hash = '#/bot/mira';
+  });
+  await expect(root).toHaveAttribute('data-bot', /leave|enter/);
+  await page.evaluate(() => {
+    location.hash = '#/bot/zed';
+  });
+  await expect(page.getByText('zed is asleep')).toBeVisible();
+  await expect(root).not.toHaveAttribute('data-bot');
+  for (const column of ['.bot-page > .middle', '.bot-page > .right'])
+    await expect(page.locator(column)).toHaveCSS('opacity', '1');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => {
+    location.hash = '#/bot/ada';
+  });
+  await expect(page.getByText('ada is asleep')).toBeVisible();
+  await expect(root).not.toHaveAttribute('data-bot');
+  expect(errors).toEqual([]);
+});
