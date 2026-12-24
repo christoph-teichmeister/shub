@@ -555,7 +555,8 @@
   }
 
   .list {
-    flex: 1 1 auto;
+    /* Basis 0: what sits under the list takes the height it needs first. */
+    flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;

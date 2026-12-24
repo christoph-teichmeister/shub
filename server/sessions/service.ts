@@ -15,6 +15,7 @@ import type {
   SessionStatus,
   StartSessionRequest,
   SubagentRun,
+  PermissionDialog,
 } from '../../shared/api.ts';
 import { COMPACT_AT, ORCHESTRATOR_COMPACT_AT } from '../../shared/api.ts';
 import { commandTarget } from '../../shared/commands.ts';
@@ -29,6 +30,7 @@ import { MIGRATIONS, toSession, type Row } from './rows.ts';
 import { defaultTitler, type Titler } from './title.ts';
 import { newWaitCheck, WaitChecks } from './wait.ts';
 import { emptyInput, livePaneShells } from './liveness.ts';
+import { parseDialog } from './dialog.ts';
 import { defaultTurnChecker, type TurnChecker, type TurnNote } from './turncheck.ts';
 import { defaultWaitChecker, type WaitChecker } from './waitcheck.ts';
 import {
@@ -62,6 +64,7 @@ const RECONCILE_MS = 3000;
 const DEAD_GRACE_MS = 15_000;
 /** Gap between sessions a restore brings back: all Claudes at once freeze the machine and the window. */
 const RESTORE_GAP_MS = 4000;
+const DIALOG_DRAW_MS = 5000;
 /** After SessionStart, until Claude's input box takes keys. */
 const STARTED_GAP_MS = 1500;
 /** An outdated bot session is restarted only after this long without a status change. */
@@ -874,6 +877,25 @@ export class SessionsService implements Sessions {
         else this.#end(this.#row(id)!);
       }
     }
+  }
+
+  /**
+   * The permission dialog on the session's screen. A "No" or Esc in the terminal fires no hook: when the input box
+   * is back instead of the dialog, the question was answered there and shub lets go of it.
+   */
+  permissionDialog(id: string): PermissionDialog | null {
+    this.#requireRunning(id);
+    const target = `=${tmuxName(id)}:`;
+    const dialog = parseDialog(this.#tmux.run(['capture-pane', '-p', '-J', '-S', '-200', '-t', target]));
+    const session = this.get(id)!;
+    // The hook fires a moment before the dialog is drawn: give it time.
+    if (!dialog && session.pendingPermission && Date.now() - Date.parse(session.statusSince) > DIALOG_DRAW_MS) {
+      const screen = this.#tmux.run(['capture-pane', '-p', '-e', '-t', target]);
+      if (emptyInput(screen)) {
+        this.setStatus(id, screen.includes('esc to interrupt') ? 'working' : 'your-turn', null);
+      }
+    }
+    return dialog;
   }
 
   sendKeys(id: string, keys: string[]): void {

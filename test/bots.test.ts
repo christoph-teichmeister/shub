@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../shared/api.ts';
-import { avatarSrc, botId, botsBadge, botState, contextLarge } from '../web/src/lib/bots.ts';
+import { botAsking, avatarSrc, botId, botsBadge, botState, contextLarge } from '../web/src/lib/bots.ts';
 
 const session = (over: Partial<Session>) =>
   ({ bot: 'ada', status: 'your-turn', startedBy: 'user', parentId: null, ...over }) as Session;
@@ -53,4 +53,29 @@ test('only an SVG avatar gets the working fragment', () => {
   assert.equal(avatarSrc('data:image/svg+xml;base64,AA', true), 'data:image/svg+xml;base64,AA#working');
   assert.equal(avatarSrc('data:image/svg+xml;base64,AA', false), 'data:image/svg+xml;base64,AA');
   assert.equal(avatarSrc('data:image/png;base64,AA', true), 'data:image/png;base64,AA');
+});
+
+test('a bot shows what its own session and its crew wait on, nobody else', () => {
+  const s = (id: string, over: object = {}) =>
+    ({
+      id,
+      bot: null,
+      parentId: null,
+      startedBy: 'user',
+      status: 'needs-you',
+      pendingPermission: {},
+      ...over,
+    }) as never;
+  const all = [
+    s('pane', { startedBy: 'session:crew' }),
+    s('own', { bot: 'ada' }),
+    s('crew', { startedBy: 'session:old' }),
+    s('quiet', { startedBy: 'session:own', pendingPermission: null }),
+    s('other', { bot: 'bob', startedBy: 'session:own' }),
+    s('mine'),
+  ];
+  assert.deepEqual(
+    botAsking('ada', ['old'], all).map((x) => x.id),
+    ['pane', 'own', 'crew'],
+  );
 });

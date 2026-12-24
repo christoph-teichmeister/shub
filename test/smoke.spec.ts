@@ -2816,3 +2816,81 @@ for (const [view, width] of [
     await expect(quoted).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+
+test('a bot chat answers the permission dialog of a crew session', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  const crew = {
+    ...session,
+    id: 'c1',
+    name: 'Deploy helper',
+    status: 'needs-you',
+    startedBy: 'session:b1',
+    pendingPermission: { tool: 'Bash', summary: 'deploy.sh' },
+  };
+  const text = `Bash command\ndeploy.sh ${'--with-a-long-flag '.repeat(20)}\nDo you want to proceed?`;
+  const dialog = {
+    text,
+    options: [
+      { key: '1', label: 'Yes' },
+      { key: '2', label: 'No' },
+    ],
+  };
+  const { errors, calls } = await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [awake, crew],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/sessions/c1/permission': { dialog },
+    '/api/sessions/c1/services': [],
+    '/api/sessions/b1/messages': [],
+  });
+  await page.goto('/#/p/ai-portal');
+  await openBotChat(page);
+  const card = page.getByRole('region', { name: 'Deploy helper needs you' });
+  await expect(card).toContainText('Do you want to proceed?');
+  await expect(card.getByRole('link', { name: 'Open session' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/bot-permission.png' });
+  await card.getByRole('button', { name: 'No', exact: true }).click();
+  await expect
+    .poll(() => calls.find((c) => c.method === 'POST' && c.path === '/api/sessions/c1/permission')?.body)
+    .toEqual({ key: '2', text });
+  expect(errors).toEqual([]);
+});
+
+test('a question card under a long chat shows all options without scrolling inside', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const options = ['First', 'Second', 'Third'];
+  const long = 'This sentence makes the question long. '.repeat(5);
+  const asking = {
+    ...session,
+    id: 'b1',
+    name: 'Ada',
+    bot: 'ada',
+    status: 'needs-you',
+    pendingPermission: {
+      tool: 'AskUserQuestion',
+      summary: 'Two questions',
+      questions: [
+        { question: long, multiSelect: false, options, descriptions: options.map(() => long) },
+        { question: 'When?', multiSelect: false, options: ['Now', 'Later'] },
+      ],
+    },
+  };
+  const messages = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, role: 'assistant', text: long }));
+  await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [asking],
+    'POST /api/bots/ada/wake': { status: 200, json: asking },
+    '/api/sessions/b1/messages': messages,
+  });
+  await page.goto('/#/p/ai-portal');
+  await openBotChat(page);
+  const form = page.getByRole('group', { name: 'Answer', exact: true });
+  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText(long.trim());
+  await expect(form.getByRole('button', { name: /Third/ })).toBeInViewport({ ratio: 1 });
+  const hidden = (el: Element) => el.scrollHeight - el.clientHeight;
+  expect(await form.evaluate(hidden)).toBeLessThanOrEqual(1);
+  expect(await form.locator('xpath=ancestor::div[contains(@class,"prompts")]').evaluate(hidden)).toBeLessThanOrEqual(1);
+});

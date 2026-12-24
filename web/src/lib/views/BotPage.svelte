@@ -3,6 +3,7 @@
 <script lang="ts">
   import { avatarSrc, botState, chatBot, contextLarge } from '../bots.ts';
   import BotBar from '../components/BotBar/BotBar.svelte';
+  import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import Button from '../components/Button/Button.svelte';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import ChoiceChip from '../components/ChoiceChip/ChoiceChip.svelte';
@@ -13,7 +14,6 @@
   import Icon from '../components/Icon/Icon.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
   import PausedPanel from '../components/PausedPanel/PausedPanel.svelte';
-  import QuestionForm from '../components/QuestionForm/QuestionForm.svelte';
   import { href } from '../stores/router.svelte.ts';
   import {
     app,
@@ -22,7 +22,6 @@
     openBot,
     openedChat,
     readReport,
-    sendKeys,
     sessionHref,
     startSession,
     ui,
@@ -95,6 +94,7 @@
     {:else if !bot}
       <EmptyState title="No such bot" body="Pick one in the list." />
     {:else if session?.status === 'paused'}
+      <BotPrompts {slug} />
       <PausedPanel {session} />
     {:else if session}
       <div class="chat">
@@ -115,10 +115,7 @@
                 return shell?.id;
               }}
             />
-            {#if session.pendingPermission?.questions}
-              <QuestionForm {session} questions={session.pendingPermission.questions} />
-            {/if}
-            {@const ask = session.pendingPermission && !session.pendingPermission.questions}
+            <BotPrompts {slug} />
             <!-- The report is in the desk panel; in one column it shows here, where it is seen. -->
             {@const report = narrow ? bot.report : undefined}
             <BotBar
@@ -127,22 +124,14 @@
               onseen={(at) => void openedChat(slug, at)}
               onread={() => void readReport(slug, report!.at)}
               large={contextLarge(session.context)}
-              permission={ask
-                ? `${session.pendingPermission!.tool} · ${session.pendingPermission!.summary}`
-                : undefined}
               busy={session.status === 'working' || !!session.pendingPermission}
               onfresh={() => void freshStart(session)}
             />
-            {#if ask}
-              <div class="answer">
-                <Button size="sm" variant="primary" onclick={() => sendKeys(session.id, ['1'])}>Yes</Button>
-                <Button size="sm" onclick={() => sendKeys(session.id, ['3'])}>No</Button>
-              </div>
-            {/if}
           </ChatView>
         {/key}
       </div>
     {:else}
+      <BotPrompts {slug} />
       <EmptyState title="{bot.name} is asleep" body="Wake it to chat.">
         <Button variant="primary" disabled={waking} onclick={wake}>Wake {bot.name}</Button>
       </EmptyState>
@@ -250,13 +239,6 @@
     font-size: var(--text-base);
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .answer {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-2);
-    padding: 0 var(--space-3) var(--space-1);
   }
 
   .muted {

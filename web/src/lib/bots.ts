@@ -72,3 +72,16 @@ export const chatBot = (session: Session, bots: Bot[]): Pick<Bot, 'name' | 'avat
 /** Past this a fresh start pays off: well before Claude Code compacts on its own (200k) or each turn gets dear (1M). */
 export const contextLarge = (context: ContextFill | null | undefined): boolean =>
   !!context && context.tokens >= Math.min(150_000, context.window * 0.7);
+
+/** Sessions of a bot that wait on a permission or a question: its own and everything they started, in any project. */
+export function botAsking(slug: string, sessionIds: string[], sessions: Session[]): Session[] {
+  const ids = new Set([...sessionIds, ...sessions.filter((s) => s.bot === slug).map((s) => s.id)]);
+  for (let size = -1; size !== ids.size;) {
+    size = ids.size;
+    for (const s of sessions) {
+      const starter = s.startedBy.replace(/^session:/, '');
+      if ((!s.bot || s.bot === slug) && (ids.has(s.parentId ?? '') || ids.has(starter))) ids.add(s.id);
+    }
+  }
+  return sessions.filter((s) => ids.has(s.id) && s.pendingPermission && !['paused', 'exited'].includes(s.status));
+}

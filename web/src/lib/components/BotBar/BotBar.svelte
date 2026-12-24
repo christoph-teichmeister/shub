@@ -4,8 +4,6 @@
   interface Props {
     /** The context is large: say so and put "Fresh start" forward. */
     large: boolean;
-    /** Claude asks for a permission the chat cannot answer: point to the terminal. */
-    permission?: string;
     /** The handoff is being written. */
     busy?: boolean;
     onfresh: () => void;
@@ -19,18 +17,7 @@
     unread?: string;
     onseen?: (unread: string) => void;
   }
-  let {
-    large,
-    permission,
-    busy = false,
-    onfresh,
-    onview,
-    terminal = false,
-    report,
-    onread,
-    unread,
-    onseen,
-  }: Props = $props();
+  let { large, busy = false, onfresh, onview, terminal = false, report, onread, unread, onseen }: Props = $props();
 
   let visibility = $state<DocumentVisibilityState>('visible');
   $effect(() => {
@@ -52,7 +39,7 @@
 {/if}
 <div class="bar">
   <span class="note" role="status">
-    {#if permission}Claude asks: {permission}{:else if large}Context is getting large{/if}
+    {#if large}Context is getting large{/if}
   </span>
   {#if onview}
     <Button size="sm" variant="ghost" icon="terminal" onclick={onview}>{terminal ? 'Chat' : 'Terminal'}</Button>

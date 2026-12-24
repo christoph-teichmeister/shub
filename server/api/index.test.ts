@@ -675,8 +675,10 @@ test('answering a permission dialog with a digit hands the turn back at once', a
   sessionsService.get = (() => ({ status: 'needs-you', pendingPermission: { tool: 'Bash', summary: 'ls' } })) as never;
   sessionsService.setStatus = ((...args: unknown[]) => void set.push(args)) as never;
   try {
-    assert.equal((await asUser('POST', '/api/sessions/s1/keys', { keys: ['Escape'] })).status, 200);
+    assert.equal((await asUser('POST', '/api/sessions/s1/keys', { keys: ['Right'] })).status, 200);
     assert.deepEqual(set, [], 'a non-answer key changes nothing');
+    assert.equal((await asUser('POST', '/api/sessions/s1/keys', { keys: ['Escape'] })).status, 200);
+    assert.deepEqual(set.splice(0), [['s1', 'your-turn', null, null]], 'Esc is "No" and ends the turn');
     assert.equal((await asUser('POST', '/api/sessions/s1/keys', { keys: ['1'] })).status, 200);
     assert.deepEqual(set, [['s1', 'working', null, null]]);
   } finally {

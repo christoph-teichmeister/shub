@@ -435,7 +435,7 @@
             </button>
             {#if s.pendingPermission.tool !== 'AskUserQuestion'}
               <Button size="sm" variant="primary" onclick={() => void sendKeys(s.id, ['1'])}>Allow</Button>
-              <Button size="sm" onclick={() => void sendKeys(s.id, ['3'])}>Deny</Button>
+              <Button size="sm" onclick={() => void sendKeys(s.id, ['Escape'])}>Deny</Button>
             {/if}
           {/if}
         {/snippet}
@@ -528,7 +528,7 @@
                 panes={childrenOf(s.id).length}
                 flagged={turnOf(s).status === 'your-turn' && !isOpen(s.id)}
                 onallow={() => void sendKeys(s.id, ['1'])}
-                ondeny={() => void sendKeys(s.id, ['3'])}
+                ondeny={() => void sendKeys(s.id, ['Escape'])}
                 onrestore={restorable(s) ? () => restore(s) : undefined}
               />
             </div>

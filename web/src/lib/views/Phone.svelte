@@ -1,6 +1,7 @@
 <script lang="ts">
   // Phone layout (viewport < 700 px), same routes as the desktop: #/ is the overview, #/p/<id>/<session> a terminal.
   import BotBar from '../components/BotBar/BotBar.svelte';
+  import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import StatusBadge from '../components/StatusBadge/StatusBadge.svelte';
   import { avatarSrc, botAtWork, botsBadge, chatBot, contextLarge, replacedBy } from '../bots.ts';
   import ChatView from '../components/ChatView/ChatView.svelte';
@@ -370,6 +371,7 @@
           busy={open.status === 'working' || !!open.pendingPermission}
           onfresh={() => void freshStart(open)}
         />
+        <BotPrompts slug={open.bot} />
       {/if}
       <ChoiceChip session={open} phone />
       <CommandChip
@@ -387,7 +389,7 @@
         }}
       />
 
-      {#if open.pendingPermission}
+      {#if open.pendingPermission && !open.bot}
         {@const isQuestion = open.pendingPermission.tool === 'AskUserQuestion'}
         <div class="permission" role="group" aria-label="Answer the permission question">
           {#if isQuestion && open.pendingPermission.questions}
@@ -408,7 +410,7 @@
           {#if !isQuestion}
             <div class="big">
               <button type="button" class="key yes" onclick={() => sendKeys(open.id, ['1'])}>Yes</button>
-              <button type="button" class="key no" onclick={() => sendKeys(open.id, ['3'])}>No</button>
+              <button type="button" class="key no" onclick={() => sendKeys(open.id, ['Escape'])}>No</button>
               <button type="button" class="key always" onclick={() => sendKeys(open.id, ['2'])}>Always</button>
             </div>
           {/if}
@@ -540,7 +542,7 @@
                   <div class="card-actions">
                     {#if !isQuestion}
                       <Button variant="primary" onclick={() => sendKeys(s.id, ['1'])}>Yes</Button>
-                      <Button onclick={() => sendKeys(s.id, ['3'])}>No</Button>
+                      <Button onclick={() => sendKeys(s.id, ['Escape'])}>No</Button>
                     {/if}
                     <a class="open" href={sessionHref(s)}>Open</a>
                   </div>
@@ -980,7 +982,10 @@
   }
 
   .permission {
-    flex: none;
+    /* Grows as tall as its question; scrolls only when the screen is too small for it. */
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
