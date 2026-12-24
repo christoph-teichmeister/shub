@@ -65,7 +65,7 @@ as private as your shell profile. The bot's session is denied edits with Claude'
 file tools to everything in its folder but those (a shell command you allow it can still write there), so keep
 check scripts in the bot folder.
 
-**Unattended runs.** What checks find (mails, tickets, comments) is untrusted text, so the run that reads it is
+**Unattended runs.** The daily run that only tidies the desk is one too, under the same limits. What checks find (mails, tickets, comments) is untrusted text, so the run that reads it is
 restricted by an allowlist, not by its prompt: `claude -p --restricted --tools Read,Grep,Glob,Edit,Write,Agent
 --strict-mcp-config --setting-sources "" --permission-mode dontAsk`. It has no shell, no web, no MCP servers and none
 of your allow rules, hooks or plugins. It reads the project and the bot folder and may write `desk.md` and `.md`
