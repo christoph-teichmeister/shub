@@ -22,7 +22,7 @@ import {
   type NewBot,
 } from '../../shared/api.ts';
 import { HttpError } from '../api/router.ts';
-import { AVATAR_MAX, type BotFolder, parseHours, SLUG } from './files.ts';
+import { AVATAR_MAX, type BotFolder, COLOR, parseHours, SLUG } from './files.ts';
 import { readState, reportsDir } from './heartbeat.ts';
 
 /** A longer file is neither shown nor editable: saving a cut-off text would lose the rest. */
@@ -101,6 +101,7 @@ export function botProfile(bot: BotFolder, stateDir: string, now = new Date()): 
     project: bot.project,
     version: hash(json),
     name: bot.name,
+    color: bot.color ?? '',
     hours: bot.hours ?? DEFAULT_BOT_HOURS,
     role: readFile(bot, 'bot.md'),
     memory: memoryFiles(bot).map((path) => readFile(bot, path)),
@@ -203,19 +204,24 @@ export function createBot(dir: string, body: Partial<NewBot>, projects: { id: st
   return id;
 }
 
-/** Name, working hours and heartbeat checks. The checks are shell commands shub runs by itself: only the user's routes call this. */
+/** Name, colour, working hours and heartbeat checks. The checks are shell commands shub runs by itself: only the user's routes call this. */
 export function saveSettings(
   bot: BotFolder,
-  body: { base?: unknown; name?: unknown; hours?: unknown; checks?: unknown },
+  body: { base?: unknown; name?: unknown; color?: unknown; hours?: unknown; checks?: unknown },
 ): void {
   const name = typeof body.name === 'string' ? body.name.trim() : undefined;
   if (name !== undefined && (!name || name.length > 40)) throw new HttpError(400, 'a name has 1 to 40 characters');
+  const { color } = body;
+  // '' goes back to the avatar's colour.
+  if (color !== undefined && color !== '' && !(typeof color === 'string' && COLOR.test(color)))
+    throw new HttpError(400, 'a colour is #rrggbb');
   const hours = body.hours === undefined ? undefined : parseHours(body.hours);
   if (hours === null) throw new HttpError(400, 'working hours need a day and a start before the end');
   const checks = body.checks === undefined ? undefined : validChecks(body.checks);
   if (hash(botJson(bot)) !== body.base) throw new HttpError(409, 'bot.json changed meanwhile: reload the page');
   editJson(bot, (json) => {
     if (name !== undefined) json.name = name;
+    if (color !== undefined) json.color = color || undefined;
     if (hours) json.hours = hours;
     if (checks) json.heartbeat = { ...json.heartbeat, checks };
   });

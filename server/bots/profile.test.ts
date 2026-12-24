@@ -98,6 +98,18 @@ test('bot.json is validated and keeps unknown keys', () => {
   });
 });
 
+test('a colour is #rrggbb, and "" goes back to the avatar', () => {
+  const save = (color: unknown) => saveSettings(bot(), { base: profile().version, color });
+  assert.throws(() => save('red'), { status: 400 });
+  assert.throws(() => save(1), { status: 400 });
+  save('#2563eb');
+  assert.equal(profile().color, '#2563eb');
+  assert.equal(bot().color, '#2563eb');
+  save('');
+  assert.equal(profile().color, '');
+  assert.equal('color' in JSON.parse(readFileSync(join(dir, 'bot.json'), 'utf8')), false);
+});
+
 test('working hours default to the office week and are validated', () => {
   assert.deepEqual(profile().hours, { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '07:00', to: '17:00' });
   const save = (hours: object) => saveSettings(bot(), { base: profile().version, hours });

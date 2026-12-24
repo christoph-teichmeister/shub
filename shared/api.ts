@@ -350,6 +350,8 @@ export interface Bot {
   projectId: string | null;
   /** data: URL of the avatar file, if it has one. */
   avatar?: string;
+  /** "#rrggbb" the user picked; without one the app takes the avatar's colour. */
+  color?: string;
   /** What its heartbeat found and the user has not read: the bot needs you. */
   report?: { at: string; text: string };
   /** When the newest chat reply or report came that the user has not opened. */
@@ -422,6 +424,8 @@ export interface BotProfile {
   version: string;
   /** Missing from a machine on an older shub. */
   name?: string;
+  /** '' for none picked; missing from a machine on an older shub. */
+  color?: string;
   role: BotFile;
   memory: BotFile[];
   /** As in bot.json, else the default. */
@@ -1016,7 +1020,7 @@ export const ROUTES = {
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // -> the new Session at once; the old one writes memory/handoff.md, then is closed; user only
   botProfile: 'GET /api/bots/:slug/profile', // -> BotProfile; user only, as are the writes below
-  botSave: 'PATCH /api/bots/:slug', // { base: BotProfile.version, name?, hours?, checks? } writes bot.json
+  botSave: 'PATCH /api/bots/:slug', // { base: BotProfile.version, name?, color?, hours?, checks? } writes bot.json
   botFileSave: 'PUT /api/bots/:slug/file', // { path: 'bot.md' | 'memory/…', text, base: BotFile.version | null }
   botFileDelete: 'DELETE /api/bots/:slug/file', // ?path=memory/…&base=
   botAvatar: 'PUT /api/bots/:slug/avatar', // the picture as body, its type as content-type, at most 256 KB

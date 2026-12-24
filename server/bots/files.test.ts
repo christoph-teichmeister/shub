@@ -7,6 +7,7 @@ import { after, test } from 'node:test';
 import { DEFAULT_BOT_HOURS } from '../../shared/api.ts';
 import {
   avatarUrl,
+  tinted,
   botProject,
   botPrompt,
   botsDir,
@@ -129,4 +130,12 @@ test('a note reaches the bot with its next message, once', () => {
   writeNote(file, 'handoff is there');
   assert.equal(read(), 'handoff is there\n');
   assert.equal(read(), '');
+});
+
+test('a bot colour recolours the avatar background only', () => {
+  const figure = '<linearGradient id="sk"><stop offset="0" stop-color="#d29a72"/></linearGradient>';
+  const bg = (a: string, b: string) =>
+    `<radialGradient id="bg" r="90%"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient>`;
+  assert.equal(tinted(bg('#111111', '#222222') + figure, '#808080'), bg('#a0a0a0', '#464646') + figure);
+  assert.equal(tinted(figure, '#808080'), figure);
 });
