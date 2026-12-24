@@ -114,6 +114,8 @@ under "Asleep".
 
 An SVG avatar may move: its own CSS animations run (switch them off under `prefers-reduced-motion`), and while the bot
 works it can show that with an empty `<g id="working"/>` before the drawing and `#working:target ~ …` rules.
+While it sleeps, shub draws one of three looks into the picture (closed eyes, rising z's; nodding off; nightcap), a
+new pick each sleep; they use the classes `breathe`, `head` and `lids` on a 64x64 canvas.
 
 **Desk.** The right column, rendered from `desk.md`: `## Für dich` (at most three
 `- <question>? (<choice> / <choice>)` with a recommendation indented below, shown with buttons), `## In Arbeit`,

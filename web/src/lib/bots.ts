@@ -1,5 +1,6 @@
 // What a bot row shows.
 import type { Bot, ProjectView, Session } from '../../../shared/api.ts';
+import { type Nap, napFor, napping } from './nap.ts';
 import { blocksYou, bossOf } from './status.ts';
 
 export type BotState = 'asleep' | 'working' | 'needs-you' | 'awake';
@@ -25,9 +26,20 @@ export function botState(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[])
   return up ? 'awake' : 'asleep';
 }
 
-/** Whether the bot of this session poses at work: the same answer as its row in the bot list. */
-export const botAtWork = (session: Session, bots: Bot[], sessions: Session[]): boolean =>
-  !!session.bot && botState(bots.find((b) => b.slug === session.bot) ?? { slug: session.bot }, sessions) === 'working';
+/** How a bot's avatar poses: at work, in one of the sleep looks, or just there. */
+export type BotLook = 'working' | Nap | '';
+
+export function botLook(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[]): BotLook {
+  const state = botState(bot, sessions);
+  if (state === 'working') return 'working';
+  if (state !== 'asleep') return '';
+  // Since when its newest session is down: a new seed, maybe another look, with every sleep.
+  return napFor(bot.slug + (sessions.findLast((s) => s.bot === bot.slug)?.statusSince ?? ''));
+}
+
+/** The look of the bot a session is: the same answer as for its row in the bot list. */
+export const sessionLook = (session: Session, bots: Bot[], sessions: Session[]): BotLook =>
+  session.bot ? botLook(bots.find((b) => b.slug === session.bot) ?? { slug: session.bot }, sessions) : '';
 
 /** When something last happened in a bot's chat; "" if never. */
 const touched = (bot: Bot): string =>
@@ -40,6 +52,7 @@ export const botRows = (bots: Bot[], sessions: Session[], projects: ProjectView[
     .map((bot) => ({
       bot,
       state: botState(bot, sessions),
+      look: botLook(bot, sessions),
       project: projects.find((p) => p.id === bot.projectId)?.name,
     }));
 
@@ -51,9 +64,12 @@ export function botsBadge(bots: Bot[], sessions: Session[]): { decisions: number
   };
 }
 
-/** An SVG avatar animates itself at work: it matches `#working:target`. Other pictures stay as they are. */
-export const avatarSrc = (avatar: string, working: boolean): string =>
-  working && avatar.startsWith('data:image/svg+xml') ? `${avatar}#working` : avatar;
+/** An SVG avatar animates itself at work (it matches `#working:target`) and gets its sleep drawn in. Other pictures
+ * stay as they are. */
+export const avatarSrc = (avatar: string, look: BotLook): string => {
+  if (look === 'working') return avatar.startsWith('data:image/svg+xml') ? `${avatar}#working` : avatar;
+  return look ? napping(avatar, look) : avatar;
+};
 
 /** A folder name for a bot, from what it is called. */
 export const botId = (name: string): string =>
