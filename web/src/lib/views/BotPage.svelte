@@ -27,7 +27,7 @@
     startSession,
     ui,
   } from '../stores/state.svelte.ts';
-  import { store } from '../stored.ts';
+  import { store, stored } from '../stored.ts';
   import BotDesk from './BotDesk.svelte';
   import BotProfile from './BotProfile.svelte';
 
@@ -43,6 +43,12 @@
   const narrow = $derived(ui.phone || (width > 0 && width < 900));
   let side = $state<'profile' | 'desk' | null>(null);
   let waking = $state(false);
+  // The profile column folded away, for every bot and after a reload.
+  let folded = $state(stored('shub.bot.fold') === '1');
+  function fold() {
+    folded = !folded;
+    store('shub.bot.fold', folded ? '1' : null);
+  }
 
   // Which view comes back with the sidebar's "Bots".
   $effect(() => {
@@ -68,12 +74,24 @@
   </div>
 {/snippet}
 
-<div class="bot-page nav-page" bind:clientWidth={width}>
+<div class="bot-page nav-page" class:columns={!narrow} class:folded bind:clientWidth={width}>
   {#if !narrow}
-    <aside class="left" aria-label="About the bot">{@render profile()}</aside>
+    <!-- Stays mounted while folded: what is typed there keeps saving itself. -->
+    <aside id="bot-profile" class="left" aria-label="About the bot">{@render profile()}</aside>
   {/if}
 
   <section class="middle" aria-label="Chat">
+    {#if !narrow}
+      <button
+        type="button"
+        class="fold"
+        aria-controls="bot-profile"
+        aria-expanded={!folded}
+        aria-label={folded ? 'Show profile' : 'Hide profile'}
+        title={folded ? 'Show profile' : 'Hide profile'}
+        onclick={fold}><Icon name={folded ? 'chevron-right' : 'chevron-left'} /></button
+      >
+    {/if}
     {#if narrow}
       <header class="bar">
         <IconButton label="All bots" icon="chevron-left" size="lg" href={href('bots')} />
@@ -147,16 +165,50 @@
 {/if}
 
 <style>
-  /* Thirds with three columns; the chat alone (narrow) takes the whole width. */
+  /* Thirds with three columns, the chat two of them while the profile is folded away; the chat alone (narrow)
+     takes the whole width. */
   .bot-page {
     display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     height: 100%;
     max-height: 100dvh;
     min-height: 0;
     background: var(--bg);
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+    transition: grid-template-columns var(--duration-base) var(--ease-standard);
+  }
+
+  .columns.folded {
+    grid-template-columns: minmax(0, 0fr) minmax(0, 2fr) minmax(0, 1fr);
+  }
+
+  /* A handle on the chat's left edge. */
+  .fold {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    z-index: var(--z-raised);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--space-4);
+    height: var(--size-touch);
+    padding: 0;
+    translate: 0 -50%;
+    border: var(--hairline) solid var(--line-strong);
+    border-left: 0;
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    background: var(--panel);
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .fold:hover {
+    color: var(--fg);
   }
 
   aside {
@@ -173,6 +225,14 @@
   .right {
     border-left: var(--hairline) solid var(--line);
     background: var(--bg);
+  }
+
+  /* Hidden once it has shrunk, so nothing in it can be reached. */
+  .folded .left {
+    visibility: hidden;
+    overflow: hidden;
+    border: 0;
+    transition: visibility var(--duration-base);
   }
 
   .scroll {
@@ -213,6 +273,7 @@
   }
 
   .middle {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;

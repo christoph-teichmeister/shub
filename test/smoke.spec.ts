@@ -3464,3 +3464,25 @@ test('switching bots fades chat and desk over and leaves nothing hidden, also on
   await expect(root).not.toHaveAttribute('data-bot');
   expect(errors).toEqual([]);
 });
+
+test('the profile column folds away, the chat takes its third and it stays so', async ({ page }) => {
+  const bots = ['ada', 'mira'].map((slug) => ({ slug, name: slug, projectId: 'ai-portal', decisions: 0 }));
+  const { errors } = await mockApi(page, { '/api/bots': bots });
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto('/#/bot/ada');
+  const widths = () =>
+    page.locator('.bot-page > *').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
+  const [third] = await widths();
+  await page.getByRole('button', { name: 'Hide profile' }).click();
+  await expect(page.locator('.bot-page > .left')).toBeHidden();
+  await expect.poll(async () => (await widths())[1]).toBeGreaterThan(third * 1.9);
+  expect((await widths())[2]).toBeLessThan(third * 1.05);
+  await page.goto('/#/bot/mira');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Show profile' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show profile' }).click();
+  await expect(page.locator('.bot-page > .left')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByRole('button', { name: /(Show|Hide) profile/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
