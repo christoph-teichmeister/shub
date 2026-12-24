@@ -27,7 +27,6 @@
   import EmptyState from '../components/EmptyState/EmptyState.svelte';
   import Icon from '../components/Icon/Icon.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
-  import PausedPanel from '../components/PausedPanel/PausedPanel.svelte';
   import { preload } from '../stores/api.ts';
   import { botSwitch, href } from '../stores/router.svelte.ts';
   import {
@@ -121,6 +120,7 @@
         >
           <BotAvatar {bot} working={!!bot && botState(bot, app.sessions) === 'working'} />
           <span class="name">{bot?.name ?? slug}</span>
+          {#if bot && botState(bot, app.sessions) === 'asleep'}<span class="asleep">asleep</span>{/if}
         </button>
       </h1>
       {#if narrow}
@@ -136,10 +136,7 @@
         <p class="muted">Loading…</p>
       {:else if !bot}
         <EmptyState title="No such bot" body="Pick one in the list." />
-      {:else if session?.status === 'paused'}
-        <BotPrompts {slug} />
-        <PausedPanel {session} />
-      {:else if session}
+      {:else if session && session.status !== 'paused'}
         <div class="chat">
           {#key session.id}
             <ChatView {session} bot={chatBot(session, app.bots)}>
@@ -321,6 +318,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .asleep {
+    color: var(--muted);
+    font-size: var(--text-sm);
+    font-weight: normal;
   }
 
   .close {

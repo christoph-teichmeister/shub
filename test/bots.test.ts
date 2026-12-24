@@ -26,7 +26,8 @@ test('a busy crew makes the bot work; needs-you comes first', () => {
   const busy = crew({ status: 'working' });
   assert.equal(botState(bot, [own('b1'), busy]), 'working');
   assert.equal(botState(bot, [own('b1', { status: 'waiting' }), busy]), 'working');
-  assert.equal(botState(bot, [own('b1', { status: 'paused' }), busy]), 'working');
+  assert.equal(botState(bot, [own('b1', { status: 'paused' }), busy]), 'asleep');
+  assert.equal(botState({ ...bot, report: { at: '', text: 'news' } }, [own('b1', { status: 'paused' })]), 'asleep');
   assert.equal(botState(bot, [own('b1', { status: 'exited' }), own('b2'), busy]), 'working'); // an earlier chat's crew
   assert.equal(botState(bot, [own('b1', { status: 'needs-you' }), busy]), 'needs-you');
   assert.equal(botState({ ...bot, report: { at: '', text: 'news' } }, [own('b1'), busy]), 'needs-you');
