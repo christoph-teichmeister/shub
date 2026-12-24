@@ -68,7 +68,7 @@
   </div>
 {/snippet}
 
-<div class="bot-page" bind:clientWidth={width}>
+<div class="bot-page nav-page" bind:clientWidth={width}>
   {#if !narrow}
     <aside class="left" aria-label="About the bot">{@render profile()}</aside>
   {/if}

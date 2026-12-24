@@ -327,7 +327,7 @@
 
 {#if open}
   {@const p = projectOf(open)}
-  <div class="term-page">
+  <div class="term-page nav-page">
     <header class="bar">
       <IconButton label="Back to overview" icon="chevron-left" size="lg" href={href()} />
       {#snippet title()}
@@ -527,7 +527,7 @@
     {/if}
   </div>
 {:else}
-  <div class="overview">
+  <div class="overview nav-page">
     <header class="bar">
       <span class="grow"><Wordmark needsYou={needsYouCount() > 0} /></span>
       <Conflicts />
@@ -787,25 +787,11 @@
   .term-page {
     height: 100%;
     height: 100dvh;
-    animation: page-in var(--duration-base) var(--ease-standard);
   }
 
-  /* The page slides in from the right without making the document scroll sideways. */
-  :global(#app:has(.term-page)) {
-    overflow-x: clip;
-  }
-
-  /* Opacity only: a transform would unpin the fixed New session button while it runs. */
-  .overview,
+  /* Chat and terminal swap without a jump. */
   .term-page > :global(.chat) {
     animation: fade-in var(--duration-base) var(--ease-standard);
-  }
-
-  @keyframes page-in {
-    from {
-      opacity: 0;
-      translate: var(--space-4) 0;
-    }
   }
 
   @keyframes fade-in {

@@ -181,6 +181,43 @@
   animation: vt-enter var(--duration-base) var(--ease-standard);
 }
 
+/* View switches (router.svelte.ts sets data-nav): a .nav-page fades in; on a phone it comes from the side you are
+   heading to. It moves by `left`, not a transform, which would unpin its fixed buttons while it runs. */
+:root[data-nav] .nav-page {
+  animation: nav-fade var(--duration-base) var(--ease-standard);
+}
+@media (width <= 699px) {
+  #app {
+    overflow-x: clip;
+  }
+  .nav-page {
+    position: relative;
+  }
+  :root[data-nav='forward'] .nav-page {
+    animation-name: nav-forward;
+  }
+  :root[data-nav='back'] .nav-page {
+    animation-name: nav-back;
+  }
+}
+@keyframes nav-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes nav-forward {
+  from {
+    opacity: 0;
+    left: var(--space-8);
+  }
+}
+@keyframes nav-back {
+  from {
+    opacity: 0;
+    left: calc(-1 * var(--space-8));
+  }
+}
+
 /* Base document styles (the only global CSS besides the tokens). */
 *,
 *::before,

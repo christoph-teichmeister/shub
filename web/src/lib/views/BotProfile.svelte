@@ -288,7 +288,7 @@
   <summary><span>{summary}</span><span class="chevron"><Icon name="chevron-right" /></span></summary>
 {/snippet}
 
-<svelte:element this={panel ? 'div' : 'main'} class="profile">
+<svelte:element this={panel ? 'div' : 'main'} class={['profile', !panel && 'nav-page']}>
   <div class="layout" class:page={!panel}>
     <div class="stage" style:--accent={accent}>
       {#if !panel}
