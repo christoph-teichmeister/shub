@@ -118,6 +118,7 @@ const API: Record<string, unknown> = {
   },
   '/api/updates/changelog': [],
   '/api/sessions/s1/services': [],
+  '/api/sessions/s1/permission': { dialog: null },
   '/api/projects/ai-portal/old-sessions': [],
   '/api/projects/street-tours/old-sessions': [],
   '/api/projects/ai-portal/skills': [
@@ -1813,7 +1814,15 @@ test('phone permission bar is one line until tapped and keeps Always apart from 
     ...session,
     pendingPermission: { tool: 'Bash', summary: 'pytest core/tests -k a_very_long_filter' },
   };
-  const { errors, calls } = await mockApi(page, { '/api/sessions': [asking] });
+  const options = [
+    { key: '1', label: 'Yes' },
+    { key: '2', label: 'Yes, and don’t ask again for pytest commands' },
+    { key: '3', label: 'No' },
+  ];
+  const { errors, calls } = await mockApi(page, {
+    '/api/sessions': [asking],
+    '/api/sessions/s1/permission': { dialog: { text: 'pytest', options } },
+  });
   await page.goto('/#/p/ai-portal/s1');
   const line = page.getByRole('button', { name: /Allow Bash\?/ });
   await expect(line).toHaveAttribute('aria-expanded', 'false');
@@ -1821,7 +1830,28 @@ test('phone permission bar is one line until tapped and keeps Always apart from 
   await expect(line).toHaveAttribute('aria-expanded', 'true');
   const group = page.getByRole('group', { name: 'Answer the permission question' });
   await group.getByRole('button', { name: 'Always' }).click();
-  await expect.poll(() => calls.find((c) => c.path === '/api/sessions/s1/keys')?.body).toEqual({ keys: ['2'] });
+  await expect
+    .poll(() => calls.find((c) => c.method === 'POST' && c.path === '/api/sessions/s1/permission')?.body)
+    .toEqual({ key: '2', text: 'pytest' });
+  expect(errors).toEqual([]);
+});
+
+test('phone offers no Always where the dialog has only Yes and No', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const asking = { ...session, pendingPermission: { tool: 'Bash', summary: 'deploy.sh' } };
+  const options = [
+    { key: '1', label: 'Yes' },
+    { key: '2', label: 'No' },
+  ];
+  const { errors, calls } = await mockApi(page, {
+    '/api/sessions': [asking],
+    '/api/sessions/s1/permission': { dialog: { text: 'deploy', options } },
+  });
+  await page.goto('/#/p/ai-portal/s1');
+  await expect.poll(() => calls.some((c) => c.path === '/api/sessions/s1/permission')).toBe(true);
+  const group = page.getByRole('group', { name: 'Answer the permission question' });
+  await expect(group.getByRole('button', { name: 'No', exact: true })).toBeVisible();
+  await expect(group.getByRole('button', { name: 'Always' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
