@@ -871,12 +871,15 @@
     position: absolute;
     top: 0;
     display: flex;
+    align-items: flex-start;
     gap: var(--space-1);
     opacity: 0;
     pointer-events: none;
   }
 
   .acts button {
+    position: sticky;
+    top: var(--space-1);
     display: inline-flex;
     padding: var(--space-1-5);
     border: var(--hairline) solid var(--line-strong);
@@ -906,9 +909,12 @@
     }
   }
 
-  /* Beside the bubble where there is room, else on its top right corner. */
+  /* Beside the bubble where there is room, else on its top right corner. A column beside a bubble runs its whole
+     height: the pointer can leave the bubble anywhere towards the buttons without losing the hover, and they stay
+     in view along a tall or scrolled-off message. */
   .user .acts {
     right: 100%;
+    bottom: 0;
   }
 
   .assistant .acts {
@@ -917,9 +923,7 @@
   }
 
   .row .assistant .acts {
-    top: 0;
-    right: auto;
-    left: 100%;
+    inset: 0 auto 0 100%;
   }
 
   /* The open picker takes the buttons' place. */
