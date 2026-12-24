@@ -2426,6 +2426,12 @@ test('a bot opens as a chat in the bot view, its terminal in the sessions view',
       )
       .toBe(1);
   }
+  // The chat fills its column, however wide the window is.
+  await page.setViewportSize({ width: 3200, height: 800 });
+  const width = async (l: Locator) => Math.round((await l.boundingBox())!.width);
+  const log = page.getByRole('log', { name: 'Conversation' });
+  await expect.poll(async () => (await width(columns[1]!)) - (await width(log))).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1280, height: 720 });
   let index = 0;
   const delta = (text: string) =>
     events.send(

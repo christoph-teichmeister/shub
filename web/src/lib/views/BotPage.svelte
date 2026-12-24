@@ -224,9 +224,6 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    width: 100%;
-    max-width: 52rem;
-    margin-inline: auto;
   }
 
   .bar {
