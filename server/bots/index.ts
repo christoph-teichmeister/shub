@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { ROUTES, type Bot, type Session, type SessionStatus } from '../../shared/api.ts';
 import { HttpError, requireRight, requireUser } from '../api/router.ts';
 import type { Context } from '../context.ts';
+import { isSilent } from '../../shared/chat.ts';
 import { chatSince, lastSaid } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
 import type { ShubModule } from '../module.ts';
@@ -138,7 +139,8 @@ export function create(
   /** Keeps the bot's newest chat message from its sessions; true when there is a newer one. */
   function remember(slug: string): boolean {
     const state = readState(ctx.paths.stateDir, slug);
-    let last = state.last;
+    // A lone "." stored as the preview before it counted as silence.
+    let last = state.last && !state.last.own && isSilent(state.last.text) ? undefined : state.last;
     for (const s of services.sessions.list()) {
       // The old chat of a fresh start only talks about its handoff.
       if (s.bot !== slug || !s.claudeSessionId || leaving.has(s.id)) continue;
@@ -167,6 +169,7 @@ export function create(
   // Bot turns under way: one that ends is a message the user has not seen.
   const turns = new Set<string>();
   ctx.bus.on((e) => {
+    if (e.type === 'session.silent') return void turns.delete(e.sessionId);
     if (e.type !== 'session.status') return;
     if (e.status === 'working') return void turns.add(e.sessionId);
     if (!turns.delete(e.sessionId) || !['your-turn', 'waiting', 'needs-you'].includes(e.status)) return;

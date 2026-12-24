@@ -327,3 +327,38 @@ test('a crew session is reported once it messages its starter, until it gets new
   await hook('UserPromptSubmit', { prompt: 'one more thing' });
   assert.deepEqual(set, [true, false]);
 });
+
+test('a turn that says only "." is announced as silent and pushes nothing', async () => {
+  const seen: string[] = [];
+  const services = {
+    stats: { hook() {} },
+    sessions: {
+      get: () => ({ id: 's1', status: 'working', claudeSessionId: null }),
+      setReported: () => {},
+      setPermissionMode: () => {},
+      setStatus: () => {},
+    },
+    notify: { yourTurn: () => seen.push('push'), needsYou: () => {} },
+  } as unknown as Services;
+  let handler!: (req: Request) => Promise<unknown>;
+  const router = { add: (_spec: string, h: typeof handler) => (handler = h) } as unknown as Router;
+  const bus = { emit: (e: { type: string }) => seen.push(e.type) };
+  create({ bus } as unknown as Context, services).module.routes!(router);
+  const stop = (last_assistant_message: string) =>
+    handler({
+      caller: { id: 'session:s1' },
+      params: { event: 'Stop' },
+      json: async () => ({ last_assistant_message }),
+    } as unknown as Request);
+  await stop(' . ');
+  assert.deepEqual(
+    seen.filter((s) => s === 'push' || s === 'session.silent'),
+    ['session.silent'],
+  );
+  seen.length = 0;
+  await stop('Done.');
+  assert.deepEqual(
+    seen.filter((s) => s === 'push' || s === 'session.silent'),
+    ['push'],
+  );
+});
