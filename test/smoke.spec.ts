@@ -3366,6 +3366,38 @@ for (const [device, width, touch] of [
     });
   });
 
+for (const [device, width] of [
+  ['desktop', 1280],
+  ['phone', 390],
+] as const)
+  test(`${device} bot chat: a bot's reply quotes the message and jumps to it`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+    const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+    const { errors } = await mockApi(page, {
+      '/api/bots': [bot],
+      '/api/sessions': [awake],
+      '/api/sessions/b1/services': [],
+      'POST /api/bots/ada/wake': { status: 200, json: awake },
+    });
+    const messages = [
+      { id: 'u1', role: 'user', text: 'Where did I park the bike?' },
+      ...Array.from({ length: 30 }, (_, i) => ({ id: `a${i}`, role: 'assistant', text: `line ${i}` })),
+      { id: 'r1', role: 'assistant', text: 'By the door.', quote: 'park the bike' },
+      { id: 'r2', role: 'assistant', text: 'Nothing to quote.', quote: 'never said' },
+    ];
+    await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
+    await page.goto('/#/p/ai-portal/b1');
+    const log = page.getByRole('log', { name: 'Conversation' });
+    const quote = log.locator('[data-id="r1"]').getByRole('button', { name: 'Where did I park the bike?' });
+    await expect(quote).toBeInViewport();
+    await expect(log.locator('[data-id="r2"] .quote')).toHaveCount(0);
+    await page.screenshot({ path: `test-results/bot-quote-${device}.png` });
+    await quote.click();
+    await expect(log.locator('[data-id="u1"]')).toBeInViewport();
+    expect(errors).toEqual([]);
+  });
+
 test('phone view switches slide in from the side they head to', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };

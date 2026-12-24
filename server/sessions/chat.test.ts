@@ -289,3 +289,10 @@ test('a lone "." answering a reaction is not a message', () => {
   const texts = parseChat(lines.map((l) => JSON.stringify(l)).join('\n')).map((m) => 'text' in m && m.text);
   assert.deepEqual(texts, ['hi', 'Hello.']);
 });
+
+test("a bot's reply marker becomes the message's quote and is not shown", () => {
+  const text = '[reply to "the "old" bike"]\nBy the door.';
+  assert.deepEqual(parseChat(JSON.stringify(assistant('a', { type: 'text', text }))), [
+    { id: 'a:0', role: 'assistant', text: 'By the door.', quote: 'the "old" bike' },
+  ]);
+});

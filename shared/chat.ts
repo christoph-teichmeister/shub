@@ -23,17 +23,31 @@ export const isEmoji = (text: string): boolean => ONE_EMOJI.test(text);
 /** A bot's reaction, alone on a line of its reply: `[react 🎉]` or `[react 🎉 to "words of that message"]`. */
 const MARKER = new RegExp('^[ \\t]*\\[react (\\p{RGI_Emoji})(?: to "([^"\\n]*)")?\\][ \\t]*$', 'gmv');
 
+/** A bot's reply to an earlier message, alone on a line: `[reply to "words of that message"]`. */
+const REPLY_MARKER = /^[ \t]*\[reply to "(.+)"\][ \t]*$/gm;
+
 /** A bot's way to answer a reaction with nothing: a lone ".", never shown and no news. */
 export const isSilent = (text: string): boolean => text.trim() === '.';
 
-/** A reply without its reaction markers (empty when all that is left says nothing), and the reactions they ask for. */
-export function takeReactions(text: string): { text: string; reactions: { emoji: string; quote?: string }[] } {
+/** A reply without its marker lines (empty when all that is left says nothing), the reactions they ask for and the
+ * words of the message it replies to. */
+export function takeReactions(text: string): {
+  text: string;
+  reactions: { emoji: string; quote?: string }[];
+  quote?: string;
+} {
   const reactions: { emoji: string; quote?: string }[] = [];
-  const rest = text.replace(MARKER, (_, emoji: string, quote?: string) => {
-    reactions.push({ emoji, ...(quote && { quote }) });
-    return '';
-  });
-  return { text: isSilent(rest) ? '' : rest.trim(), reactions };
+  let replyTo: string | undefined;
+  const rest = text
+    .replace(MARKER, (_, emoji: string, quote?: string) => {
+      reactions.push({ emoji, ...(quote && { quote }) });
+      return '';
+    })
+    .replace(REPLY_MARKER, (_, words: string) => {
+      replyTo = words;
+      return '';
+    });
+  return { text: isSilent(rest) ? '' : rest.trim(), reactions, ...(replyTo && { quote: replyTo }) };
 }
 
 /** The tag around the turn that tells a bot about a reaction: never shown in the chat. */

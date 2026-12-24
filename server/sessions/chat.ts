@@ -101,9 +101,17 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
       const id = `${entry.uuid}:${i}`;
       if (b.type === 'text' && typeof b.text === 'string') {
         const raw = (entry.type === 'user' ? unwrapPaste(b.text) : b.text).trim();
-        const { text, reactions } = entry.type === 'assistant' ? takeReactions(raw) : { text: raw, reactions: [] };
+        const { text, reactions, quote } =
+          entry.type === 'assistant' ? takeReactions(raw) : { text: raw, reactions: [], quote: undefined };
         if (text && !(entry.type === 'user' && WRAPPER.test(text)))
-          out.push({ id, role: entry.type, text, ...(queued && { queued: true as const }), ...(at && { at }) });
+          out.push({
+            id,
+            role: entry.type,
+            text,
+            ...(queued && { queued: true as const }),
+            ...(at && { at }),
+            ...(quote && { quote }),
+          });
         reactions.forEach((r, n) => out.push({ id: `${id}:r${n}`, role: 'reaction', ...r }));
       } else if (b.type === 'tool_use' && entry.type === 'assistant' && !tools.has(b.id ?? id)) {
         const tool = {

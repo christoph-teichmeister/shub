@@ -12,7 +12,7 @@
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
   import { isEmoji, prependChat, takeReactions } from '../../../../../shared/chat.ts';
-  import { isQuoted, quoteOf, splitQuote, withQuote } from '../../reply.ts';
+  import { isQuoted, plain, quoteOf, splitQuote, withQuote } from '../../reply.ts';
   import { countWords, readingMs } from '../../typing.ts';
   import { parseDraft } from '../../draft.ts';
   import Typed from './Typed.svelte';
@@ -190,7 +190,7 @@
         if (loaded) {
           const known = new Set(messages.map((m) => m.id));
           // What was streamed is already on screen: it must not fly in a second time.
-          const streamed = app.streams[session.id]?.text.trim().slice(0, 40);
+          const streamed = takeReactions(app.streams[session.id]?.text ?? '').text.slice(0, 40);
           for (const m of d.messages)
             if (known.has(m.id)) continue;
             else if (streamed && m.role === 'assistant' && m.text.startsWith(streamed))
@@ -273,10 +273,12 @@
   // A tap on a quote: the newest earlier message it was taken from (none when it is older than what is loaded so far).
   let flash = $state('');
   let flashTimer: ReturnType<typeof setTimeout>;
+  const bodyOf = (m: Item) => (m.role === 'user' ? splitQuote(m.text).text : m.role === 'assistant' ? m.text : '');
+  /** The newest message before `before` that `quote` is from. */
+  const quotedFrom = (quote: string, before: number) =>
+    items.slice(0, before).findLast((m) => m.role !== 'tools' && isQuoted(bodyOf(m), quote));
   async function jump(quote: string, before: number) {
-    const from = items
-      .slice(0, before)
-      .findLast((m) => m.role !== 'tools' && isQuoted(m.role === 'user' ? splitQuote(m.text).text : m.text, quote));
+    const from = quotedFrom(quote, before);
     if (!from) return;
     clearTimeout(flashTimer);
     flash = '';
@@ -494,7 +496,7 @@
   // Without the reaction marker, also a half-written one.
   const live = $derived(
     takeReactions(stream?.text ?? '')
-      .text.replace(/(^|\n)\[react [^\]\n]*$/, '')
+      .text.replace(/(^|\n)\[(react|reply) [^\n]*$/, '')
       .trim(),
   );
   // Only a finished reply is looked up: a half one may start like an earlier one ("Done.").
@@ -652,6 +654,8 @@
         {:else if m.role === 'assistant' && bot}
           <!-- The avatar once per turn: at the first message after yours. -->
           {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
+          <!-- The bot's reply to a message: nothing when no loaded one has those words. -->
+          {@const from = m.quote ? quotedFrom(plain(m.quote), i) : undefined}
           <div class="row" class:fresh={arrived.has(m.id)} class:paged={paged.has(m.id)}>
             {#if first}{@render face()}{:else}<span class="gap"></span>{/if}
             <div
@@ -662,6 +666,10 @@
               {@attach swipe(m.text)}
               {@attach hold(m.id)}
             >
+              {#if from}
+                {@const quote = quoteOf(bodyOf(from))}
+                <button type="button" class="quote" onclick={() => jump(quote, i)}>{quote}</button>
+              {/if}
               {#if typed.has(m.id)}
                 <Typed md={m.text} from={typed.get(m.id)} onword={(n) => typed.set(m.id, n)} />
               {:else}
@@ -1074,6 +1082,11 @@
 
   button.quote {
     cursor: pointer;
+  }
+
+  .assistant > .quote {
+    width: 100%;
+    margin-bottom: var(--space-1-5);
   }
 
   .replying {
