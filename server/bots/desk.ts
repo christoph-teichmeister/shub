@@ -49,7 +49,6 @@ export function parseDesk(text: string): BotDesk {
     notes: body(rest),
     prepared: body(sections['Vorbereitet']),
     working: body(sections['In Arbeit']),
-    calls: body(sections['Zurufe']),
   };
 }
 

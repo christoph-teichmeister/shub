@@ -40,7 +40,8 @@ test('the desk is split into decisions and sections', () => {
   assert.equal(desk.notes, '- A fourth one? (x/y)');
   assert.equal(desk.prepared, '- draft');
   assert.equal(desk.working, '');
-  assert.equal(desk.calls, '- "tidy up": done');
+  // Desks written before keep a "Zurufe" section: it is left out.
+  assert.ok(!JSON.stringify(desk).includes('tidy up'));
   assert.deepEqual(parseDesk('## Für dich\nNothing open.').decisions, []);
 });
 

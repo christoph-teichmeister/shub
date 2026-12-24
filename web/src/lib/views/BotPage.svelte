@@ -142,7 +142,7 @@
         {/key}
       </div>
     {:else}
-      <EmptyState title="{bot.name} is asleep" body="Wake it to chat, or call something in on its desk.">
+      <EmptyState title="{bot.name} is asleep" body="Wake it to chat.">
         <Button variant="primary" disabled={waking} onclick={wake}>Wake {bot.name}</Button>
       </EmptyState>
     {/if}

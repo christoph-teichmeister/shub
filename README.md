@@ -116,8 +116,8 @@ works it can show that with an empty `<g id="working"/>` before the drawing and 
 
 **Desk.** The right column, rendered from `desk.md`: `## Für dich` (at most three
 `- <question>? (<choice> / <choice>)` with a recommendation indented below, shown with buttons), `## In Arbeit`,
-`## Vorbereitet` and `## Zurufe`, with a `Stand:` line from under the title. "Crew" lists the sessions the bot started,
-each a link to that session. A button or the "Zuruf" field types your answer into the bot's session, starting or
+`## Vorbereitet`, with a `Stand:` line from under the title. "Crew" lists the sessions the bot started,
+each a link to that session. A button types your answer into the bot's session, starting or
 resuming it. The desk's Markdown is rendered as text and http(s)/mailto links, never as HTML.
 
 **Profile.** The left column: picture, name, role, every memory file, working hours, heartbeat checks with their last

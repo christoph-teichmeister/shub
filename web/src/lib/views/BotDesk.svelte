@@ -1,11 +1,10 @@
 <!-- A bot's desk, the right panel of its page: what waits for the user first (heartbeat report, desk.md's decisions),
-     then what it works on, the sessions it started and the call-in box. -->
+     then what it works on and the sessions it started. -->
 <script lang="ts">
   import type { BotDesk } from '../../../../shared/api.ts';
   import Button from '../components/Button/Button.svelte';
   import Preview from '../components/NotesPanel/Preview.svelte';
   import SessionRow from '../components/SessionRow/SessionRow.svelte';
-  import TextField from '../components/TextField/TextField.svelte';
   import { spans } from '../draft.ts';
   import { api } from '../stores/api.ts';
   import { app, loadBots, placeRolled, readReport, rolledUp, sessionHref } from '../stores/state.svelte.ts';
@@ -23,7 +22,6 @@
   // undefined: not loaded yet; null: the bot has not written one.
   let desk = $state<BotDesk | null>();
   let failed = $state('');
-  let text = $state('');
   let sending = $state(false);
   // Answered here; the buttons stay off until the bot takes the question off its desk.
   let answered = $state<Record<string, string>>({});
@@ -48,38 +46,27 @@
     return () => clearInterval(timer);
   });
 
-  async function tell(body: { text: string } | { question: string; choice: string }): Promise<boolean> {
+  async function answer(question: string, choice: string) {
     sending = true;
     try {
-      await api('botTell', { params: { slug }, body });
+      await api('botTell', { params: { slug }, body: { question, choice } });
       toast(`Sent to ${bot?.name ?? 'the bot'}`);
-      return true;
+      answered[question] = choice;
     } catch (err) {
       toastError(err);
       await load();
-      return false;
     } finally {
       sending = false;
     }
   }
 
-  async function answer(question: string, choice: string) {
-    if (await tell({ question, choice })) answered[question] = choice;
-  }
-
-  async function callIn(e: SubmitEvent) {
-    e.preventDefault();
-    if (text.trim() && (await tell({ text }))) text = '';
-  }
-
   const when = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
 </script>
 
-{#snippet part(title: string, md: string, hint?: string)}
+{#snippet part(title: string, md: string)}
   {#if md}
     <section class="quiet" aria-label={title}>
       <h2>{title}</h2>
-      {#if hint}<p class="muted">{hint}</p>{/if}
       <Preview {md} bare />
     </section>
   {/if}
@@ -101,7 +88,7 @@
   {#if desk === undefined}
     <p class="muted">{failed || 'Loading…'}</p>
   {:else if desk === null}
-    <p class="muted">The desk is empty: the bot writes desk.md on its next run. Call something in below to start.</p>
+    <p class="muted">The desk is empty: the bot writes desk.md on its next run. Ask for one in the chat to start.</p>
   {:else}
     <section aria-label="Für dich">
       <h2 class="lead">Für dich</h2>
@@ -146,12 +133,6 @@
       </div>
     </section>
   {/if}
-  {#if desk}{@render part('Zurufe', desk.calls, 'What you called in, and where the bot stands with it.')}{/if}
-
-  <form onsubmit={callIn}>
-    <TextField label="Zuruf" maxlength={4000} placeholder="Tell the bot something…" bind:value={text} />
-    <Button variant="primary" type="submit" disabled={sending || !text.trim()}>Send</Button>
-  </form>
   {#if desk?.updated}<span class="muted">Stand: {desk.updated}</span>{/if}
 </div>
 
@@ -169,24 +150,11 @@
     flex: none;
   }
 
-  .choices,
-  form {
+  .choices {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-  }
-
-  .choices {
-    flex-wrap: wrap;
-  }
-
-  form {
-    align-items: flex-end;
-  }
-
-  form > :global(.field) {
-    flex: 1 1 auto;
-    min-width: 0;
   }
 
   h2,
