@@ -120,7 +120,8 @@ works it can show that with an empty `<g id="working"/>` before the drawing and 
 each a link to that session. A button types your answer into the bot's session, starting or
 resuming it. The desk's Markdown is rendered as text and http(s)/mailto links, never as HTML.
 
-**Profile.** The left column: picture, name, role, every memory file, working hours, heartbeat checks with their last
+**Profile.** The left column: picture and name on a stage in the colour of the picture, then one tab each for the role,
+the memory files, working hours, heartbeat checks with their last
 output, and recent reports. All but the reports can be edited there or on a full page ("Edit profile"); a file the bot
 changed meanwhile is not overwritten. A new name shows on the session after "Fresh start".
 
