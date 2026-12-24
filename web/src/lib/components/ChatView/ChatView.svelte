@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  import { avatarSrc } from '../../bots.ts';
+  import BotAvatar from '../BotAvatar/BotAvatar.svelte';
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
@@ -27,7 +27,7 @@
     /** Shown between the messages and the input: permission question, command chips. */
     children?: Snippet;
     /** A bot's chat looks like a messenger: its avatar beside its messages, typing dots while it works. */
-    bot?: { name: string; avatar?: string | null };
+    bot?: { name: string; avatar?: string | null; projectId?: string | null };
   }
   let { session, children, bot }: Props = $props();
 
@@ -361,9 +361,7 @@
 {/snippet}
 
 {#snippet face(working = false)}
-  {#if bot?.avatar}<img class="face" src={avatarSrc(bot.avatar, working)} alt="" />{:else}<span class="face"
-      ><Icon name="sparkle" /></span
-    >{/if}
+  <BotAvatar {bot} {working} />
 {/snippet}
 
 <!-- Paste and drop attach files, anywhere in the chat. -->
@@ -407,7 +405,7 @@
           <!-- The avatar once per turn: at the first message after yours. -->
           {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
           <div class="row" class:fresh={arrived.has(m.id)}>
-            {#if first}{@render face()}{:else}<span class="face gap"></span>{/if}
+            {#if first}{@render face()}{:else}<span class="gap"></span>{/if}
             <div class="assistant" class:flash={flash === m.id} data-id={m.id} {@attach swipe(m.text)}>
               {#if typed.has(m.id)}
                 <Typed md={m.text} from={typed.get(m.id)} onword={(n) => typed.set(m.id, n)} />
@@ -808,21 +806,9 @@
     gap: var(--space-2);
   }
 
-  .face {
+  .gap {
     flex: none;
     width: var(--size-tile-lg);
-    height: var(--size-tile-lg);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-round);
-    background: var(--raised);
-    object-fit: cover;
-  }
-
-  .face.gap {
-    height: 0;
-    background: none;
   }
 
   .row .assistant {

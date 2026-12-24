@@ -1,7 +1,8 @@
 <!-- A bot's page (#/bot/<slug>): its profile, the chat with it and its desk. Where the three do not fit (phone, narrow
      window) the chat stands alone and the two panels open on demand. No terminal here: the Sessions view has it. -->
 <script lang="ts">
-  import { avatarSrc, botState, chatBot, contextLarge } from '../bots.ts';
+  import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
+  import { botState, chatBot, contextLarge } from '../bots.ts';
   import BotBar from '../components/BotBar/BotBar.svelte';
   import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import Button from '../components/Button/Button.svelte';
@@ -76,10 +77,7 @@
     {#if narrow}
       <header class="bar">
         <IconButton label="All bots" icon="chevron-left" size="lg" href={href('bots')} />
-        {#if bot?.avatar}<img
-            src={avatarSrc(bot.avatar, botState(bot, app.sessions) === 'working')}
-            alt=""
-          />{:else}<Icon name="sparkle" />{/if}
+        <BotAvatar {bot} working={!!bot && botState(bot, app.sessions) === 'working'} />
         <h1>{bot?.name ?? slug}</h1>
         <Button size="sm" variant="ghost" onclick={() => (side = 'profile')}>Profile</Button>
         <Button size="sm" variant={open ? 'primary' : 'ghost'} onclick={() => (side = 'desk')}
@@ -222,13 +220,6 @@
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
     border-bottom: var(--hairline) solid var(--line);
-  }
-
-  .bar img {
-    width: var(--size-tile-lg);
-    height: var(--size-tile-lg);
-    border-radius: var(--radius-round);
-    object-fit: cover;
   }
 
   h1 {

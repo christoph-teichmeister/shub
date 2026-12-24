@@ -66,8 +66,13 @@ export function replacedBy(session: Session, sessions: Session[]): Session | und
 }
 
 /** The bot a session is, as the chat shows it: name and avatar. */
-export const chatBot = (session: Session, bots: Bot[]): Pick<Bot, 'name' | 'avatar'> | undefined =>
-  session.bot ? (bots.find((b) => b.slug === session.bot) ?? { name: session.name }) : undefined;
+export const chatBot = (
+  session: Session,
+  bots: Bot[],
+):
+  | Pick<Bot, 'name' | 'avatar' | 'projectId'>
+  | { name: string; avatar?: undefined; projectId?: undefined }
+  | undefined => (session.bot ? (bots.find((b) => b.slug === session.bot) ?? { name: session.name }) : undefined);
 
 /** Past this a fresh start pays off: well before Claude Code compacts on its own (200k) or each turn gets dear (1M). */
 export const contextLarge = (context: ContextFill | null | undefined): boolean =>
