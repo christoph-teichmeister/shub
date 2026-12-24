@@ -60,6 +60,24 @@
     | null
   >(null);
 
+  // With tabs an open edit can be out of sight, so replacing a changed one asks first.
+  let opened = '';
+  function start(next: NonNullable<typeof edit>) {
+    const open = () => {
+      opened = JSON.stringify(next);
+      edit = next;
+    };
+    if (!edit || JSON.stringify(edit) === opened) return open();
+    const what = edit.kind === 'file' ? edit.path : edit.kind === 'new' ? 'the new file' : `the ${edit.kind}`;
+    confirm = {
+      title: `Discard your changes to ${what}?`,
+      body: 'They are not saved yet.',
+      action: 'Discard',
+      danger: true,
+      run: open,
+    };
+  }
+
   // The memory file on show; null shows the new file being written, if there is one.
   let picked = $state<string | null>('');
   const writing = $derived(edit?.kind === 'new' && picked === null);
@@ -166,7 +184,7 @@
       {#if f.path.endsWith('.md')}<Preview md={f.text} bare />{:else}<pre>{f.text}</pre>{/if}
       <div class="actions">
         {#if f.path !== 'bot.md'}<Button size="sm" variant="ghost" onclick={() => remove(f)}>Delete</Button>{/if}
-        <Button size="sm" onclick={() => (edit = { kind: 'file', path: f.path, base: f.version, text: f.text })}
+        <Button size="sm" onclick={() => start({ kind: 'file', path: f.path, base: f.version, text: f.text })}
           >Edit</Button
         >
       </div>
@@ -212,7 +230,7 @@
           {/if}
           <p>Project: <span class="mono">{project?.name ?? `${profile.project} (not on this machine)`}</span></p>
           {#if edit?.kind !== 'name'}
-            <Button size="sm" onclick={() => (edit = { kind: 'name', base: profile!.version, name: bot.name })}
+            <Button size="sm" onclick={() => start({ kind: 'name', base: profile!.version, name: bot.name })}
               >Rename</Button
             >
           {/if}
@@ -259,8 +277,9 @@
                   size="sm"
                   icon="plus"
                   onclick={() => {
+                    if (edit?.kind === 'new') return void (picked = null);
                     picked = null;
-                    if (edit?.kind !== 'new') edit = { kind: 'new', name: '', text: '' };
+                    start({ kind: 'new', name: '', text: '' });
                   }}>New file</Button
                 >
               </div>
@@ -304,7 +323,7 @@
                 <Button
                   size="sm"
                   onclick={() =>
-                    (edit = { kind: 'hours', base: profile!.version, hours: $state.snapshot(profile!.hours) })}
+                    start({ kind: 'hours', base: profile!.version, hours: $state.snapshot(profile!.hours) })}
                   >Edit hours</Button
                 >
               </div>
@@ -365,7 +384,7 @@
                 <Button
                   size="sm"
                   onclick={() =>
-                    (edit = {
+                    start({
                       kind: 'checks',
                       base: profile!.version,
                       checks: profile!.checks.map(({ name, command }) => ({ name, command })),

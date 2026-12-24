@@ -2922,6 +2922,10 @@ test('a bot profile shows one topic per tab, keeps a draft across them and fits 
   await page.getByLabel('File name').fill('herbs');
   await page.getByRole('tab', { name: 'Working hours' }).click();
   await expect(page.getByText('08:00–16:00')).toBeVisible();
+  // The draft is out of sight here: another edit asks before it replaces it.
+  await page.getByRole('button', { name: 'Edit hours' }).click();
+  await expect(page.getByText('Discard your changes to the new file?')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('tab', { name: 'Recent reports' }).click();
   await page.locator('summary').click();
   await expect(page.getByText('Bed B is dry.')).toBeVisible();
