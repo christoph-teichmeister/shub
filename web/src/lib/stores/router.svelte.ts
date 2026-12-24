@@ -60,6 +60,29 @@ export const router = $state({ route: current() });
 /** The last place outside the game and the overview, where "← shub" and Alt V / Alt O go back to. */
 let beforeGame = '#/';
 let fade = 0;
+/** The bot page says what to read before it shows another bot (BotPage.svelte). */
+export const botSwitch: { prepare?: (slug: string) => Promise<unknown> } = {};
+/** No longer than this is the old bot's page kept for a slow machine. */
+const PREPARE_MS = 700;
+
+async function switchBot(slug: string, seq: number): Promise<void> {
+  await Promise.race([botSwitch.prepare?.(slug), new Promise((r) => setTimeout(r, PREPARE_MS))]);
+  if (seq !== fade) return;
+  const root = document.documentElement;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!still) {
+    root.dataset.bot = 'leave';
+    await new Promise((r) => setTimeout(r, 90));
+    if (seq !== fade) return;
+  }
+  router.route = current();
+  if (still) return;
+  await tick();
+  if (seq !== fade) return;
+  root.dataset.bot = 'enter';
+  setTimeout(() => seq === fade && delete root.dataset.bot, 400);
+}
+
 /** How deep a view sits: going deeper slides it in from the right, going back from the left (tokens.css). */
 const depth = (r: Route): number => {
   if (r.name === 'bot') return r.profile ? 3 : 2;
@@ -95,27 +118,12 @@ window.addEventListener('hashchange', (e) => {
   }
   delete root.dataset.vt;
   delete root.dataset.bot;
-  // One bot's page to another's: chat and desk fade out, the new ones rise in (tokens.css). A further click
-  // takes over: only the last one swaps the page and ends the transition.
+  // One bot's page to another's: the old one stays until the new one's data is there, then chat and desk fade
+  // out and the new ones rise in (tokens.css). A further click takes over: only the last one swaps the page.
   const was = parseHash(old);
-  if (
-    next.name === 'bot' &&
-    was.name === 'bot' &&
-    !next.profile &&
-    !was.profile &&
-    next.slug !== was.slug &&
-    !matchMedia('(prefers-reduced-motion: reduce)').matches
-  ) {
+  if (next.name === 'bot' && was.name === 'bot' && !next.profile && !was.profile && next.slug !== was.slug) {
     delete root.dataset.nav;
-    root.dataset.bot = 'leave';
-    setTimeout(async () => {
-      if (seq !== fade) return;
-      router.route = current();
-      await tick();
-      if (seq !== fade) return;
-      root.dataset.bot = 'enter';
-      setTimeout(() => seq === fade && delete root.dataset.bot, 400);
-    }, 90);
+    void switchBot(next.slug, seq);
     return;
   }
   // Same depth (another pane) keeps the attribute: changing it would replay the page that stays.

@@ -1,5 +1,17 @@
 <!-- A bot's page (#/bot/<slug>): its profile, the chat with it and its desk. Where the three do not fit (phone, narrow
      window) the chat stands alone and the two panels open on demand. No terminal here: the Sessions view has it. -->
+<script module lang="ts">
+  // What the three columns of another bot show first: read before the switch, so none of them collapses.
+  botSwitch.prepare = (slug) => {
+    const session = app.sessions.filter((s) => s.bot === slug && !s.parentId && s.status !== 'exited').at(-1);
+    return Promise.all([
+      preload('botProfile', { params: { slug } }),
+      preload('botDesk', { params: { slug } }),
+      session && preload('sessionMessages', { params: { id: session.id }, query: { after: '' } }),
+    ]);
+  };
+</script>
+
 <script lang="ts">
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
   import { botState, chatBot } from '../bots.ts';
@@ -15,7 +27,8 @@
   import Icon from '../components/Icon/Icon.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
   import PausedPanel from '../components/PausedPanel/PausedPanel.svelte';
-  import { href } from '../stores/router.svelte.ts';
+  import { preload } from '../stores/api.ts';
+  import { botSwitch, href } from '../stores/router.svelte.ts';
   import {
     app,
     freshStart,
@@ -55,6 +68,12 @@
     if (bot) store('shub.bot.last', slug);
   });
   $effect(() => void loadBots());
+  // The page stays across bots: what was open for the last one closes.
+  $effect(() => {
+    void slug;
+    side = null;
+    waking = false;
+  });
 
   async function wake() {
     if (!bot) return;
@@ -65,14 +84,18 @@
 </script>
 
 {#snippet profile()}
-  <div class="scroll">
-    <div class="links">
-      <a href={href('bot', slug, 'profile')}>Full profile</a>
-      {#if session}<a href={sessionHref(session)}>Open session</a>{/if}
+  <!-- Per bot: its fields save where they were typed, and it starts at the top. -->
+  {#key slug}
+    <div class="scroll">
+      <div class="links">
+        <a href={href('bot', slug, 'profile')}>Full profile</a>
+        {#if session}<a href={sessionHref(session)}>Open session</a>{/if}
+      </div>
+      <BotProfile {slug} panel />
     </div>
-    <BotProfile {slug} panel />
-  </div>
+  {/key}
 {/snippet}
+{#snippet desk()}{#key slug}<BotDesk {slug} />{/key}{/snippet}
 
 <div class="bot-page nav-page" class:columns={!narrow} class:folded bind:clientWidth={width}>
   {#if !narrow}
@@ -105,62 +128,64 @@
       {#if ui.phone}<ConnectionBanner />{/if}
     {/if}
 
-    {#if !app.ready}
-      <p class="muted">Loading…</p>
-    {:else if !bot}
-      <EmptyState title="No such bot" body="Pick one in the list." />
-    {:else if session?.status === 'paused'}
-      <BotPrompts {slug} />
-      <PausedPanel {session} />
-    {:else if session}
-      <div class="chat">
-        {#key session.id}
-          <ChatView {session} bot={chatBot(session, app.bots)}>
-            <ChoiceChip {session} phone={ui.phone} />
-            <CommandChip
-              {session}
-              phone={ui.phone}
-              onterminal={async (cwd) => {
-                const shell = await startSession({
-                  projectId: session.projectId,
-                  kind: 'shell',
-                  parentId: session.id,
-                  cwd,
-                });
-                if (shell) location.hash = sessionHref(shell);
-                return shell?.id;
-              }}
-            />
-            <BotPrompts {slug} />
-            <!-- The report is in the desk panel; in one column it shows here, where it is seen. -->
-            {@const report = narrow ? bot.report : undefined}
-            <BotBar
-              {report}
-              unread={bot.unread}
-              onseen={(at) => void openedChat(slug, at)}
-              onread={() => void readReport(slug, report!.at)}
-              busy={session.status === 'working' || !!session.pendingPermission}
-              onfresh={() => void freshStart(session)}
-            />
-          </ChatView>
-        {/key}
-      </div>
-    {:else}
-      <BotPrompts {slug} />
-      <EmptyState title="{bot.name} is asleep" body="Wake it to chat.">
-        <Button variant="primary" disabled={waking} onclick={wake}>Wake {bot.name}</Button>
-      </EmptyState>
-    {/if}
+    {#key slug}
+      {#if !app.ready}
+        <p class="muted">Loading…</p>
+      {:else if !bot}
+        <EmptyState title="No such bot" body="Pick one in the list." />
+      {:else if session?.status === 'paused'}
+        <BotPrompts {slug} />
+        <PausedPanel {session} />
+      {:else if session}
+        <div class="chat">
+          {#key session.id}
+            <ChatView {session} bot={chatBot(session, app.bots)}>
+              <ChoiceChip {session} phone={ui.phone} />
+              <CommandChip
+                {session}
+                phone={ui.phone}
+                onterminal={async (cwd) => {
+                  const shell = await startSession({
+                    projectId: session.projectId,
+                    kind: 'shell',
+                    parentId: session.id,
+                    cwd,
+                  });
+                  if (shell) location.hash = sessionHref(shell);
+                  return shell?.id;
+                }}
+              />
+              <BotPrompts {slug} />
+              <!-- The report is in the desk panel; in one column it shows here, where it is seen. -->
+              {@const report = narrow ? bot.report : undefined}
+              <BotBar
+                {report}
+                unread={bot.unread}
+                onseen={(at) => void openedChat(slug, at)}
+                onread={() => void readReport(slug, report!.at)}
+                busy={session.status === 'working' || !!session.pendingPermission}
+                onfresh={() => void freshStart(session)}
+              />
+            </ChatView>
+          {/key}
+        </div>
+      {:else}
+        <BotPrompts {slug} />
+        <EmptyState title="{bot.name} is asleep" body="Wake it to chat.">
+          <Button variant="primary" disabled={waking} onclick={wake}>Wake {bot.name}</Button>
+        </EmptyState>
+      {/if}
+    {/key}
   </section>
 
   {#if !narrow}
-    <aside class="right" aria-label="Desk"><BotDesk {slug} /></aside>
+    <aside class="right" aria-label="Desk">{@render desk()}</aside>
   {/if}
 </div>
 
 {#if narrow}
   <Drawer open={side === 'profile'} title="Profile" onclose={() => (side = null)}>{@render profile()}</Drawer>
-  <Drawer open={side === 'desk'} title="Desk" onclose={() => (side = null)}><BotDesk {slug} /></Drawer>
+  <Drawer open={side === 'desk'} title="Desk" onclose={() => (side = null)}>{@render desk()}</Drawer>
 {/if}
 
 <style>
