@@ -986,7 +986,7 @@ export const ROUTES = {
   bots: 'GET /api/bots', // -> Bot[]
   botCreate: 'POST /api/bots', // NewBot, writes the bot folder; user only
   botDesk: 'GET /api/bots/:slug/desk', // -> { desk: BotDesk | null }; user only
-  botTell: 'POST /api/bots/:slug/tell', // { question, choice }: typed into the bot's session; user only
+  botTell: 'POST /api/bots/:slug/tell', // { text } (`shub bot tell`) or { question, choice }: typed into the bot's session; user only
   botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>: opened the chat; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // -> the new Session at once; the old one writes memory/handoff.md, then is closed; user only

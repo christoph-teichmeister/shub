@@ -198,9 +198,15 @@ test('a new bot gets a plain folder, and the desk talks to its session', async (
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'Maybe' }), /changed/);
   sent.length = 0;
   // Asleep: the session starts with the answer. Awake: it is typed in.
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { text: ' ' }), /1 to 4000/);
+  await post(ROUTES.botTell, 'bo', { text: '/loux-check' });
   await post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'Yes' });
   await post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'No' });
-  assert.deepEqual(sent, ['Antwort vom Desk auf "Ship it?": Yes', 'Antwort vom Desk auf "Ship it?": No']);
+  assert.deepEqual(sent, [
+    'Zuruf: /loux-check',
+    'Antwort vom Desk auf "Ship it?": Yes',
+    'Antwort vom Desk auf "Ship it?": No',
+  ]);
   sessions.at(-1)!.pendingPermission = { tool: 'Bash', summary: 'x' } as never;
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'Yes' }), /permission/);
 });
