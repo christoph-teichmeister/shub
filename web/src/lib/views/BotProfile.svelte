@@ -8,7 +8,7 @@
   import Icon from '../components/Icon/Icon.svelte';
   import TextField from '../components/TextField/TextField.svelte';
   import Preview from '../components/NotesPanel/Preview.svelte';
-  import { avatarSrc } from '../bots.ts';
+  import { avatarSrc, botState } from '../bots.ts';
   import ConfirmDialog, { type Confirm } from './Main/ConfirmDialog.svelte';
   import { api } from '../stores/api.ts';
   import { href } from '../stores/router.svelte.ts';
@@ -24,7 +24,6 @@
   let failed = $state('');
   let confirm = $state<Confirm | null>(null);
   let saving = $state(false);
-  const working = $derived(app.sessions.some((s) => s.bot === slug && s.status === 'working'));
 
   const TABS = [
     ['role', 'Role'],
@@ -206,7 +205,7 @@
         <section class="who" aria-label="Bot">
           {#if bot.avatar}
             <img
-              src={avatarSrc(bot.avatar, working)}
+              src={avatarSrc(bot.avatar, botState(bot, app.sessions) === 'working')}
               alt=""
               onload={(e) => sample(e.currentTarget as HTMLImageElement)}
             />
