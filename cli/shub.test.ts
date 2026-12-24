@@ -92,3 +92,27 @@ test('project remove deletes the project entry', async () => {
   assert.ok(seen.includes('DELETE /api/projects/bb'));
   server.close();
 });
+
+test('bot tell posts the call-in to the bot', async () => {
+  const seen: string[] = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      seen.push(`${req.method} ${req.url} ${body}`);
+      res.setHeader('content-type', 'application/json');
+      res.end('{"ok":true}');
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const env = {
+    ...process.env,
+    SHUB_URL: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+    SHUB_TOKEN: 'tok',
+  };
+  const { stdout } = await run('node', [cli, 'bot', 'tell', 'loux', '/loux-check'], { env });
+  assert.equal(stdout.trim(), 'Told loux.');
+  assert.deepEqual(seen, ['POST /api/bots/loux/tell {"text":"/loux-check"}']);
+  await assert.rejects(run('node', [cli, 'bot', 'tell', 'loux'], { env }), /usage:/);
+  server.close();
+});
