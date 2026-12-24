@@ -2969,7 +2969,7 @@ test('a bot profile shows one topic per tab, keeps a draft across them and fits 
   expect(errors).toEqual([]);
 });
 
-test('a bot avatar carries the image of its project as a badge', async ({ page }) => {
+test('only the bot profile badges the avatar with the project image', async ({ page }) => {
   const svg = (body: string) =>
     `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">${body}</svg>`)}`;
   const image = svg('<rect width="8" height="8" fill="teal"/><path d="M2 2h4v4H2z" fill="white"/>');
@@ -2991,6 +2991,7 @@ test('a bot avatar carries the image of its project as a badge', async ({ page }
   await page.goto('/#/bot/ada');
   const badge = page.getByRole('complementary', { name: 'About the bot' }).locator('.bot-avatar .badge');
   await expect(badge).toHaveAttribute('src', image);
+  await expect(page.locator('.bot-avatar .badge')).toHaveCount(1);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });
 

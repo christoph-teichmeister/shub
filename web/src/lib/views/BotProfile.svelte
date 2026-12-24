@@ -206,6 +206,7 @@
         <section class="who" aria-label="Bot">
           <BotAvatar
             {bot}
+            badge
             working={botState(bot, app.sessions) === 'working'}
             onload={(e) => sample(e.currentTarget as HTMLImageElement)}
           />

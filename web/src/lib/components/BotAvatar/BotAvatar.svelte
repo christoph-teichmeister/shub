@@ -9,13 +9,15 @@
     working?: boolean;
     alt?: string;
     onload?: (e: Event) => void;
+    /** Shows the project's image as a badge. */
+    badge?: boolean;
   }
-  let { bot, working = false, alt = '', onload }: Props = $props();
+  let { bot, working = false, alt = '', onload, badge = false }: Props = $props();
 
   const icon = $derived(app.projects.find((p) => p.id === bot?.projectId)?.resolvedIcon);
   /** Path of the project image that failed to load: then no badge. */
   let failed = $state<string>();
-  const badge = $derived(icon?.kind === 'image' && icon.path !== failed ? icon.path : undefined);
+  const image = $derived(badge && icon?.kind === 'image' && icon.path !== failed ? icon.path : undefined);
 </script>
 
 <span class="bot-avatar">
@@ -24,7 +26,7 @@
       role={alt ? 'img' : undefined}
       aria-label={alt || undefined}><Icon name="sparkle" /></span
     >{/if}
-  {#if badge}<img class="badge" src={badge} alt="" onerror={() => (failed = badge)} />{/if}
+  {#if image}<img class="badge" src={image} alt="" onerror={() => (failed = image)} />{/if}
 </span>
 
 <style>
@@ -58,9 +60,8 @@
     height: 44%;
     max-width: var(--size-touch);
     max-height: var(--size-touch);
-    border-radius: var(--radius-xs);
-    background: var(--raised);
-    box-shadow: 0 0 0 1px var(--bg);
-    object-fit: cover;
+
+    /* No tile, ring or radius of its own: an icon with rounded or transparent corners would show them behind it. */
+    object-fit: contain;
   }
 </style>
