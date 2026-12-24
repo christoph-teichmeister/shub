@@ -3144,6 +3144,8 @@ for (const [device, width] of [
     await page.goto('/#/p/ai-portal/b1');
     const log = page.getByRole('log', { name: 'Conversation' });
     await expect(log.getByText('line 79', { exact: true })).toBeInViewport();
+    // The follow's own scroll event must have fired, as it has long before a reader scrolls: else the move up is missed.
+    await log.evaluate((el) => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     await log.evaluate((el) => (el.scrollTop = 100));
     const first = log.getByText('line 40', { exact: true });
     const before = (await first.boundingBox())!.y;
