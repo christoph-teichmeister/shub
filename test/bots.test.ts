@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import type { Session } from '../shared/api.ts';
 import { avatarSrc, botId, botsBadge, botState, contextLarge } from '../web/src/lib/bots.ts';
 
-const session = (over: Partial<Session>) => ({ bot: 'ada', status: 'your-turn', ...over }) as Session;
+const session = (over: Partial<Session>) =>
+  ({ bot: 'ada', status: 'your-turn', startedBy: 'user', parentId: null, ...over }) as Session;
 
 test('botState follows the newest session of the bot', () => {
   const bot = { slug: 'ada' };
@@ -15,6 +16,22 @@ test('botState follows the newest session of the bot', () => {
   assert.equal(botState(bot, [session({ status: 'needs-you' })]), 'needs-you');
   assert.equal(botState(bot, [session({ status: 'paused' }), session({ status: 'working' })]), 'working');
   assert.equal(botState(bot, [session({ bot: 'bob', status: 'working' })]), 'asleep');
+});
+
+test('a busy crew makes the bot work; needs-you comes first', () => {
+  const bot = { slug: 'ada' };
+  const own = (id: string, over: Partial<Session> = {}) => session({ id, kind: 'claude', ...over });
+  const crew = (over: Partial<Session> = {}) =>
+    session({ id: 'c', kind: 'claude', bot: undefined, parentId: null, startedBy: 'session:b1', ...over });
+  const busy = crew({ status: 'working' });
+  assert.equal(botState(bot, [own('b1'), busy]), 'working');
+  assert.equal(botState(bot, [own('b1', { status: 'waiting' }), busy]), 'working');
+  assert.equal(botState(bot, [own('b1', { status: 'paused' }), busy]), 'working');
+  assert.equal(botState(bot, [own('b1', { status: 'exited' }), own('b2'), busy]), 'working'); // an earlier chat's crew
+  assert.equal(botState(bot, [own('b1', { status: 'needs-you' }), busy]), 'needs-you');
+  assert.equal(botState({ ...bot, report: { at: '', text: 'news' } }, [own('b1'), busy]), 'needs-you');
+  for (const status of ['your-turn', 'waiting', 'paused', 'exited'] as const)
+    assert.equal(botState(bot, [own('b1'), crew({ status })]), 'awake');
 });
 
 test('contextLarge', () => {

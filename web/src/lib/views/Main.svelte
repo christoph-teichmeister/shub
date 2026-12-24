@@ -12,7 +12,7 @@
   import BotBar from '../components/BotBar/BotBar.svelte';
   import ChatView from '../components/ChatView/ChatView.svelte';
   import QuestionForm from '../components/QuestionForm/QuestionForm.svelte';
-  import { avatarSrc, chatBot, contextLarge, replacedBy } from '../bots.ts';
+  import { avatarSrc, botAtWork, chatBot, contextLarge, replacedBy } from '../bots.ts';
   import AppShell from '../components/AppShell/AppShell.svelte';
   import { noteFile } from '../stores/noteFile.svelte.ts';
   import { viewsOf, type Views } from '../stores/views.svelte.ts';
@@ -495,7 +495,7 @@
         {#if bot}
           <a class="project bot-link" href={href('bot', root!.bot)} title="{bot.name} in the bot view">
             {#if bot.avatar}
-              <img class="bot-face" src={avatarSrc(bot.avatar, root!.status === 'working')} alt="" />
+              <img class="bot-face" src={avatarSrc(bot.avatar, botAtWork(root!, app.bots, app.sessions))} alt="" />
             {:else}
               <Icon name="sparkle" />
             {/if}

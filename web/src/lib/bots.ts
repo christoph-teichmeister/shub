@@ -1,6 +1,6 @@
 // What a bot row shows and when "Fresh start" is offered.
 import type { Bot, ContextFill, ProjectView, Session } from '../../../shared/api.ts';
-import { blocksYou } from './status.ts';
+import { blocksYou, bossOf } from './status.ts';
 
 export type BotState = 'asleep' | 'working' | 'needs-you' | 'awake';
 
@@ -13,11 +13,19 @@ export const BOT_STATE_LABEL: Record<BotState, string> = {
 
 export function botState(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[]): BotState {
   if (bot.report) return 'needs-you';
-  const session = sessions.filter((s) => s.bot === bot.slug).at(-1);
-  if (!session || session.status === 'paused' || session.status === 'exited') return 'asleep';
-  if (blocksYou(session)) return 'needs-you';
-  return session.status === 'working' ? 'working' : 'awake';
+  const own = sessions.filter((s) => s.bot === bot.slug);
+  const session = own.at(-1);
+  const up = !!session && session.status !== 'paused' && session.status !== 'exited';
+  if (up && blocksYou(session)) return 'needs-you';
+  // Its crew counts as the bot at work, also those an earlier chat of the bot started.
+  const crewWorking = sessions.some((c) => c.status === 'working' && own.some((s) => s.id === bossOf(c, sessions)));
+  if (crewWorking || session?.status === 'working') return 'working';
+  return up ? 'awake' : 'asleep';
 }
+
+/** Whether the bot of this session poses at work: the same answer as its row in the bot list. */
+export const botAtWork = (session: Session, bots: Bot[], sessions: Session[]): boolean =>
+  !!session.bot && botState(bots.find((b) => b.slug === session.bot) ?? { slug: session.bot }, sessions) === 'working';
 
 /** What a `BotList` shows. */
 export const botRows = (bots: Bot[], sessions: Session[], projects: ProjectView[]) =>
