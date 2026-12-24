@@ -12,10 +12,15 @@
     selected?: string;
   }
   let { bots, onopen, selected }: Props = $props();
+
+  // Sleeping bots go last, under their own heading; the order within each part stays.
+  const ordered = $derived(bots.toSorted((a, b) => Number(a.state === 'asleep') - Number(b.state === 'asleep')));
+  const firstAsleep = $derived(ordered.find((b) => b.state === 'asleep')?.bot.slug);
 </script>
 
 <ul class="bots" aria-label="Bots">
-  {#each bots as { bot, state, project } (bot.slug)}
+  {#each ordered as { bot, state, project } (bot.slug)}
+    {#if bot.slug === firstAsleep}<li class="section">Asleep</li>{/if}
     <li>
       <button
         type="button"
@@ -57,6 +62,13 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .section {
+    padding: var(--space-3) var(--space-2-5) var(--space-1);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
   }
 
   .bot {

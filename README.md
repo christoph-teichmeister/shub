@@ -109,7 +109,8 @@ Claude Code versions show each reply when it is complete).
 **The bot page** has three columns: the profile, the chat and the desk. On a phone or in a narrow window the chat
 stands alone and "Profile" and "Desk" open on demand. It has no terminal: in the sessions view a bot's session is
 listed in its project like any other, marked with the bot's avatar, with terminal and tabs. "Open session" on the bot
-page leads there. A bot that is asleep is woken with a button.
+page leads there. A bot that is asleep is woken with a button, and the bot list keeps the sleeping ones at its end,
+under "Asleep".
 
 An SVG avatar may move: its own CSS animations run (switch them off under `prefers-reduced-motion`), and while the bot
 works it can show that with an empty `<g id="working"/>` before the drawing and `#working:target ~ …` rules.
