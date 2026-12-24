@@ -13,6 +13,7 @@ import { listWorktrees } from '../projects/worktrees.ts';
 import { contextFill } from '../sessions/context.ts';
 import { isPermissionMode, shellQuote } from '../sessions/launch.ts';
 import { claudeDir } from '../sessions/old.ts';
+import { isBoss } from '../sessions/report.ts';
 import { unwrapPaste } from '../sessions/chat.ts';
 import {
   AGENT_FALLBACK_MS,
@@ -217,6 +218,16 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
           if (agents) services.sessions.setAgents(session.id, agents);
           // A subagent's events prove it still works: the fallback only fires after 10 minutes of silence.
           if (payload.agent_id) services.sessions.keepBackground(session.id, AGENT_FALLBACK_MS);
+          // New input ends "done". A background task finishing is not input: the report still stands.
+          if (req.params.event === 'UserPromptSubmit' && !String(payload.prompt).startsWith('<task-notification>')) {
+            services.sessions.setReported(session.id, false);
+          }
+          if (req.params.event === 'PostToolUse' && payload.tool_name === 'SendMessage' && !payload.agent_id) {
+            const boss = !session.parentId && /^session:(.+)$/.exec(session.startedBy)?.[1];
+            const sent = (payload.tool_response as { success?: unknown } | undefined)?.success !== false;
+            const to = (payload.tool_input as { to?: unknown } | undefined)?.to;
+            if (boss && sent && isBoss(to, boss)) services.sessions.setReported(session.id, true);
+          }
           if (CONTEXT_EVENTS.has(req.params.event) && !payload.agent_id) {
             // Stop fires before Claude writes its last reply to the transcript: read a moment later.
             // ponytail: fixed delay; a reply flushed later than this shows on the next event.

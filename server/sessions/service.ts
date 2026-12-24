@@ -637,6 +637,8 @@ export class SessionsService implements Sessions {
     const pending = pendingPermission !== undefined ? pendingPermission : keep ? session.pendingPermission : null;
     const commands = pendingCommands !== undefined ? pendingCommands : keep ? session.pendingCommands : null;
     this.#dead.delete(id);
+    // A question or a permission prompt: it is no longer done.
+    if (keep) this.setReported(id, false);
     const at = now();
     const since = status === session.status ? session.statusSince : at;
     this.#db
@@ -665,6 +667,13 @@ export class SessionsService implements Sessions {
       this.#endCompact(id);
       this.pause(id, 'shub:auto-compact');
     }
+  }
+
+  setReported(id: string, reported: boolean): void {
+    const session = this.get(id);
+    if (!session || session.status === 'exited' || !!session.reported === reported) return;
+    this.#db.prepare('UPDATE sessions SET reported = ? WHERE id = ?').run(reported ? 1 : 0, id);
+    this.#emitUpdated(id);
   }
 
   keepBackground(id: string, ms: number): void {

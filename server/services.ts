@@ -108,6 +108,8 @@ export interface Sessions {
     choices?: string[],
   ): void;
   /** A background agent is still busy: push the turn's fallback (if one is pending) `ms` from now. */
+  /** It reported to the session that started it (true), or got new input since (false). */
+  setReported(id: string, reported: boolean): void;
   keepBackground(id: string, ms: number): void;
   /** The turn ended with background work: what the fallback shows a small model before handing the session back. */
   noteTurn(id: string, note: { message: string; tasks: string[] }): void;

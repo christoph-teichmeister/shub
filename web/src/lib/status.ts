@@ -1,4 +1,4 @@
-import { COMPACT_AT, type Session, type SessionStatus } from '../../../shared/api.ts';
+import { COMPACT_AT, shownStatus, type Session, type SessionStatus } from '../../../shared/api.ts';
 
 export const STATUS_LABEL: Record<SessionStatus, string> = {
   new: 'not started',
@@ -6,6 +6,7 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
   working: 'working',
   'your-turn': 'your turn',
   waiting: 'waiting',
+  done: 'done',
   paused: 'paused',
   starting: 'starting…',
   exited: 'exited',
@@ -17,14 +18,15 @@ export const STATUS_HELP: Record<SessionStatus, string> = {
   'your-turn': 'Claude finished and waits for your next prompt',
   working: 'Claude is working on your last prompt',
   waiting: 'Parked until something outside happens',
+  done: 'Reported to the session that started it, nothing left to do',
   paused: 'Claude is stopped, the conversation is kept',
   new: 'Claude is up but got no prompt yet',
   starting: 'Claude is starting',
   exited: 'The process ended',
 };
 
-/** The five states the legends explain, in the order of the sidebar. */
-export const LEGEND_STATES = ['needs-you', 'your-turn', 'working', 'waiting', 'paused'] as const;
+/** The states the legends explain, in the order of the sidebar. */
+export const LEGEND_STATES = ['needs-you', 'your-turn', 'working', 'waiting', 'done', 'paused'] as const;
 
 /** The turn is over and only background agents still run: working underneath, but nothing is typing. */
 export const idleWithAgents = (s: Session): boolean => s.status === 'working' && !!s.background && !!s.agents?.length;
@@ -32,7 +34,7 @@ export const idleWithAgents = (s: Session): boolean => s.status === 'working' &&
 /** /compact typed into a running turn would queue as a prompt: only offered once the turn is over.
  *  A needs-you without an open permission question is Claude's idle reminder, so it counts. */
 export const canCompact = (s: Session): boolean =>
-  s.status === 'your-turn' || (s.status === 'needs-you' && !s.pendingPermission);
+  s.status === 'your-turn' || s.status === 'done' || (s.status === 'needs-you' && !s.pendingPermission);
 
 /** A needs-you that really blocks: the global Claude is a side channel, so only an open permission question or handed-over
  *  commands count for it, not Claude's idle reminder. */
@@ -50,7 +52,7 @@ export function statusLabel(s: Session): string {
   const agents = s.agents?.length ?? 0;
   if (idleWithAgents(s)) return `idle · ${agents} ${agents === 1 ? 'agent' : 'agents'}`;
   const shells = s.status !== 'working' && s.shells ? ` · ${s.shells} ${s.shells === 1 ? 'shell' : 'shells'}` : '';
-  return STATUS_LABEL[s.status] + shells;
+  return STATUS_LABEL[shownStatus(s)] + shells;
 }
 
 /** Sidebar badge for projects and groups: needs-you wins (commands only, if that is all it is), then working. */

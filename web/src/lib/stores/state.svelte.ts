@@ -20,7 +20,7 @@ import type {
   UpdateStatus,
   Usage,
 } from '../../../../shared/api.ts';
-import { API_VERSION, TERMINAL_SETTINGS_DEFAULTS, terminalSettingsError } from '../../../../shared/api.ts';
+import { API_VERSION, TERMINAL_SETTINGS_DEFAULTS, shownStatus, terminalSettingsError } from '../../../../shared/api.ts';
 import { childStart } from '../children.ts';
 import { blocksYou, placeSessions, bossOf } from '../status.ts';
 import { store, stored, storedJson } from '../stored.ts';
@@ -234,6 +234,7 @@ export function turnOf(own: Session): Session {
   if (!waiting && (own.status !== 'your-turn' || own.todos?.length)) return own;
   if (app.sessions.some((c) => c.status === 'working' && bossOf(c, app.sessions) === own.id))
     return { ...own, status: 'working', crewWorking: true };
+  if (shownStatus(own) === 'done') return { ...own, status: 'done' };
   return own.board || bossOf(own, app.sessions) ? { ...own, status: 'waiting' } : own;
 }
 
