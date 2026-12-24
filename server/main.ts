@@ -66,6 +66,7 @@ for (const m of modules) await m.start?.();
 console.log(`shub listening on http://${ctx.host}:${ctx.port}`);
 
 async function shutdown(): Promise<void> {
+  for (const m of modules) await m.beforeStop?.();
   for (const m of [...modules].reverse()) await m.stop?.();
   server.close();
   process.exit(0);

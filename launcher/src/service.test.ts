@@ -115,6 +115,15 @@ test('refresh points our unit at a new node and launcher without touching the re
   assert.deepEqual(calls, ['systemctl --user daemon-reload'], 'reload only, no restart');
 });
 
+test('refresh orders a unit from before the shutdown handover after the sync tool', () => {
+  const root = mkdtempSync(join(tmpdir(), 'shub-service-'));
+  const s = service('linux', { XDG_CONFIG_HOME: root, HOME: root }, () => {});
+  s.install(opts);
+  writeFileSync(s.file, readFileSync(s.file, 'utf8').replace(' syncthing.service', ''));
+  assert.equal(s.refresh(opts), true);
+  assert.match(readFileSync(s.file, 'utf8'), /^After=network\.target syncthing\.service$/m);
+});
+
 test('refresh leaves a unit that shub did not write alone', () => {
   const root = mkdtempSync(join(tmpdir(), 'shub-service-'));
   const s = service('linux', { XDG_CONFIG_HOME: root, HOME: root }, () => {});

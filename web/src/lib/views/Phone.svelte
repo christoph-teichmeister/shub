@@ -32,6 +32,7 @@
   import StatusDot from '../components/StatusDot/StatusDot.svelte';
   import PausedPanel from '../components/PausedPanel/PausedPanel.svelte';
   import TerminalView from '../components/TerminalView/TerminalView.svelte';
+  import ContinueHere from './Main/ContinueHere.svelte';
   import Conflicts from '../components/Conflicts/Conflicts.svelte';
   import UsageMeters from '../components/UsageMeters/UsageMeters.svelte';
   import Wordmark from '../components/Wordmark/Wordmark.svelte';
@@ -535,6 +536,7 @@
     </header>
     {#if fleet.list.length}<MachineSwitcher />{/if}
     <ConnectionBanner />
+    <ContinueHere />
     <div class="usage-slot"><UsageMeters /></div>
     <a class="bots-entry" href={href('bots')}>
       <Icon name="sparkle" />

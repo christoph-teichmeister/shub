@@ -20,6 +20,8 @@ import type { SyncSettings } from '../../shared/api.ts';
 import { categoryOf, forSync, kindOf, syncOn, type GroupItem, type GroupStore } from './index.ts';
 
 export const SCAN_MS = 60_000;
+/** A host whose sign of life is older than this is gone: suspended, off, crashed or without power. */
+export const GONE_MS = 5 * 60_000;
 const WRITE_DELAY_MS = 300;
 const SCAN_DELAY_MS = 500;
 
@@ -102,9 +104,47 @@ export class FolderSync {
     return folder && join(folder, 'items');
   }
 
+  /**
+   * This host's sign of life, `hosts/<id>.json`: one writer per file, so sync tools never conflict on it.
+   * `down` says goodbye at a machine shutdown.
+   */
+  beat(down = false): void {
+    const folder = this.#deps.folder();
+    if (!folder) return;
+    try {
+      mkdirSync(join(folder, 'hosts'), { recursive: true });
+      const file = join(folder, 'hosts', `${this.#group.hostId}.json`);
+      writeFileSync(`${file}.tmp`, JSON.stringify({ at: new Date().toISOString(), down }));
+      renameSync(`${file}.tmp`, file);
+    } catch (err) {
+      this.#status.error = (err as Error).message;
+    }
+  }
+
+  /**
+   * Whether another host is gone, and when it was last seen. One that never wrote a sign of life (an older shub)
+   * counts as gone: continuing its conversations is always the user's click.
+   */
+  owner(hostId: string, now = Date.now()): { gone: boolean; at?: string } {
+    const folder = this.#deps.folder();
+    if (!folder) return { gone: false };
+    try {
+      const { at, down } = JSON.parse(
+        readFileSync(join(folder, 'hosts', `${encodeURIComponent(hostId)}.json`), 'utf8'),
+      );
+      return { gone: !!down || !(now - Date.parse(at) <= GONE_MS), at };
+    } catch {
+      return { gone: true };
+    }
+  }
+
   start(): void {
+    this.beat();
     this.scan();
-    this.#timer = setInterval(() => this.scan(), SCAN_MS);
+    this.#timer = setInterval(() => {
+      this.beat();
+      this.scan();
+    }, SCAN_MS);
     this.#timer.unref();
   }
 

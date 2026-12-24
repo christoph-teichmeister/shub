@@ -87,6 +87,7 @@ const API: Record<string, unknown> = {
   '/api/auth/me': { caller: { kind: 'user', id: 'user' }, device: null, machine: true },
   '/api/devices': [],
   '/api/group/conflicts': [],
+  '/api/group/handovers': [],
   '/api/group/transcripts': { running: false, done: 0, total: 0, size: 3_145_728 },
   '/api/group/folder': { folder: '/home/me/Sync/shub', items: 42, scannedAt: '2026-11-15T08:00:00Z', conflicts: 0 },
   '/api/group/peers': [
@@ -3649,3 +3650,27 @@ test('sleeping bots sit in their own part of the bot list', async ({ page }) => 
   await expect(page.getByRole('list', { name: 'Bots' }).getByRole('listitem')).toHaveText([/Bo/, 'Asleep', /Ada/]);
   expect(errors).toEqual([]);
 });
+
+for (const [layout, size] of [
+  ['desktop', { width: 1280, height: 800 }],
+  ['phone', { width: 390, height: 844 }],
+] as const)
+  test(`${layout}: what a gone machine left open is offered where you land, one click continues it`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    const offer = { claudeSessionId: 'c1', projectId: 'p', name: 'Fix the login', host: 'tower', complete: true };
+    const { errors, calls } = await mockApi(page, {
+      '/api/group/handovers': [{ ...offer, lastAt: '2026-10-29T10:00:00Z' }],
+      'POST /api/group/continue': { id: 'p-9', projectId: 'p', kind: 'claude', name: 'Fix the login' },
+    });
+    await page.goto('/#/');
+    const section = page.getByRole('region', { name: 'Continue here' });
+    await expect(section.getByText('Left open on tower')).toBeVisible();
+    await section.getByRole('button', { name: 'Continue here' }).click();
+    await expect
+      .poll(() => calls.find((c) => c.path === '/api/group/continue')?.body)
+      .toEqual({ claudeSessionId: 'c1' });
+    await expect(page).toHaveURL(/#\/p\/p\/p-9/);
+    expect(errors).toEqual([]);
+  });

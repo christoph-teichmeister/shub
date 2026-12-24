@@ -7,7 +7,7 @@
 import { statSync, watch, type FSWatcher } from 'node:fs';
 import { appendFile, mkdir, open, readdir, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import type { Session, SyncSettings, TranscriptProgress } from '../../shared/api.ts';
+import type { HandoverOffer, Session, SyncSettings, TranscriptProgress } from '../../shared/api.ts';
 import { claudeDir, encodeCwd, UUID } from '../sessions/old.ts';
 import { syncOn, type GroupStore } from './index.ts';
 
@@ -28,6 +28,8 @@ export interface SessionItem {
   running?: boolean;
   /** The owner's machine shut down with this conversation open: another host may pick it up (see handovers). */
   released?: boolean;
+  /** When a host took the conversation from another one: the latest claim wins a version conflict (GroupStore.merge). */
+  claimedAt?: string;
   /** Bytes of the owner's transcript: the offset a copy elsewhere has to reach before a resume is safe. */
   size?: number;
 }
@@ -54,7 +56,15 @@ export function resumeGuard(
 export function claimSession(group: GroupStore, claudeSessionId: string, host: string): void {
   const key = `session:${claudeSessionId}`;
   const have = group.get(key)?.body as SessionItem | null | undefined;
-  if (have && have.hostId !== group.hostId) group.put(key, { ...have, hostId: group.hostId, host, running: true });
+  if (!have || have.hostId === group.hostId) return;
+  group.put(key, {
+    ...have,
+    hostId: group.hostId,
+    host,
+    running: true,
+    released: false,
+    claimedAt: new Date().toISOString(),
+  });
 }
 
 /** Our running Claude sessions whose conversation another host has claimed since: only one process may write it. */
@@ -88,6 +98,43 @@ export function handovers(
 }
 
 /**
+ * Conversations the user can continue here because their owner is not there any more (`seen` says since when, see
+ * FolderSync.gone): still marked running, or released with a copy that never got whole. Released and whole ones are
+ * picked up without asking (handovers).
+ */
+export function continuable(
+  group: GroupStore,
+  projects: { id: string; path: string }[],
+  localSize: (projectPath: string, id: string) => number,
+  owner: (hostId: string) => { gone: boolean; at?: string },
+  now = Date.now(),
+): (HandoverOffer & { cwd: string })[] {
+  const since = new Date(now - EXPORT_DAYS * 86_400_000).toISOString();
+  return remoteSessions(group)
+    .flatMap((r) => {
+      const project = projects.find((p) => p.id === r.projectId);
+      if (!(r.running || r.released) || r.rel !== '' || !project || r.lastAt < since) return [];
+      const have = localSize(project.path, r.claudeSessionId);
+      const complete = have >= (r.size ?? 0);
+      const { gone, at } = owner(r.hostId);
+      if (!have || !gone || (r.released && complete)) return [];
+      return [
+        {
+          claudeSessionId: r.claudeSessionId,
+          projectId: r.projectId,
+          name: r.name,
+          host: r.host,
+          lastAt: r.lastAt,
+          seenAt: at,
+          complete,
+          cwd: project.path,
+        },
+      ];
+    })
+    .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+}
+
+/**
  * Append the whole lines of `src` that `dst` lacks (a transcript only grows). A half-written last line waits for the
  * next call. Returns the bytes added.
  */
@@ -118,6 +165,8 @@ export interface TranscriptDeps {
   projects(): { id: string; path: string }[];
   sessions(): Session[];
   hostName: string;
+  /** The machine is going down: Claude processes die under us, which must not read as "closed". */
+  stopping?(): boolean;
   root?: string;
 }
 
@@ -153,7 +202,8 @@ export class Transcripts {
     for (const i of this.#group.list()) {
       const b = i.body as SessionItem;
       if (i.deleted || !i.key.startsWith('session:') || b.hostId !== this.#group.hostId || !b.running) continue;
-      if (!live.some((s) => s.claudeSessionId === b.claudeSessionId)) this.#group.put(i.key, { ...b, running: false });
+      if (!live.some((s) => s.claudeSessionId === b.claudeSessionId) && !this.#deps.stopping?.())
+        this.#group.put(i.key, { ...b, running: false });
     }
     for (const s of live) {
       const project = projects.find((p) => p.id === s.projectId);
@@ -172,6 +222,7 @@ export class Transcripts {
         hostId: this.#group.hostId,
         host: this.#deps.hostName,
         running: s.status !== 'paused' && s.status !== 'exited',
+        claimedAt: have?.claimedAt,
         // Claude keeps the transcript in the folder of the session's own cwd, a subfolder's included.
         size: statSync(join(this.#dir(s.cwd), `${s.claudeSessionId}.jsonl`), { throwIfNoEntry: false })?.size ?? 0,
       };
@@ -182,19 +233,26 @@ export class Transcripts {
   /**
    * The machine is shutting down: the sessions still running are not going to run any more. Publish their final
    * size and mark them released so another host resumes them, then write the transcripts to the sync folder.
-   * Returns whether anything was released (the caller then gives the sync tool a moment to carry it off).
+   * Returns the released conversations (the caller then gives the sync tool a moment to carry them off).
    */
-  async release(): Promise<boolean> {
+  async release(): Promise<string[]> {
+    const running = () =>
+      this.#group.list().flatMap((i) => {
+        const b = i.body as SessionItem | null;
+        return !i.deleted && i.key.startsWith('session:') && b?.hostId === this.#group.hostId && b.running
+          ? [i.key]
+          : [];
+      });
+    // Taken before publishing: a Claude that systemd already killed still counts as open.
+    const open = new Set(running());
     this.publishSessions();
-    let any = false;
-    for (const i of this.#group.list()) {
-      const b = i.body as SessionItem;
-      if (i.deleted || !i.key.startsWith('session:') || b.hostId !== this.#group.hostId || !b.running) continue;
-      this.#group.put(i.key, { ...b, running: false, released: true });
-      any = true;
+    for (const key of running()) open.add(key);
+    for (const key of open) {
+      const b = this.#group.get(key)!.body as SessionItem;
+      if (b.hostId === this.#group.hostId) this.#group.put(key, { ...b, running: false, released: true });
     }
     await this.sync();
-    return any;
+    return [...open].map((key) => key.slice('session:'.length));
   }
 
   /**

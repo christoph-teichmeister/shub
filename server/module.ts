@@ -10,5 +10,7 @@ export interface ShubModule {
   attach?(server: Server): void;
   /** Background work after startup (watchers, plugin processes, restore checks). */
   start?(): Promise<void> | void;
+  /** On shutdown, before any module stops: what cannot wait for the others. */
+  beforeStop?(): Promise<void> | void;
   stop?(): Promise<void> | void;
 }

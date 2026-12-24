@@ -10,6 +10,7 @@ import {
   type Config,
   type ConflictSide,
   type GroupConflict,
+  type Session,
   type SyncCategory,
   type SyncSettings,
 } from '../../shared/api.ts';
@@ -21,7 +22,7 @@ import type { ShubModule } from '../module.ts';
 import type { Services } from '../services.ts';
 import { HostSync } from './sync.ts';
 import { FolderSync } from './folder.ts';
-import { Transcripts, handovers, takenOver } from './transcripts.ts';
+import { Transcripts, continuable, handovers, takenOver } from './transcripts.ts';
 
 /** Host id -> how many changes that host made to the item. */
 export type Version = Record<string, number>;
@@ -46,6 +47,12 @@ export function compareVersions(a: Version, b: Version): Order {
     if (x < y) behind = true;
   }
   return ahead && behind ? 'conflict' : ahead ? 'newer' : behind ? 'older' : 'equal';
+}
+
+function joinVersions(a: Version, b: Version): Version {
+  const joined = { ...a };
+  for (const [host, n] of Object.entries(b)) joined[host] = Math.max(joined[host] ?? 0, n);
+  return joined;
 }
 
 export const kindOf = (key: string): string => key.slice(0, key.indexOf(':'));
@@ -230,6 +237,16 @@ export class GroupStore {
     const ours = this.get(incoming.key);
     if (ours && kindOf(incoming.key) === 'device' && !this.#deviceMayChange(ours, incoming)) return 'older';
     let order = ours ? compareItems(incoming, ours) : 'newer';
+    // Two hosts wrote one conversation's item (the old owner came back before it saw the takeover): the latest
+    // claim wins, nothing to ask the user.
+    if (ours && order === 'conflict' && kindOf(incoming.key) === 'session') {
+      const claimed = (i: GroupItem) => (i.body as { claimedAt?: string } | null)?.claimedAt ?? '';
+      if (claimed(incoming) < claimed(ours)) return 'older';
+      if (claimed(incoming) > claimed(ours)) {
+        incoming = { ...incoming, version: joinVersions(ours.version, incoming.version) };
+        order = 'newer';
+      }
+    }
     // Both hosts made the same change (e.g. imported the same config.json): not a conflict, the versions just join.
     if (
       ours &&
@@ -237,9 +254,7 @@ export class GroupStore {
       ours.deleted === incoming.deleted &&
       canon(ours.body) === canon(incoming.body)
     ) {
-      const joined = { ...ours.version };
-      for (const [host, n] of Object.entries(incoming.version)) joined[host] = Math.max(joined[host] ?? 0, n);
-      incoming = { ...incoming, version: joined };
+      incoming = { ...incoming, version: joinVersions(ours.version, incoming.version) };
       order = 'newer';
     }
     if (order === 'newer') {
@@ -365,8 +380,11 @@ export function conflictViews(group: GroupStore): GroupConflict[] {
   }));
 }
 
-/** How long a shutdown waits for the sync tool after writing the folder. ponytail: fixed; ask the tool when one is known. */
-const HANDOVER_WAIT_MS = 10_000;
+/**
+ * How long a shutdown waits for the sync tool after writing the folder. Ubuntu kills the whole user manager 5 s
+ * after it asked it to stop, so this must stay well below. shortcut: fixed; ask the tool when one is known.
+ */
+const HANDOVER_WAIT_MS = 2_000;
 
 /** systemd is taking the machine down (poweroff or reboot), not only this service. */
 export function machineStopping(): boolean {
@@ -393,11 +411,14 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
     onMerged: () => {
       services.config.reload();
       ctx.bus.emit({ type: 'conflicts.changed' });
-      // Another host took a conversation over: stop our process, or two Claudes write one transcript.
-      for (const s of takenOver(group, services.sessions.list()))
-        services.sessions.pause(s.id, 'group:take-over', false);
     },
     onScan: async () => {
+      // Another host took a conversation over: stop our process, or two Claudes write one transcript. Every scan,
+      // not only after a merge: the claim may have arrived before a restart or a suspend.
+      for (const s of takenOver(group, services.sessions.list())) {
+        console.log(`shub: handover ${s.claudeSessionId}: another host owns it now, pausing ${s.id}`);
+        services.sessions.pause(s.id, 'group:take-over', false);
+      }
       transcripts.publishSessions();
       await transcripts.sync();
       await adopt();
@@ -409,29 +430,55 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
     projects: () => services.config.get().projects,
     sessions: () => services.sessions.list(),
     hostName: hostname(),
+    stopping: machineStopping,
   });
+  const localSize = (path: string, id: string) => transcripts.localSize(path, id);
+  const offers = () =>
+    syncOn(services.config.get().sync, 'sessions')
+      ? continuable(group, services.config.get().projects, localSize, (id) => folder.owner(id)).filter(
+          (o) => !liveHere(o.claudeSessionId),
+        )
+      : [];
+  const liveHere = (claudeSessionId: string) =>
+    services.sessions
+      .list()
+      .some((s) => s.claudeSessionId === claudeSessionId && !['paused', 'exited'].includes(s.status));
+  const picking = new Set<string>(); // one start per conversation: a scan and a click may meet
+  /** Start the conversation here; the old row (paused when another host took it over) gives way to the new one. */
+  async function pickUp(
+    r: { claudeSessionId: string; projectId: string; cwd: string; name: string },
+    actor: string,
+    takeOver: boolean,
+  ): Promise<Session | undefined> {
+    if (picking.has(r.claudeSessionId) || liveHere(r.claudeSessionId)) return;
+    picking.add(r.claudeSessionId);
+    try {
+      for (const s of services.sessions.list())
+        if (s.claudeSessionId === r.claudeSessionId && s.status === 'paused') services.sessions.close(s.id, actor);
+      const session = await services.sessions.start(
+        {
+          kind: 'claude',
+          projectId: r.projectId,
+          cwd: r.cwd,
+          resumeClaudeSessionId: r.claudeSessionId,
+          name: r.name,
+          takeOver,
+        },
+        actor,
+      );
+      console.log(`shub: handover ${r.claudeSessionId}: ${takeOver ? 'continued' : 'adopted'} as ${session.id}`);
+      return session;
+    } finally {
+      picking.delete(r.claudeSessionId);
+    }
+  }
   /** Resume here what another host had open when its machine shut down (start() claims it and runs the guards). */
   async function adopt(): Promise<void> {
     if (!syncOn(services.config.get().sync, 'sessions')) return;
-    const projects = services.config.get().projects;
-    for (const r of handovers(group, projects, (path, id) => transcripts.localSize(path, id))) {
-      const here = services.sessions.list().filter((s) => s.claudeSessionId === r.claudeSessionId);
-      if (here.some((s) => !['paused', 'exited'].includes(s.status))) continue;
-      // The old row here (paused when the other host took the conversation over) gives way to the resumed one.
-      for (const s of here) if (s.status === 'paused') services.sessions.close(s.id, 'shub:handover');
-      await services.sessions
-        .start(
-          {
-            kind: 'claude',
-            projectId: r.projectId,
-            cwd: r.cwd,
-            resumeClaudeSessionId: r.claudeSessionId,
-            name: r.name,
-          },
-          'shub:handover',
-        )
-        .catch((err) => console.error(`shub: handover ${r.claudeSessionId}`, err));
-    }
+    for (const r of handovers(group, services.config.get().projects, localSize))
+      await pickUp(r, 'shub:handover', false).catch((err) =>
+        console.error(`shub: handover ${r.claudeSessionId}: adopt failed`, err),
+      );
   }
   const timers: ReturnType<typeof setInterval>[] = [];
   const actions = [
@@ -491,6 +538,20 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
           requireUser(req.caller);
           return transcripts.progress();
         });
+        router.add(ROUTES.groupHandovers, (req) => {
+          requireUser(req.caller);
+          return offers().map(({ cwd: _cwd, ...offer }) => offer);
+        });
+        router.add(ROUTES.groupContinue, async (req) => {
+          requireUser(req.caller);
+          const { claudeSessionId } = await req.json<{ claudeSessionId?: unknown }>();
+          // Asked again here: the owner may have come back since the list was shown.
+          const offer = offers().find((o) => o.claudeSessionId === claudeSessionId);
+          if (!offer) throw new HttpError(409, 'not on offer any more: its machine is back, or it was picked up');
+          const session = await pickUp(offer, 'shub:continue-here', true);
+          if (!session) throw new HttpError(409, 'already being started');
+          return session;
+        });
         router.add(ROUTES.groupFolder, (req) => {
           requireUser(req.caller);
           return folder.status();
@@ -517,18 +578,28 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
         timer.unref();
         timers.push(timer);
       },
-      stop: async () => {
-        // Machine shutdown, not just a shub restart (tmux keeps the sessions then): hand the open ones over first.
-        if (machineStopping() && (await transcripts.release().catch(() => false))) {
-          folder.flush();
-          // The sync tool has to carry the files off before the machine goes: give it a moment.
-          await new Promise((r) => setTimeout(r, HANDOVER_WAIT_MS));
-        }
+      // Before any other module stops: at a poweroff there are only seconds.
+      beforeStop: async () => {
+        // Nothing may publish after the release and call the dying sessions running again.
         folder.stop();
-        sync.stop();
         transcripts.unwatch();
         timers.forEach(clearInterval);
+        // Machine shutdown, not just a shub restart (tmux keeps the sessions then): hand the open ones over.
+        const down = machineStopping();
+        console.log(`shub: handover: stopping, machine shutdown: ${down ? 'yes' : 'no'}`);
+        if (!down) return;
+        try {
+          const released = await transcripts.release();
+          folder.flush();
+          folder.beat(true);
+          console.log(`shub: handover: released ${released.length} conversations ${released.join(' ')}`);
+          // The sync tool has to carry the files off before the machine goes: give it a moment.
+          if (released.length) await new Promise((r) => setTimeout(r, HANDOVER_WAIT_MS));
+        } catch (err) {
+          console.error('shub: handover: release failed', err);
+        }
       },
+      stop: () => sync.stop(),
     },
     service: group,
   };

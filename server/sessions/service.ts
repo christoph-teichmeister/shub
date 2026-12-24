@@ -880,6 +880,13 @@ export class SessionsService implements Sessions {
     const woken = !!session.bot && session.status === 'paused' && !!transcript;
     if (woken) this.#newChat(session, transcript.file);
     const hasTranscript = !!transcript && !woken;
+    // A conversation another host runs (or finished further than our copy) is not resumed in place here.
+    if (session.kind === 'claude' && session.claudeSessionId) {
+      const size = transcript ? statSync(transcript.file).size : 0;
+      const refused = resumeGuard(this.#services.group, session.claudeSessionId, size);
+      if (refused) throw new HttpError(423, refused);
+      claimSession(this.#services.group, session.claudeSessionId, hostname());
+    }
     // It moved into a worktree: resume it there, or Claude starts an empty conversation under the old id.
     if (hasTranscript && transcript.cwd !== session.cwd) {
       this.#db.prepare('UPDATE sessions SET cwd = ? WHERE id = ?').run(transcript.cwd, id);
@@ -956,7 +963,7 @@ export class SessionsService implements Sessions {
         const status = err instanceof HttpError ? err.status : 0;
         // 409: its tmux is still running; 503: claude is missing right after boot. Neither may end the session.
         if (status === 409) this.setStatus(id, 'your-turn', null);
-        else if (status === 503) this.setStatus(id, 'paused', null);
+        else if (status === 503 || status === 423) this.setStatus(id, 'paused', null);
         else this.#end(this.#row(id)!);
       }
     }

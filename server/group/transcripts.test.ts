@@ -17,8 +17,17 @@ import type { Session, SyncSettings } from '../../shared/api.ts';
 import { encodeCwd } from '../sessions/old.ts';
 import { claudeArgs } from '../sessions/launch.ts';
 import { GroupStore } from './index.ts';
-import { FolderSync } from './folder.ts';
-import { Transcripts, claimSession, handovers, pump, remoteSessions, resumeGuard, takenOver } from './transcripts.ts';
+import { FolderSync, GONE_MS } from './folder.ts';
+import {
+  Transcripts,
+  claimSession,
+  continuable,
+  handovers,
+  pump,
+  remoteSessions,
+  resumeGuard,
+  takenOver,
+} from './transcripts.ts';
 
 const ID = '11111111-2222-3333-4444-555555555555';
 const MB = 1024 * 1024;
@@ -36,7 +45,7 @@ interface Host {
 }
 
 /** Two hosts with the same project id but their own folders, sharing one sync folder and nothing else. */
-async function pair() {
+async function pair(stopping = () => false) {
   const shared = mkdtempSync(join(tmpdir(), 'shub-tr-shared-'));
   const all: Record<string, Host> = {};
   for (const name of ['a', 'b']) {
@@ -57,6 +66,7 @@ async function pair() {
       projects: () => [{ id: 'app', path }],
       sessions: () => host.sessions,
       hostName: name,
+      stopping,
       root,
     });
     all[name] = host;
@@ -285,7 +295,7 @@ test('a shutdown releases the open conversations; the other host gets them whole
   const projects = [{ id: 'app', path: a.path }];
   const size = (p: string, id: string) => a.transcripts.localSize(p, id);
   assert.deepEqual(handovers(a.group, projects, size), []);
-  assert.equal(await b.transcripts.release(), true);
+  assert.deepEqual(await b.transcripts.release(), [ID]);
   await ship(b, a);
   const [h] = handovers(a.group, projects, size);
   assert.equal(h.claudeSessionId, ID);
@@ -298,4 +308,60 @@ test('a shutdown releases the open conversations; the other host gets them whole
     handovers(a.group, projects, () => 0),
     [],
   );
+});
+
+test('a machine going down releases a conversation whose Claude it already killed', async () => {
+  let down = false;
+  const { a, b, ship } = await pair(() => down);
+  writeFileSync(join(b.dir, `${ID}.jsonl`), '{"n":1}\n');
+  b.sessions = [session(b, 'working')];
+  b.transcripts.publishSessions();
+  down = true;
+  b.sessions = []; // systemd took tmux first
+  b.transcripts.publishSessions();
+  assert.deepEqual(await b.transcripts.release(), [ID]);
+  await ship(b, a);
+  assert.equal(remoteSessions(a.group)[0].released, true);
+});
+
+test('an owner without a sign of life is offered, one that beats is not, a shutdown goodbye counts at once', async () => {
+  const { a, b, ship } = await pair();
+  writeFileSync(join(b.dir, `${ID}.jsonl`), '{"n":1}\n');
+  b.sessions = [session(b, 'working')];
+  b.transcripts.publishSessions();
+  await ship(b, a);
+  const offers = (now?: number) =>
+    continuable(
+      a.group,
+      [{ id: 'app', path: a.path }],
+      (p, id) => a.transcripts.localSize(p, id),
+      (host) => a.folder.owner(host, now),
+    );
+  assert.equal(offers()[0].seenAt, undefined); // never sent one: an older shub
+  assert.equal(offers()[0].complete, true);
+  b.folder.beat();
+  assert.deepEqual(offers(), []);
+  assert.equal(offers(Date.now() + GONE_MS + 1000).length, 1); // suspended, crashed, without power
+  b.folder.beat(true);
+  assert.equal(offers().length, 1);
+});
+
+test('the returning owner that wrote its item meanwhile still gives way to the claim, without a conflict', async () => {
+  const { a, b, ship } = await pair();
+  const file = join(b.dir, `${ID}.jsonl`);
+  writeFileSync(file, '{"n":1}\n');
+  const mine = session(b, 'working');
+  b.sessions = [mine];
+  b.transcripts.publishSessions();
+  await ship(b, a);
+  claimSession(a.group, ID, 'a');
+  appendFileSync(file, '{"n":2}\n'); // b wakes up and publishes before it has seen the claim
+  b.transcripts.publishSessions();
+  await ship(a, b);
+  assert.deepEqual(takenOver(b.group, b.sessions), [mine]);
+  assert.deepEqual(b.group.conflicts(), []);
+  b.transcripts.publishSessions(); // and does not take it back
+  await ship(b, a);
+  assert.deepEqual(a.group.conflicts(), []);
+  assert.equal(remoteSessions(a.group).length, 0);
 });
