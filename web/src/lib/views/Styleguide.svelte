@@ -302,7 +302,7 @@
         />
         <BotBar large={false} onfresh={() => {}} onview={() => {}} />
         <BotBar large busy onfresh={() => {}} />
-        <BotBar large={false} permission="Edit · bot.md" onfresh={() => {}} onview={() => {}} terminal />
+        <BotBar large={false} onfresh={() => {}} onview={() => {}} terminal />
         <BotBar
           large={false}
           report={{

@@ -43,6 +43,17 @@ function resultText(content: unknown): string {
   return typeof text === 'string' ? text.trim().slice(0, RESULT_MAX) : '';
 }
 
+/** An answered AskUserQuestion as conversation: the chat without tool calls would lose question and answer. */
+function answered(id: string, result: any): ChatMessage[] {
+  if (!Array.isArray(result?.questions) || !result.answers) return [];
+  const asked = result.questions.map((q: any) => String(q?.question ?? ''));
+  const given = asked.map((q: string) => String(result.answers[q] ?? ''));
+  return [
+    { id: `${id}:question`, role: 'assistant', text: asked.join('\n\n') },
+    { id: `${id}:answer`, role: 'user', text: given.join('\n\n') },
+  ];
+}
+
 /**
  * Messages of the transcript lines in `jsonl` (oldest first, at most `limit`); a tool call shows its result's status
  * and text. With `patches`, a result whose call is not in `jsonl` (an earlier chunk) comes out as a nameless tool
@@ -102,6 +113,7 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
         const result = resultText(b.content);
         if (tool) Object.assign(tool, { status, result });
         else if (patches) out.push({ id: b.tool_use_id, role: 'tool', name: '', summary: '', status, result });
+        out.push(...answered(b.tool_use_id, entry.toolUseResult));
       }
     });
   }

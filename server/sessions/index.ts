@@ -232,6 +232,22 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     sessions.answerChoice(req.params.id, index, choice);
     return { ok: true };
   });
+  router.add(ROUTES.sessionPermission, (req) => {
+    requireUser(req.caller);
+    return { dialog: sessions.permissionDialog(req.params.id) };
+  });
+  router.add(ROUTES.sessionPermissionAnswer, async (req) => {
+    requireUser(req.caller);
+    const { key, text } = await req.json<{ key?: unknown; text?: unknown }>();
+    const dialog = sessions.permissionDialog(req.params.id);
+    // The text the user read: another dialog by now must not get their answer.
+    if (!dialog || dialog.text !== text || !dialog.options.some((o) => o.key === key)) {
+      throw new HttpError(409, 'Claude asks something else by now: look again');
+    }
+    sessions.sendKeys(req.params.id, [key as string]);
+    sessions.setStatus(req.params.id, 'working', null, null);
+    return { ok: true };
+  });
   router.add(ROUTES.sessionKeys, async (req) => {
     requireUser(req.caller);
     const { keys } = await req.json<{ keys?: unknown }>();
@@ -249,8 +265,10 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     // Answering a permission dialog (1 allow, 2 always, 3 deny) hands the turn back to Claude now: PostToolUse
     // only fires when the tool ends, and never after a deny.
     const session = sessions.get(req.params.id);
-    if (session?.status === 'needs-you' && session.pendingPermission && list.some((k) => /^[1-3]$/.test(k))) {
-      sessions.setStatus(req.params.id, 'working', null, null);
+    if (session?.status === 'needs-you' && session.pendingPermission) {
+      // Esc is the one "No" every dialog knows; it ends the turn.
+      if (list.includes('Escape')) sessions.setStatus(req.params.id, 'your-turn', null, null);
+      else if (list.some((k) => /^[1-3]$/.test(k))) sessions.setStatus(req.params.id, 'working', null, null);
     }
     return { ok: true };
   });

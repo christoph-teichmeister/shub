@@ -206,3 +206,22 @@ test('parseChat drops the wrapper Claude Code puts around pasted input', () => {
     ['a long\nmessage', 'typed \n\npasted', '<pasted_content id="1">'],
   );
 });
+
+test('an answered question stays in the chat as question and answer', () => {
+  const jsonl = JSON.stringify({
+    type: 'user',
+    uuid: 'u1',
+    message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'answered' }] },
+    toolUseResult: {
+      questions: [{ question: 'Which one?' }, { question: 'When?' }],
+      answers: { 'Which one?': 'A', 'When?': 'now' },
+    },
+  });
+  assert.deepEqual(
+    parseChat(jsonl).map((m) => m.role !== 'tool' && [m.role, m.text]),
+    [
+      ['assistant', 'Which one?\n\nWhen?'],
+      ['user', 'A\n\nnow'],
+    ],
+  );
+});

@@ -418,6 +418,12 @@ export interface BotProfile {
   reports: { at: string; text: string }[];
 }
 
+/** Claude's permission dialog as the terminal shows it; option `key` is the digit that picks it. */
+export interface PermissionDialog {
+  text: string;
+  options: { key: string; label: string }[];
+}
+
 export interface Session {
   /** Set when this session is a bot (its folder name). */
   bot?: string;
@@ -797,6 +803,8 @@ export const ROUTE_LEVELS: Partial<Record<keyof typeof ROUTES, DeviceLevel>> = {
   approvalDecide: 'prompts',
   sessionCommand: 'prompts', // by index: runs a command Claude handed over; the text sent along is only compared
   sessionChoice: 'prompts', // by index into pendingChoices: types that answer into the prompt; no free text
+  sessionPermission: 'prompts', // the open permission dialog as text
+  sessionPermissionAnswer: 'prompts', // one of its option digits; 409 when the dialog changed
   sessionKeys: 'prompts', // prompts: named keys and single digits only, see sessions
   // A browser just approved here joins at Prompts; the real gate is the join mark set by that approval (server/group).
   groupJoinOffer: 'prompts',
@@ -1006,6 +1014,8 @@ export const ROUTES = {
   sessionCommand: 'POST /api/sessions/:id/command', // { index, command?, action: 'run' | 'dismiss' } pendingCommands; 409 when command is no longer at index
   sessionChoice: 'POST /api/sessions/:id/choice', // { index, choice } pendingChoices; 409 when choice is no longer at index
   sessionKeys: 'POST /api/sessions/:id/keys', // { keys: "1" | "Escape" | ... } phone quick keys
+  sessionPermission: 'GET /api/sessions/:id/permission', // { dialog: PermissionDialog | null } read off the terminal
+  sessionPermissionAnswer: 'POST /api/sessions/:id/permission', // { key, text }; 409 when the dialog no longer reads `text`
   sessionPaste: 'POST /api/sessions/:id/paste', // text (with `submit: true`: pressed Enter, once more if a hook dropped it) or multipart image -> path inserted
   pasteSave: 'POST /api/pastes', // a file body (X-Filename) -> { path }: saved like a session paste, nothing typed (new-session dialog)
   sessionMessages: 'GET /api/sessions/:id/messages', // -> ChatMessage[]: the last messages of the Claude transcript (phone chat view); with ?after=<offset> (empty: first call) -> ChatDelta

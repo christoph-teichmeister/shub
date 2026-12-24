@@ -93,8 +93,9 @@
     flex-direction: column;
     gap: var(--space-2);
 
-    /* Pinned above the message box: a huge question scrolls in place instead of pushing it off screen. */
-    max-height: 60dvh;
+    /* Grows with the question, the message list above gives way (basis 0); scrolls only when the screen is too
+       small for it, instead of pushing the message box off. */
+    min-height: 0;
     overflow-y: auto;
   }
 

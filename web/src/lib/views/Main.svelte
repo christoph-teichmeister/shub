@@ -10,8 +10,8 @@
     Worktree,
   } from '../../../../shared/api.ts';
   import BotBar from '../components/BotBar/BotBar.svelte';
+  import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import ChatView from '../components/ChatView/ChatView.svelte';
-  import QuestionForm from '../components/QuestionForm/QuestionForm.svelte';
   import { avatarSrc, botAtWork, chatBot, contextLarge, replacedBy } from '../bots.ts';
   import AppShell from '../components/AppShell/AppShell.svelte';
   import { noteFile } from '../stores/noteFile.svelte.ts';
@@ -55,7 +55,6 @@
     freshStart,
     readReport,
     openedChat,
-    sendKeys,
     sessionHref,
     sessionsOf,
     childrenOf,
@@ -430,27 +429,21 @@
 <svelte:window onkeydowncapture={onKeydown} />
 
 {#snippet botBar(s: Session)}
-  {@const ask = !botTerminals[s.id] && s.pendingPermission && !s.pendingPermission.questions}
   {@const bot = app.bots.find((b) => b.slug === s.bot)}
   {@const report = bot?.report}
+  <!-- With the terminal shown, this session's own dialog is on screen already. -->
+  <BotPrompts slug={s.bot!} skip={botTerminals[s.id] ? s.id : undefined} />
   <BotBar
     {report}
     unread={bot?.unread}
     onseen={(at) => void openedChat(s.bot!, at)}
     onread={() => void readReport(s.bot!, report!.at)}
     large={contextLarge(s.context)}
-    permission={ask ? `${s.pendingPermission!.tool} · ${s.pendingPermission!.summary}` : undefined}
     busy={s.status === 'working' || !!s.pendingPermission}
     terminal={botTerminals[s.id]}
     onview={() => (botTerminals[s.id] = !botTerminals[s.id])}
     onfresh={() => void freshStart(s)}
   />
-  {#if ask}
-    <div class="answer">
-      <Button size="sm" variant="primary" onclick={() => sendKeys(s.id, ['1'])}>Yes</Button>
-      <Button size="sm" onclick={() => sendKeys(s.id, ['3'])}>No</Button>
-    </div>
-  {/if}
 {/snippet}
 
 <AppShell>
@@ -634,9 +627,6 @@
               <ChatView session={active} bot={chatBot(active, app.bots)}>
                 <ChoiceChip session={active} />
                 <CommandChip session={active} onterminal={newShell} />
-                {#if active.pendingPermission?.questions}
-                  <QuestionForm session={active} questions={active.pendingPermission.questions} />
-                {/if}
                 {@render botBar(active)}
               </ChatView>
             {/key}
@@ -888,13 +878,6 @@
     width: 100%;
     max-width: 52rem;
     margin-inline: auto;
-  }
-
-  .answer {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-2);
-    padding: 0 var(--space-3) var(--space-1);
   }
 
   .work {
