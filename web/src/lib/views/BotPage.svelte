@@ -177,6 +177,8 @@
 
   .scroll {
     flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
     min-height: 0;
     overflow-y: auto;
 
@@ -186,9 +188,16 @@
 
   /* The panel is narrow: the profile page's own scrolling and margins give way to the panel's. */
   .scroll :global(.profile) {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
     height: auto;
     max-height: none;
     background: none;
+  }
+
+  .scroll :global(.profile > .layout) {
+    flex: 1 0 auto;
   }
 
   .links {

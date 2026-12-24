@@ -3313,3 +3313,30 @@ test('phone view switches slide in from the side they head to', async ({ page })
   await page.getByRole('link', { name: 'Back to overview' }).click();
   await expect.poll(() => moves('.overview')).toBe('nav-back');
 });
+
+test('a bot profile editor fills the height that is left', async ({ page }) => {
+  await mockApi(page, profileMocks());
+  for (const [width, url] of [
+    [1400, '/#/bot/mira/profile'],
+    [1400, '/#/bot/mira'],
+    [390, '/#/bot/mira/profile'],
+  ] as const)
+    for (const [tab, name] of [
+      ['Role', 'bot.md'],
+      ['Memory', 'memory/beds.md'],
+    ]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto(url);
+      await page.getByRole('tab', { name: tab }).click();
+      const editor = page.getByRole('textbox', { name });
+      const gap = () => editor.evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom);
+      // Below it only the save note, Delete and the padding.
+      await expect.poll(gap, `${width} ${url} ${tab}`).toBeGreaterThanOrEqual(0);
+      expect(await gap(), `${width} ${url} ${tab}`).toBeLessThan(110);
+      // A low window: the editor keeps its minimum and the page scrolls.
+      await page.setViewportSize({ width, height: 320 });
+      expect((await editor.boundingBox())!.height).toBeGreaterThanOrEqual(190);
+      await editor.scrollIntoViewIfNeeded();
+      await expect(editor).toBeInViewport();
+    }
+});

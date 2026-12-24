@@ -45,6 +45,8 @@
     ['reports', 'Recent reports'],
   ] as const;
   let tab = $state<(typeof TABS)[number][0]>('role');
+  // The tabs with a text editor: it takes the height that is left.
+  const fill = $derived(tab === 'role' || tab === 'memory');
   const failing = $derived(!!profile?.checks.some((c) => c.fails));
 
   // The stage takes the colour behind the figure: the pixel at the top of the picture.
@@ -331,7 +333,7 @@
       {/if}
     </div>
 
-    <div class="content">
+    <div class="content" class:fill>
       {#if !bot || !profile}
         <p class="muted pane">{failed || 'Loading…'}</p>
       {:else}
@@ -353,7 +355,7 @@
           {/each}
         </div>
 
-        <div class="pane" role="tabpanel" id="pane-profile" aria-labelledby="tab-{tab}">
+        <div class="pane" class:fill role="tabpanel" id="pane-profile" aria-labelledby="tab-{tab}">
           {#if tab === 'role'}
             {@render file('bot.md')}
           {:else if tab === 'memory'}
@@ -673,6 +675,7 @@
     display: grid;
     gap: var(--space-4);
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
   }
 
   .files {
@@ -837,7 +840,8 @@
       --bot-size: var(--size-figure-lg);
     }
 
-    .page .content {
+    .page .content,
+    .page .content.fill {
       min-height: 0;
       overflow-y: auto;
     }
@@ -852,10 +856,35 @@
 
     .page .memory {
       grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+      grid-template-rows: auto;
     }
 
     .page .files {
       max-height: none;
     }
+  }
+
+  /* An editor tab is exactly as high as the room there is, so the header stays in view and the text scrolls
+     inside. Where less than the editor's minimum is left, the page scrolls. */
+  .content.fill {
+    flex: 1 0 auto;
+    min-height: 0;
+  }
+
+  .pane.fill,
+  .fill .memory,
+  .fill .reader,
+  .fill .group,
+  .fill .group :global(.field) {
+    flex: 1 0 auto;
+  }
+
+  .profile .pane.fill {
+    padding-bottom: var(--space-4);
+  }
+
+  .fill .group :global(textarea) {
+    flex: 1 0 12rem;
+    resize: none;
   }
 </style>
