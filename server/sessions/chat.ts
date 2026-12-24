@@ -49,13 +49,13 @@ function resultText(content: unknown): string {
 }
 
 /** An answered AskUserQuestion as conversation: the chat without tool calls would lose question and answer. */
-function answered(id: string, result: any): ChatMessage[] {
+function answered(id: string, result: any, at?: string): ChatMessage[] {
   if (!Array.isArray(result?.questions) || !result.answers) return [];
   const asked = result.questions.map((q: any) => String(q?.question ?? ''));
   const given = asked.map((q: string) => String(result.answers[q] ?? ''));
   return [
-    { id: `${id}:question`, role: 'assistant', text: asked.join('\n\n') },
-    { id: `${id}:answer`, role: 'user', text: given.join('\n\n') },
+    { id: `${id}:question`, role: 'assistant', text: asked.join('\n\n'), ...(at && { at }) },
+    { id: `${id}:answer`, role: 'user', text: given.join('\n\n'), ...(at && { at }) },
   ];
 }
 
@@ -96,13 +96,14 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
     const content = queued ? queued.prompt : entry.message?.content;
     const blocks: Record<string, any>[] =
       typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
+    const at: string | undefined = typeof entry.timestamp === 'string' ? entry.timestamp : undefined;
     blocks.forEach((b, i) => {
       const id = `${entry.uuid}:${i}`;
       if (b.type === 'text' && typeof b.text === 'string') {
         const raw = (entry.type === 'user' ? unwrapPaste(b.text) : b.text).trim();
         const { text, reactions } = entry.type === 'assistant' ? takeReactions(raw) : { text: raw, reactions: [] };
         if (text && !(entry.type === 'user' && WRAPPER.test(text)))
-          out.push({ id, role: entry.type, text, ...(queued && { queued: true as const }) });
+          out.push({ id, role: entry.type, text, ...(queued && { queued: true as const }), ...(at && { at }) });
         reactions.forEach((r, n) => out.push({ id: `${id}:r${n}`, role: 'reaction', ...r }));
       } else if (b.type === 'tool_use' && entry.type === 'assistant' && !tools.has(b.id ?? id)) {
         const tool = {
@@ -120,7 +121,7 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
         const result = resultText(b.content);
         if (tool) Object.assign(tool, { status, result });
         else if (patches) out.push({ id: b.tool_use_id, role: 'tool', name: '', summary: '', status, result });
-        out.push(...answered(b.tool_use_id, entry.toolUseResult));
+        out.push(...answered(b.tool_use_id, entry.toolUseResult, at));
       }
     });
   }

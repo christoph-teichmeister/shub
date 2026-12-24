@@ -271,3 +271,10 @@ test('a reaction marker of the bot leaves the text and becomes an entry of its o
     { id: 'a3:0', role: 'assistant', text: 'write [react 👍] like so' },
   ]);
 });
+
+test('a message carries when its transcript line was written', () => {
+  const line = { type: 'user', uuid: 'a', timestamp: '2026-01-02T12:00:00.000Z', message: { content: 'hi' } };
+  assert.deepEqual(parseChat(JSON.stringify(line)), [
+    { id: 'a:0', role: 'user', text: 'hi', at: '2026-01-02T12:00:00.000Z' },
+  ]);
+});

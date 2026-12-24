@@ -6,6 +6,15 @@ export const when = (iso: string): string => new Date(iso).toLocaleString();
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 
+/** A chat message's time: "14:05", with day and month before it when it is not from today. */
+export const messageTime = (iso: string, now = Date.now()): string => {
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return at.toDateString() === new Date(now).toDateString()
+    ? time
+    : `${at.toLocaleDateString([], { day: '2-digit', month: '2-digit' })} ${time}`;
+};
+
 /** As a chat list says it: the time today ("14:05"), "yesterday", else the date. */
 export const chatTime = (iso: string, now = Date.now()): string => {
   const at = new Date(iso);
