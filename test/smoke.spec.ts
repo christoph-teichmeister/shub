@@ -2435,6 +2435,9 @@ test('a bot opens as a chat in the bot view, its terminal in the sessions view',
   await page.goto('/#/p/ai-portal');
   await openBotChat(page);
   await expect(page.getByRole('log', { name: 'Conversation' })).toBeVisible();
+  // The profile is closed until the header opens it.
+  await expect(page.getByRole('complementary', { name: 'About the bot' })).toBeHidden();
+  await page.getByRole('button', { name: 'Profile of Ada' }).click();
   // The bot view's sidebar lists bots only, and the page has no tab bar (but the profile's topics) and no terminal toggle.
   await expect(page.getByRole('button', { name: 'New session' })).toHaveCount(0);
   await expect(page.getByRole('tablist')).toHaveCount(1);
@@ -3038,8 +3041,7 @@ test('a bot profile keeps its header in place on every tab, desktop and phone', 
   ] as const) {
     await page.setViewportSize({ width, height: 700 });
     await page.goto(url);
-    if (width < 900 && !url.endsWith('profile'))
-      await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    if (!url.endsWith('profile')) await page.getByRole('button', { name: 'Profile of Mira' }).click();
     const avatar = page.locator('.who .bot-avatar');
     for (const scroll of [0, 120]) {
       await page.getByRole('tab', { name: 'Role' }).click();
@@ -3081,6 +3083,7 @@ test('only the bot profile badges the avatar with the project image', async ({ p
     '/api/bots/ada/desk': { desk: null },
   });
   await page.goto('/#/bot/ada');
+  await page.getByRole('button', { name: 'Profile of Ada' }).click();
   const badge = page.getByRole('complementary', { name: 'About the bot' }).locator('.bot-avatar .badge');
   await expect(badge).toHaveAttribute('src', image);
   await expect(page.locator('.bot-avatar .badge')).toHaveCount(1);
@@ -3470,6 +3473,9 @@ test('a bot profile editor fills the height that is left', async ({ page }) => {
     ]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.goto(url);
+      const header = page.getByRole('button', { name: 'Profile of Mira' });
+      // The same page as before keeps the column open.
+      if (!url.endsWith('profile') && (await header.getAttribute('aria-expanded')) === 'false') await header.click();
       await page.getByRole('tab', { name: tab }).click();
       const editor = page.getByRole('textbox', { name });
       const gap = () => editor.evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom);
@@ -3534,25 +3540,29 @@ test('switching bots fades chat and desk over and leaves nothing hidden, also on
   expect(errors).toEqual([]);
 });
 
-test('the profile column folds away, the chat takes its third and it stays so', async ({ page }) => {
+test('the bot header opens the profile column and closes it again', async ({ page }) => {
   const bots = ['ada', 'mira'].map((slug) => ({ slug, name: slug, projectId: 'ai-portal', decisions: 0 }));
   const { errors } = await mockApi(page, { '/api/bots': bots });
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.goto('/#/bot/ada');
+  const left = page.locator('.bot-page > .left');
   const widths = () =>
     page.locator('.bot-page > *').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
-  const [third] = await widths();
-  await page.getByRole('button', { name: 'Hide profile' }).click();
-  await expect(page.locator('.bot-page > .left')).toBeHidden();
-  await expect.poll(async () => (await widths())[1]).toBeGreaterThan(third * 1.9);
-  expect((await widths())[2]).toBeLessThan(third * 1.05);
-  await page.goto('/#/bot/mira');
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'Show profile' })).toBeVisible();
-  await page.getByRole('button', { name: 'Show profile' }).click();
-  await expect(page.locator('.bot-page > .left')).toBeVisible();
+  await expect(left).toBeHidden();
+  const [, chat, desk] = await widths();
+  expect(chat).toBeGreaterThan(desk * 1.9);
+  await page.getByRole('button', { name: 'Profile of ada' }).click();
+  await expect(left).toBeVisible();
+  await expect.poll(async () => (await widths())[1]).toBeLessThan(desk * 1.05);
+  await page.getByRole('button', { name: 'Close profile' }).click();
+  await expect(left).toBeHidden();
+  await page.getByRole('button', { name: 'Profile of ada' }).click();
+  await page.getByRole('button', { name: 'Profile of ada' }).click();
+  await expect(left).toBeHidden();
+  // The phone has the same header; the profile comes in a drawer.
   await page.setViewportSize({ width: 390, height: 800 });
-  await expect(page.getByRole('button', { name: /(Show|Hide) profile/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Profile of ada' }).click();
+  await expect(page.getByRole('dialog').getByRole('tablist', { name: 'Profile' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -3571,6 +3581,7 @@ test('switching bots keeps the columns filled and in place while the next one lo
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/#/bot/ada');
+  await page.getByRole('button', { name: 'Profile of ada' }).click();
   await expect(page.locator('.left .tabs')).toBeVisible();
   await expect(page.getByText('Nothing to decide.')).toBeVisible();
   await expect(page.getByRole('log').getByText('Hi')).toBeVisible();
@@ -3593,6 +3604,6 @@ test('switching bots keeps the columns filled and in place while the next one lo
     return [...all];
   });
   expect(worst).toHaveLength(1);
-  await expect(page.getByRole('heading', { name: 'Mira' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Mira', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -1,5 +1,6 @@
-<!-- A bot's page (#/bot/<slug>): its profile, the chat with it and its desk. Where the three do not fit (phone, narrow
-     window) the chat stands alone and the two panels open on demand. No terminal here: the Sessions view has it. -->
+<!-- A bot's page (#/bot/<slug>): the chat with it under a header (its picture and name), its desk, and its profile,
+     which the header opens. Where the columns do not fit (phone, narrow window) the chat stands alone and the two
+     panels open on demand. No terminal here: the Sessions view has it. -->
 <script module lang="ts">
   // What the three columns of another bot show first: read before the switch, so none of them collapses.
   botSwitch.prepare = (slug) => {
@@ -40,7 +41,7 @@
     startSession,
     ui,
   } from '../stores/state.svelte.ts';
-  import { store, stored } from '../stored.ts';
+  import { store } from '../stored.ts';
   import BotDesk from './BotDesk.svelte';
   import BotProfile from './BotProfile.svelte';
 
@@ -56,11 +57,11 @@
   const narrow = $derived(ui.phone || (width > 0 && width < 900));
   let side = $state<'profile' | 'desk' | null>(null);
   let waking = $state(false);
-  // The profile column folded away, for every bot and after a reload.
-  let folded = $state(stored('shub.bot.fold') === '1');
-  function fold() {
-    folded = !folded;
-    store('shub.bot.fold', folded ? '1' : null);
+  // The profile beside the chat: closed until the header opens it, and open for the next bot too.
+  let profileOpen = $state(false);
+  function toggleProfile() {
+    if (narrow) side = 'profile';
+    else profileOpen = !profileOpen;
   }
 
   // Which view comes back with the sidebar's "Bots".
@@ -90,6 +91,9 @@
       <div class="links">
         <a href={href('bot', slug, 'profile')}>Full profile</a>
         {#if session}<a href={sessionHref(session)}>Open session</a>{/if}
+        {#if !narrow}
+          <span class="close"><IconButton label="Close profile" icon="close" onclick={toggleProfile} /></span>
+        {/if}
       </div>
       <BotProfile {slug} panel />
     </div>
@@ -97,36 +101,35 @@
 {/snippet}
 {#snippet desk()}{#key slug}<BotDesk {slug} />{/key}{/snippet}
 
-<div class="bot-page nav-page" class:columns={!narrow} class:folded bind:clientWidth={width}>
+<div class="bot-page nav-page" class:columns={!narrow} class:with-profile={profileOpen} bind:clientWidth={width}>
   {#if !narrow}
-    <!-- Stays mounted while folded: what is typed there keeps saving itself. -->
+    <!-- Stays mounted while closed: what is typed there keeps saving itself. -->
     <aside id="bot-profile" class="left" aria-label="About the bot">{@render profile()}</aside>
   {/if}
 
   <section class="middle" aria-label="Chat">
-    {#if !narrow}
-      <button
-        type="button"
-        class="fold"
-        aria-controls="bot-profile"
-        aria-expanded={!folded}
-        aria-label={folded ? 'Show profile' : 'Hide profile'}
-        title={folded ? 'Show profile' : 'Hide profile'}
-        onclick={fold}><Icon name={folded ? 'chevron-right' : 'chevron-left'} /></button
-      >
-    {/if}
-    {#if narrow}
-      <header class="bar">
-        <IconButton label="All bots" icon="chevron-left" size="lg" href={href('bots')} />
-        <BotAvatar {bot} working={!!bot && botState(bot, app.sessions) === 'working'} />
-        <h1>{bot?.name ?? slug}</h1>
-        <Button size="sm" variant="ghost" onclick={() => (side = 'profile')}>Profile</Button>
+    <header class="bar">
+      {#if narrow}<IconButton label="All bots" icon="chevron-left" size="lg" href={href('bots')} />{/if}
+      <h1>
+        <button
+          type="button"
+          class="head"
+          aria-label="Profile of {bot?.name ?? slug}"
+          aria-controls={narrow ? undefined : 'bot-profile'}
+          aria-expanded={narrow ? side === 'profile' : profileOpen}
+          onclick={toggleProfile}
+        >
+          <BotAvatar {bot} working={!!bot && botState(bot, app.sessions) === 'working'} />
+          <span class="name">{bot?.name ?? slug}</span>
+        </button>
+      </h1>
+      {#if narrow}
         <Button size="sm" variant={open ? 'primary' : 'ghost'} onclick={() => (side = 'desk')}
           >Desk{open ? ` · ${open}` : ''}</Button
         >
-      </header>
-      {#if ui.phone}<ConnectionBanner />{/if}
-    {/if}
+      {/if}
+    </header>
+    {#if ui.phone}<ConnectionBanner />{/if}
 
     {#key slug}
       {#if !app.ready}
@@ -189,8 +192,7 @@
 {/if}
 
 <style>
-  /* Thirds with three columns, the chat two of them while the profile is folded away; the chat alone (narrow)
-     takes the whole width. */
+  /* Chat and desk two thirds to one; with the profile open, thirds. The chat alone (narrow) takes the whole width. */
   .bot-page {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -202,37 +204,12 @@
   }
 
   .columns {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0fr) minmax(0, 2fr) minmax(0, 1fr);
     transition: grid-template-columns var(--duration-base) var(--ease-standard);
   }
 
-  .columns.folded {
-    grid-template-columns: minmax(0, 0fr) minmax(0, 2fr) minmax(0, 1fr);
-  }
-
-  /* A handle on the chat's left edge. */
-  .fold {
-    position: absolute;
-    top: 50%;
-    left: 0;
-    z-index: var(--z-raised);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--space-4);
-    height: var(--size-touch);
-    padding: 0;
-    translate: 0 -50%;
-    border: var(--hairline) solid var(--line-strong);
-    border-left: 0;
-    border-radius: 0 var(--radius-md) var(--radius-md) 0;
-    background: var(--panel);
-    color: var(--muted);
-    cursor: pointer;
-  }
-
-  .fold:hover {
-    color: var(--fg);
+  .columns.with-profile {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   }
 
   aside {
@@ -252,7 +229,7 @@
   }
 
   /* Hidden once it has shrunk, so nothing in it can be reached. */
-  .folded .left {
+  .columns:not(.with-profile) .left {
     visibility: hidden;
     overflow: hidden;
     border: 0;
@@ -297,7 +274,6 @@
   }
 
   .middle {
-    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -323,10 +299,32 @@
     flex: 1 1 auto;
     min-width: 0;
     margin: 0;
-    overflow: hidden;
     font-size: var(--text-base);
+  }
+
+  .head {
+    --bot-size: var(--size-control-lg);
+
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .name {
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .close {
+    margin-left: auto;
   }
 
   .muted {
