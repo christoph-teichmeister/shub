@@ -478,67 +478,70 @@
 
   {@render children?.()}
 
-  {#if canType && shots.length}
-    <!-- ponytail: no remove button, the path is already in Claude's prompt; hold uploads until send to get one. -->
-    <div class="attached" aria-label="Attached">{@render thumbs(shots)}</div>
-  {/if}
-
-  {#if canType && reply}
-    <div class="replying" role="group" aria-label="Replying to">
-      <span class="quote">{reply}</span>
-      <button type="button" class="round ghost" aria-label="Cancel reply" onclick={() => (reply = '')}
-        ><Icon name="close" /></button
-      >
-    </div>
-  {/if}
-
   {#if canType}
     <form class="input" onsubmit={send}>
-      <button
-        type="button"
-        class="round ghost"
-        aria-label="Attach a picture"
-        disabled={!!attaching || asking}
-        onclick={() => picker?.click()}><Icon name="plus" /></button
-      >
-      <input
-        bind:this={picker}
-        type="file"
-        accept="image/*"
-        multiple
-        hidden
-        onchange={(e) => {
-          void attach([...(e.currentTarget.files ?? [])]);
-          e.currentTarget.value = '';
-        }}
-      />
-      <label class="visually-hidden" for="chat-msg">Message to {bot?.name ?? 'Claude'}</label>
-      <textarea
-        id="chat-msg"
-        bind:this={composer}
-        bind:value={text}
-        rows="1"
-        placeholder="Message to {bot?.name.replace(/ \(.*\)$/, '') ?? 'Claude'}…"
-        enterkeyhint="enter"
-        {onkeydown}></textarea>
-      {#if session.status === 'working' && !text.trim() && !shots.length && !held && !sending}
-        <button
-          type="button"
-          class="round stop"
-          aria-label="Stop Claude"
-          onclick={() => {
-            pending = []; // Stop hands a still queued message back to Claude's input: it was not sent
-            void sendKeys(session.id, ['Escape']);
-          }}><Icon name="stop" /></button
-        >
-      {:else}
-        <button
-          type="submit"
-          class="round"
-          aria-label="Send"
-          disabled={sending || !!attaching || (!text.trim() && (!shots.length || asking))}><Icon name="send" /></button
-        >
-      {/if}
+      <div class="composer">
+        {#if shots.length}
+          <!-- ponytail: no remove button, the path is already in Claude's prompt; hold uploads until send to get one. -->
+          <div class="attached" aria-label="Attached">{@render thumbs(shots)}</div>
+        {/if}
+        {#if reply}
+          <div class="replying" role="group" aria-label="Replying to">
+            <span class="quote">{reply}</span>
+            <button type="button" class="composer-action" aria-label="Cancel reply" onclick={() => (reply = '')}
+              ><Icon name="close" /></button
+            >
+          </div>
+        {/if}
+        <div class="composer-row">
+          <button
+            type="button"
+            class="composer-action"
+            aria-label="Attach a picture"
+            disabled={!!attaching || asking}
+            onclick={() => picker?.click()}><Icon name="paperclip" /></button
+          >
+          <input
+            bind:this={picker}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onchange={(e) => {
+              void attach([...(e.currentTarget.files ?? [])]);
+              e.currentTarget.value = '';
+            }}
+          />
+          <label class="visually-hidden" for="chat-msg">Message to {bot?.name ?? 'Claude'}</label>
+          <textarea
+            id="chat-msg"
+            bind:this={composer}
+            bind:value={text}
+            rows="1"
+            placeholder="Message to {bot?.name.replace(/ \(.*\)$/, '') ?? 'Claude'}…"
+            enterkeyhint="enter"
+            {onkeydown}></textarea>
+          {#if session.status === 'working' && !text.trim() && !shots.length && !held && !sending}
+            <button
+              type="button"
+              class="composer-action stop"
+              aria-label="Stop Claude"
+              onclick={() => {
+                pending = []; // Stop hands a still queued message back to Claude's input: it was not sent
+                void sendKeys(session.id, ['Escape']);
+              }}><Icon name="stop" /></button
+            >
+          {:else}
+            <button
+              type="submit"
+              class="composer-action round"
+              aria-label="Send"
+              disabled={sending || !!attaching || (!text.trim() && (!shots.length || asking))}
+              ><Icon name="send" /></button
+            >
+          {/if}
+        </div>
+      </div>
     </form>
   {/if}
 </div>
@@ -691,8 +694,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-2) var(--space-3) 0;
-    background: var(--panel);
+    padding: var(--space-1) 0 0 var(--space-2);
     color: var(--fg-2);
   }
 
@@ -711,8 +713,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-2) var(--space-3) 0;
-    background: var(--panel);
+    padding: var(--space-2) var(--space-2) var(--space-1);
     font-size: var(--text-sm);
   }
 
@@ -884,52 +885,6 @@
 
   .input {
     flex: none;
-    display: flex;
-    align-items: flex-end;
-    gap: var(--space-2);
     padding: var(--space-2) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
-    background: var(--panel);
-  }
-
-  textarea {
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: var(--size-touch);
-    max-height: 40dvh;
-    padding: var(--space-2-5) var(--space-3);
-    border: var(--hairline) solid var(--line-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    color: var(--fg);
-    resize: none;
-    field-sizing: content;
-  }
-
-  .round {
-    flex: none;
-    width: var(--size-touch);
-    height: var(--size-touch);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    border-radius: var(--radius-md);
-    background: var(--primary);
-    color: var(--primary-fg);
-    cursor: pointer;
-  }
-
-  .round:disabled {
-    opacity: 0.5;
-  }
-
-  .round.ghost {
-    border: var(--hairline) solid var(--line-strong);
-    background: var(--raised);
-    color: var(--fg-2);
-  }
-
-  .round.stop {
-    background: var(--danger);
   }
 </style>
