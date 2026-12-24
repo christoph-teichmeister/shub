@@ -2739,7 +2739,7 @@ test('a chat stays at the end while its content grows, and clicking it again goe
   messages.push({ id: 'a99', role: 'assistant', text: 'news' });
   events.send(JSON.stringify({ type: 'session.messages', sessionId: 'b1' }));
   await expect(log.getByText('news')).toBeAttached();
-  await expect(page.getByRole('button', { name: 'Latest' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
   expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
   await page.getByRole('tab', { name: 'Ada' }).click();
   await expect.poll(gap).toBeLessThan(2);
@@ -3291,6 +3291,80 @@ test('the buttons beside a tall bubble are reachable from low in the message', a
   await expect(bubble.getByRole('button', { name: 'Remove your reaction 👍' })).toBeAttached();
   expect(errors).toEqual([]);
 });
+
+for (const [device, width, touch] of [
+  ['desktop', 1280, false],
+  ['phone', 390, true],
+] as const)
+  test.describe(`${device} chat times and new messages`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch });
+
+    test(`${device}: a message tells its time; scrolled up, the way down counts what is new`, async ({ page }) => {
+      const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+      const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+      const say = (id: string, role: string, at?: string) => ({ id, role, text: `line ${id}`, ...(at && { at }) });
+      let messages = [
+        say('old', 'assistant'),
+        ...Array.from({ length: 30 }, (_, i) => say(`a${i}`, 'assistant', '2026-01-02T12:00:00Z')),
+        say('u1', 'user', new Date().toISOString()),
+      ];
+      const { errors } = await mockApi(page, {
+        '/api/bots': [bot],
+        '/api/sessions': [awake],
+        '/api/sessions/b1/services': [],
+        'POST /api/bots/ada/wake': { status: 200, json: awake },
+        '/api/bots/ada/desk': { desk: null },
+      });
+      await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
+      let events!: { send: (data: string) => void };
+      await page.routeWebSocket('**/api/events', (ws) => {
+        events = ws;
+        ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
+      });
+      await page.goto('/#/p/ai-portal/b1');
+      const log = page.getByRole('log', { name: 'Conversation' });
+      const mine = log.locator('[data-id="u1"]');
+      await expect(mine).toBeInViewport();
+      // Today is a clock time, another day carries its date; a message without a time shows none.
+      await expect(mine.locator('.acts time')).toHaveText(/^\d{1,2}[:.]\d{2}(\s?[AP]M)?$/);
+      await expect(log.locator('[data-id="a29"] time')).toHaveText(/0?[12][./]0?[12]/);
+      await expect(log.locator('[data-id="old"] time')).toHaveCount(0);
+      if (touch) {
+        const box = (await mine.boundingBox())!;
+        const cdp = await page.context().newCDPSession(page);
+        const at = { x: box.x + 20, y: box.y + box.height / 2 };
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+        const picker = page.getByRole('group', { name: 'Pick a reaction' });
+        await expect(picker.locator('time')).toBeVisible();
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await page.screenshot({ path: `test-results/chat-time-${device}.png` });
+        await page.keyboard.press('Escape');
+      } else {
+        await expect(mine.locator('.acts')).toHaveCSS('opacity', '0');
+        await mine.hover();
+        await expect(mine.locator('.acts')).toHaveCSS('opacity', '1');
+        await page.screenshot({ path: `test-results/chat-time-${device}.png` });
+      }
+
+      await log.evaluate(
+        (el) => new Promise((done) => (el.addEventListener('scroll', done, { once: true }), (el.scrollTop = 0))),
+      );
+      const more = (id: string) => {
+        messages = [...messages, say(id, 'assistant', new Date().toISOString())];
+        events.send(JSON.stringify({ type: 'session.messages', sessionId: 'b1' }));
+      };
+      more('n1');
+      await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+      more('n2');
+      const down = page.getByRole('button', { name: '2 new' });
+      await expect(down).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: `test-results/chat-new-${device}.png` });
+      await down.click();
+      await expect(log.getByText('line n2')).toBeInViewport();
+      await expect(down).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  });
 
 test('phone view switches slide in from the side they head to', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

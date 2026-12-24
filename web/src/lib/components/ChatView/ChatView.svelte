@@ -24,6 +24,7 @@
   import { fade, scale, slide } from 'svelte/transition';
   import { motionMs } from '../../motion.ts';
   import { store, stored } from '../../stored.ts';
+  import { messageTime, when } from '../../format.ts';
 
   interface Props {
     session: Session;
@@ -39,6 +40,7 @@
   let list = $state<HTMLElement>();
   let stuck = true;
   let behind = $state(false); // scrolled up while new messages arrive: offer the way back down
+  let unseen = $state(0); // how many messages arrived down there since
   /** Messages that arrived while the chat was open: only those fly in. */
   const arrived = new Set<string>();
   /** Messages from an older page: they fade in above (opacity only, so the scroll position holds). */
@@ -162,6 +164,7 @@
       seen = session.claudeSessionId ?? '';
       offset = '';
       start = 0;
+      unseen = 0;
     }
     let stale = false;
     api<ChatDelta | ChatMessage[]>('sessionMessages', { params: { id: session.id }, query: { after: offset } }).then(
@@ -169,6 +172,7 @@
         if (stale) return;
         const d = Array.isArray(next) ? { messages: next, offset: 0, reset: true } : next;
         offset = d.reset && Array.isArray(next) ? '' : String(d.offset);
+        let fresh = 0;
         if (loaded) {
           const known = new Set(messages.map((m) => m.id));
           // What was streamed is already on screen: it must not fly in a second time.
@@ -176,9 +180,10 @@
           for (const m of d.messages)
             if (known.has(m.id)) continue;
             else if (streamed && m.role === 'assistant' && m.text.startsWith(streamed))
-              typed.set(m.id, streamWords); // carries on where the stream's bubble got to
+              typed.set(m.id, (fresh++, streamWords)); // carries on where the stream's bubble got to
             else {
               arrived.add(m.id);
+              if (m.role === 'user' || m.role === 'assistant') fresh++;
               if (m.role === 'assistant') typed.set(m.id, 0);
             }
         }
@@ -194,7 +199,10 @@
         messages = merge(d);
         reactions = d.reactions ?? {};
         loaded = true;
-        if (!stuck && d.messages.length) behind = true;
+        if (!stuck && d.messages.length) {
+          behind = true;
+          unseen += fresh;
+        }
       },
       () => (loaded = true),
     );
@@ -209,6 +217,7 @@
     if (atEnd()) {
       stuck = true;
       behind = false;
+      unseen = 0;
     } else if (list!.scrollTop < lastTop) stuck = false;
     lastTop = list!.scrollTop;
     void older();
@@ -508,17 +517,26 @@
   {/each}
 {/snippet}
 
-{#snippet actions(id: string, body: string, own: boolean)}
-  {#if canType}
+{#snippet time(at: string)}
+  <time datetime={at} title={when(at)}>{messageTime(at)}</time>
+{/snippet}
+
+<!-- The time sits on the far side of the buttons: left of them on yours, right of them on a reply. -->
+{#snippet actions(id: string, body: string, own: boolean, at?: string)}
+  {#if canType || at}
     <div class="acts">
-      {#if bot}
+      {#if at && own}{@render time(at)}{/if}
+      {#if canType && bot}
         <button type="button" class="react" aria-label="React" title="React" onclick={() => pick(id)}
           ><Icon name="smile" size="sm" /></button
         >
       {/if}
-      <button type="button" class="reply" aria-label="Reply" title="Reply" onclick={() => replyTo(body)}
-        ><Icon name="reply" size="sm" /></button
-      >
+      {#if canType}
+        <button type="button" class="reply" aria-label="Reply" title="Reply" onclick={() => replyTo(body)}
+          ><Icon name="reply" size="sm" /></button
+        >
+      {/if}
+      {#if at && !own}{@render time(at)}{/if}
     </div>
   {/if}
   {#if picking === id}
@@ -529,6 +547,8 @@
       {@attach beside}
       transition:scale={{ duration: motionMs(), start: 0.9 }}
     >
+      <!-- With a finger there is no hover: the long press shows when it was said. -->
+      {#if at}{@render time(at)}{/if}
       {#each QUICK as emoji (emoji)}
         <button type="button" aria-pressed={reactions[id] === emoji} onclick={() => react(id, emoji, body, own)}
           >{emoji}</button
@@ -611,7 +631,7 @@
             {/if}
             {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
             <p>{m.images ? said.text.replace(/\[Image #\d+\]\s*/g, '') : said.text}</p>
-            {@render actions(m.id, said.text, true)}
+            {@render actions(m.id, said.text, true, m.at)}
           </div>
         {:else if m.role === 'assistant' && bot}
           <!-- The avatar once per turn: at the first message after yours. -->
@@ -631,7 +651,7 @@
               {:else}
                 <Preview md={m.text} bare />
               {/if}
-              {@render actions(m.id, m.text, false)}
+              {@render actions(m.id, m.text, false, m.at)}
             </div>
           </div>
         {:else if m.role === 'assistant'}
@@ -643,7 +663,7 @@
             {@attach swipe(m.text)}
           >
             <Preview md={m.text} bare />
-            {@render actions(m.id, m.text, false)}
+            {@render actions(m.id, m.text, false, m.at)}
           </div>
         {:else}
           {@const bad = m.calls.filter((c) => c.status === 'error').length}
@@ -697,7 +717,7 @@
 
   {#if behind}
     <button type="button" class="latest" onclick={toEnd} transition:fade={{ duration: motionMs() }}
-      ><Icon name="chevron-down" size="sm" /> Latest</button
+      ><Icon name="chevron-down" size="sm" /> {unseen ? `${unseen} new` : 'Latest'}</button
     >
   {/if}
 
@@ -801,21 +821,22 @@
     overflow-wrap: anywhere;
   }
 
+  /* Over the end of the list, taking no room of its own. */
   .latest {
     position: relative;
     align-self: center;
     flex: none;
-    height: 0;
-    margin-top: calc(-1 * var(--space-10, 2.5rem));
+    height: var(--size-touch);
+    margin-block: calc(-1 * var(--size-touch) - var(--space-2)) var(--space-2);
     z-index: 1;
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    padding: var(--space-1-5) var(--space-3);
-    border: var(--hairline) solid var(--line-strong);
+    padding: 0 var(--space-3);
+    border: 0;
     border-radius: var(--radius-xl);
-    background: var(--raised);
-    color: var(--fg);
+    background: var(--primary);
+    color: var(--primary-fg);
     font-size: var(--text-sm);
     cursor: pointer;
   }
@@ -875,6 +896,17 @@
     gap: var(--space-1);
     opacity: 0;
     pointer-events: none;
+  }
+
+  .acts time {
+    position: sticky;
+    top: var(--space-1);
+    padding: var(--space-1) var(--space-1-5);
+    border-radius: var(--radius-md);
+    background: var(--panel);
+    color: var(--fg-2);
+    font-size: var(--text-sm);
+    white-space: nowrap;
   }
 
   .acts button {
@@ -960,6 +992,20 @@
     font-size: var(--text-base);
     text-align: center;
     cursor: pointer;
+  }
+
+  .picker time {
+    display: none;
+    grid-column: 1 / -1;
+    text-align: center;
+    color: var(--fg-2);
+    font-size: var(--text-sm);
+  }
+
+  @media (hover: none) {
+    .picker time {
+      display: block;
+    }
   }
 
   .picker button[aria-pressed='true'] {
