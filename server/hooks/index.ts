@@ -264,7 +264,9 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
               .catch((err: unknown) => console.warn('shub: recording a worktree failed', err));
           }
           // A session started without a prompt is "Session N" until its first prompt names it.
-          const prompt = typeof payload.prompt === 'string' ? unwrapPaste(payload.prompt).trim() : '';
+          const typed = typeof payload.prompt === 'string' ? unwrapPaste(payload.prompt).trim() : '';
+          // A reaction quotes a message: neither a name nor a link of this session.
+          const prompt = typed.startsWith('<shub-reaction>') ? '' : typed;
           const fromUser = payload.source === undefined || payload.source === 'user';
           if (req.params.event === 'UserPromptSubmit' && fromUser && prompt && /^Session \d+$/.test(session.name)) {
             services.sessions.nameFromPrompt(session.id, prompt);

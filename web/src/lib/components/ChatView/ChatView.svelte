@@ -10,7 +10,7 @@
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
-  import { prependChat } from '../../../../../shared/chat.ts';
+  import { isEmoji, prependChat, takeReactions } from '../../../../../shared/chat.ts';
   import { isQuoted, quoteOf, splitQuote, withQuote } from '../../reply.ts';
   import { countWords, readingMs } from '../../typing.ts';
   import { parseDraft } from '../../draft.ts';
@@ -187,6 +187,7 @@
         }
         if (d.reset) start = d.start ?? 0;
         messages = merge(d);
+        reactions = d.reactions ?? {};
         loaded = true;
         if (!stuck && d.messages.length) behind = true;
       },
@@ -257,6 +258,89 @@
     stuck = false;
     list?.querySelector(`[data-id="${CSS.escape(from.id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
+  // Reactions (a bot's chat): the user's own come with every delta, the bot's are entries among the messages.
+  const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+  let reactions = $state<Record<string, string>>({});
+  const botReactions = $derived.by(() => {
+    const out = new Map<string, string>();
+    const said: { id: string; text: string }[] = [];
+    for (const m of messages) {
+      if (m.role === 'user') said.push({ id: m.id, text: splitQuote(m.text).text });
+      else if (m.role === 'reaction') {
+        const { quote } = m;
+        const target = quote ? said.findLast((u) => isQuoted(u.text, quote)) : said.at(-1);
+        if (target) out.set(target.id, m.emoji);
+      }
+    }
+    return out;
+  });
+  /** The message whose picker is open; `below`: no room above it. */
+  let picking = $state<{ id: string; below: boolean }>();
+  function pick(id: string, at: Element) {
+    const room = at.getBoundingClientRect().top - list!.getBoundingClientRect().top;
+    picking = picking?.id === id ? undefined : { id, below: room < 100 };
+  }
+  // The same emoji again takes it back.
+  async function react(id: string, emoji: string, body: string, own: boolean) {
+    picking = undefined;
+    const was = reactions[id];
+    const next = was === emoji ? null : emoji;
+    if (next) reactions[id] = next;
+    else delete reactions[id];
+    try {
+      await api('sessionReact', {
+        params: { id: session.id },
+        body: { message: id, emoji: next, quote: quoteOf(body), own },
+      });
+    } catch (err) {
+      if (was) reactions[id] = was;
+      else delete reactions[id];
+      toastError(err);
+    }
+  }
+  function typedEmoji(input: HTMLInputElement, id: string, body: string, own: boolean) {
+    const [first] = new Intl.Segmenter().segment(input.value.trim());
+    input.value = '';
+    if (first && isEmoji(first.segment)) void react(id, first.segment, body, own);
+  }
+  // A long press opens the picker (a finger has no hover).
+  const hold = (id: string) => (el: HTMLElement) => {
+    if (!bot || !canType) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let held = false;
+    let x = 0;
+    let y = 0;
+    const start = (e: TouchEvent) => {
+      held = false;
+      clearTimeout(timer);
+      if (e.touches.length !== 1 || (e.target as Element).closest('button, a, input, pre, img')) return;
+      x = e.touches[0].clientX;
+      y = e.touches[0].clientY;
+      timer = setTimeout(() => {
+        held = true;
+        pick(id, el);
+      }, 450);
+    };
+    const move = (e: TouchEvent) => {
+      if (Math.hypot(e.touches[0].clientX - x, e.touches[0].clientY - y) > 10) clearTimeout(timer);
+    };
+    const end = (e: TouchEvent) => {
+      clearTimeout(timer);
+      if (held && e.cancelable) e.preventDefault(); // no click on what is under the finger
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: true });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    return () => {
+      clearTimeout(timer);
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', end);
+    };
+  };
+
   // A swipe to the right replies. Not inside something that scrolls sideways itself (code, a table).
   const swipe = (body: string) => (el: HTMLElement) => {
     if (!canType) return;
@@ -350,11 +434,12 @@
 
   // A run of tool calls is noise between two messages: one folded line, the calls inside.
   type Tool = Extract<ChatMessage, { role: 'tool' }>;
-  type Item = Exclude<ChatMessage, { role: 'tool' }> | { id: string; role: 'tools'; calls: Tool[] };
+  type Item = Exclude<ChatMessage, { role: 'tool' | 'reaction' }> | { id: string; role: 'tools'; calls: Tool[] };
   const items = $derived.by(() => {
     const out: Item[] = [];
     for (const m of messages) {
       const last = out.at(-1);
+      if (m.role === 'reaction') continue;
       if (m.role !== 'tool') out.push(m);
       else if (!m.name)
         continue; // a result whose call is on an older page
@@ -365,7 +450,12 @@
   });
   // The reply as Claude writes it, until the transcript has it (its ids differ, so matched by text).
   const stream = $derived(bot ? app.streams[session.id] : undefined);
-  const live = $derived(stream?.text.trim() ?? '');
+  // Without the reaction marker, also a half-written one.
+  const live = $derived(
+    takeReactions(stream?.text ?? '')
+      .text.replace(/(^|\n)\[react [^\]\n]*$/, '')
+      .trim(),
+  );
   // Only a finished reply is looked up: a half one may start like an earlier one ("Done.").
   const written = $derived(
     !!live &&
@@ -385,7 +475,14 @@
   const names = (calls: Tool[]) => [...new Set(calls.map((c) => c.name).filter(Boolean))].join(', ');
 </script>
 
-<svelte:document onvisibilitychange={onvisible} onclick={reselect} />
+<svelte:document
+  onvisibilitychange={onvisible}
+  onclick={reselect}
+  onpointerdown={(e) => {
+    if (!(e.target as Element).closest?.('.picker, .react')) picking = undefined;
+  }}
+  onkeydown={(e) => e.key === 'Escape' && (picking = undefined)}
+/>
 
 {#snippet thumbs(list: Shot[])}
   {#each list as s, i (i)}
@@ -393,11 +490,58 @@
   {/each}
 {/snippet}
 
-{#snippet replier(body: string)}
+{#snippet actions(id: string, body: string, own: boolean)}
   {#if canType}
-    <button type="button" class="reply" aria-label="Reply" title="Reply" onclick={() => replyTo(body)}
-      ><Icon name="reply" size="sm" /></button
-    >
+    <div class="acts">
+      {#if bot}
+        <button type="button" class="react" aria-label="React" title="React" onclick={(e) => pick(id, e.currentTarget)}
+          ><Icon name="smile" size="sm" /></button
+        >
+      {/if}
+      <button type="button" class="reply" aria-label="Reply" title="Reply" onclick={() => replyTo(body)}
+        ><Icon name="reply" size="sm" /></button
+      >
+    </div>
+  {/if}
+  {#if picking?.id === id}
+    <div class="picker" class:below={picking.below} role="group" aria-label="Pick a reaction">
+      {#each QUICK as emoji (emoji)}
+        <button type="button" aria-pressed={reactions[id] === emoji} onclick={() => react(id, emoji, body, own)}
+          >{emoji}</button
+        >
+      {/each}
+      <input
+        aria-label="Any emoji"
+        placeholder="+"
+        oninput={(e) => typedEmoji(e.currentTarget, id, body, own)}
+        autocomplete="off"
+      />
+      <!-- A long press is taken for the picker: copying stays possible from here. -->
+      <button
+        type="button"
+        aria-label="Copy message"
+        title="Copy message"
+        onclick={() => {
+          picking = undefined;
+          void navigator.clipboard.writeText(body).catch(toastError);
+        }}><Icon name="copy" size="sm" /></button
+      >
+    </div>
+  {/if}
+  {@const theirs = botReactions.get(id)}
+  {@const mine = bot ? reactions[id] : undefined}
+  {#if theirs || mine}
+    <div class="reactions">
+      {#if theirs}<span title="{bot?.name} reacted">{theirs}</span>{/if}
+      {#if mine}
+        <button
+          type="button"
+          aria-label="Remove your reaction {mine}"
+          disabled={!canType}
+          onclick={() => react(id, mine, body, own)}>{mine}</button
+        >
+      {/if}
+    </div>
   {/if}
 {/snippet}
 
@@ -431,8 +575,10 @@
             class="user"
             class:fresh={arrived.has(m.id)}
             class:flash={flash === m.id}
+            class:reacted={botReactions.has(m.id) || reactions[m.id]}
             data-id={m.id}
             {@attach swipe(said.text)}
+            {@attach hold(m.id)}
           >
             {#if said.quote}
               {@const quote = said.quote}
@@ -440,26 +586,33 @@
             {/if}
             {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
             <p>{m.images ? said.text.replace(/\[Image #\d+\]\s*/g, '') : said.text}</p>
-            {@render replier(said.text)}
+            {@render actions(m.id, said.text, true)}
           </div>
         {:else if m.role === 'assistant' && bot}
           <!-- The avatar once per turn: at the first message after yours. -->
           {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
           <div class="row" class:fresh={arrived.has(m.id)}>
             {#if first}{@render face()}{:else}<span class="gap"></span>{/if}
-            <div class="assistant" class:flash={flash === m.id} data-id={m.id} {@attach swipe(m.text)}>
+            <div
+              class="assistant"
+              class:flash={flash === m.id}
+              class:reacted={reactions[m.id]}
+              data-id={m.id}
+              {@attach swipe(m.text)}
+              {@attach hold(m.id)}
+            >
               {#if typed.has(m.id)}
                 <Typed md={m.text} from={typed.get(m.id)} onword={(n) => typed.set(m.id, n)} />
               {:else}
                 <Preview md={m.text} bare />
               {/if}
-              {@render replier(m.text)}
+              {@render actions(m.id, m.text, false)}
             </div>
           </div>
         {:else if m.role === 'assistant'}
           <div class="assistant" class:flash={flash === m.id} data-id={m.id} {@attach swipe(m.text)}>
             <Preview md={m.text} bare />
-            {@render replier(m.text)}
+            {@render actions(m.id, m.text, false)}
           </div>
         {:else}
           {@const bad = m.calls.filter((c) => c.status === 'error').length}
@@ -666,9 +819,16 @@
     position: relative;
   }
 
-  .reply {
+  .acts {
     position: absolute;
     top: 0;
+    display: flex;
+    gap: var(--space-1);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .acts button {
     display: inline-flex;
     padding: var(--space-1-5);
     border: var(--hairline) solid var(--line-strong);
@@ -676,37 +836,114 @@
     background: var(--raised);
     color: var(--fg-2);
     cursor: pointer;
-    opacity: 0;
-    pointer-events: none;
   }
 
-  /* With a finger it is the swipe; the button stays for keyboard and screen reader. */
-  .reply:focus-visible {
+  /* With a finger it is the swipe and the long press; the buttons stay for keyboard and screen reader. */
+  .acts:focus-within {
     opacity: 1;
     pointer-events: auto;
   }
 
   @media (hover: hover) {
-    :is(.user, .assistant):hover .reply {
+    :is(.user, .assistant):hover .acts {
       opacity: 1;
       pointer-events: auto;
     }
   }
 
+  @media (hover: none) {
+    .messenger :is(.user, .assistant) {
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+  }
+
   /* Beside the bubble where there is room, else on its top right corner. */
-  .user .reply {
+  .user .acts {
     right: 100%;
   }
 
-  .assistant .reply {
+  .assistant .acts {
     top: calc(-1 * var(--space-2));
     right: 0;
   }
 
-  .row .assistant .reply {
+  .row .assistant .acts {
     top: 0;
     right: auto;
     left: 100%;
+  }
+
+  .picker {
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(4, var(--size-touch));
+    width: max-content;
+    padding: var(--space-1);
+    border: var(--hairline) solid var(--line-strong);
+    border-radius: var(--radius-xl);
+    background: var(--panel);
+    color: var(--fg);
+  }
+
+  .picker.below {
+    top: 100%;
+    bottom: auto;
+  }
+
+  .user .picker {
+    right: 0;
+    left: auto;
+  }
+
+  .picker :is(button, input) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--size-touch);
+    height: var(--size-touch);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-round);
+    background: none;
+    color: inherit;
+    font-size: var(--text-base);
+    text-align: center;
+    cursor: pointer;
+  }
+
+  .picker button[aria-pressed='true'] {
+    background: var(--raised);
+  }
+
+  /* On the lower edge of its bubble, like a messenger. */
+  .reactions {
+    position: absolute;
+    bottom: calc(-1 * var(--space-3));
+    left: var(--space-2);
+    display: flex;
+    gap: var(--space-1);
+    padding: 0 var(--space-1-5);
+    border: var(--hairline) solid var(--line-strong);
+    border-radius: var(--radius-xl);
+    background: var(--panel);
+    color: var(--fg);
+    font-size: var(--text-sm);
+  }
+
+  .reactions button {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .reacted {
+    margin-bottom: var(--space-3);
   }
 
   .quote {

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chatBefore, chatSince, followTranscript, parseChat } from './chat.ts';
 import { prependChat } from '../../shared/chat.ts';
+import { reactionPrompt } from './reactions.ts';
 
 const jsonl = (...lines: object[]) => lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
 const user = (uuid: string, content: unknown, extra = {}) => ({ type: 'user', uuid, message: { content }, ...extra });
@@ -244,10 +245,29 @@ test('an answered question stays in the chat as question and answer', () => {
     },
   });
   assert.deepEqual(
-    parseChat(jsonl).map((m) => m.role !== 'tool' && [m.role, m.text]),
+    parseChat(jsonl).map((m) => (m.role === 'user' || m.role === 'assistant') && [m.role, m.text]),
     [
       ['assistant', 'Which one?\n\nWhen?'],
       ['user', 'A\n\nnow'],
     ],
   );
+});
+
+test('a reaction marker of the bot leaves the text and becomes an entry of its own; the wake-up turn is hidden', () => {
+  const out = parseChat(
+    jsonl(
+      user('u1', 'look at this'),
+      assistant('a1', { type: 'text', text: 'Ha.\n[react 😂]' }),
+      assistant('a2', { type: 'text', text: '[react 🎉 to "look at"]' }),
+      user('u2', reactionPrompt('👍', 'Ha.', false)),
+      assistant('a3', { type: 'text', text: 'write [react 👍] like so' }),
+    ),
+  );
+  assert.deepEqual(out, [
+    { id: 'u1:0', role: 'user', text: 'look at this' },
+    { id: 'a1:0', role: 'assistant', text: 'Ha.' },
+    { id: 'a1:0:r0', role: 'reaction', emoji: '😂' },
+    { id: 'a2:0:r0', role: 'reaction', emoji: '🎉', quote: 'look at' },
+    { id: 'a3:0', role: 'assistant', text: 'write [react 👍] like so' },
+  ]);
 });

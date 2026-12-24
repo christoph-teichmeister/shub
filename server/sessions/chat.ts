@@ -6,7 +6,7 @@
 // command wrappers (`<command-name>`, `<local-command-stdout>`); a prompt like "<div> breaks" is real.
 import { closeSync, openSync, readSync, statSync, watch, type FSWatcher } from 'node:fs';
 import type { ChatDelta, ChatMessage } from '../../shared/api.ts';
-import { prependChat } from '../../shared/chat.ts';
+import { prependChat, takeReactions } from '../../shared/chat.ts';
 
 // Transcripts carry big non-message lines (attachments, request logs): 512 KB lost the first prompt of a new chat.
 const TAIL = 2 * 1024 * 1024;
@@ -21,7 +21,7 @@ const SUMMARY_MAX = 120;
 const RESULT_MAX = 2000;
 /** Wrapper tags Claude Code puts around commands and injected context; any other prompt starting with "<" is real. */
 const WRAPPER =
-  /^<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|system-reminder)\b/;
+  /^<(shub-reaction|command-name|command-message|command-args|local-command-stdout|local-command-stderr|system-reminder)\b/;
 /**
  * A prompt without the `<pasted_content id="…">` lines Claude Code puts around long pasted input; the pasted text
  * stays. Only a pair with the same id counts, so a prompt that mentions the tag keeps it.
@@ -99,9 +99,11 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
     blocks.forEach((b, i) => {
       const id = `${entry.uuid}:${i}`;
       if (b.type === 'text' && typeof b.text === 'string') {
-        const text = (entry.type === 'user' ? unwrapPaste(b.text) : b.text).trim();
+        const raw = (entry.type === 'user' ? unwrapPaste(b.text) : b.text).trim();
+        const { text, reactions } = entry.type === 'assistant' ? takeReactions(raw) : { text: raw, reactions: [] };
         if (text && !(entry.type === 'user' && WRAPPER.test(text)))
           out.push({ id, role: entry.type, text, ...(queued && { queued: true as const }) });
+        reactions.forEach((r, n) => out.push({ id: `${id}:r${n}`, role: 'reaction', ...r }));
       } else if (b.type === 'tool_use' && entry.type === 'assistant' && !tools.has(b.id ?? id)) {
         const tool = {
           id: b.id ?? id,
@@ -148,7 +150,7 @@ function page(fd: number, end: number, tools: boolean, max: number): { messages:
     const chunk = parseChat(lines(fd, begin, start).toString('utf8'), Infinity, true).filter(
       (m) => tools || m.role !== 'tool',
     );
-    found += chunk.filter((m) => m.role !== 'tool' || m.name).length;
+    found += chunk.filter((m) => (m.role === 'tool' ? m.name : m.role !== 'reaction')).length;
     messages = prependChat(chunk, messages);
     start = begin;
   }
@@ -203,9 +205,8 @@ export function lastSaid(file: string): { at: string; text: string; own: boolean
     closeSync(fd);
   }
   for (const line of buf.toString('utf8').split('\n').reverse()) {
-    const message = parseChat(line).findLast((m) => m.role !== 'tool');
-    if (message && 'text' in message)
-      return { at: JSON.parse(line).timestamp ?? '', text: message.text, own: message.role === 'user' };
+    const message = parseChat(line).findLast((m) => m.role === 'user' || m.role === 'assistant');
+    if (message) return { at: JSON.parse(line).timestamp ?? '', text: message.text, own: message.role === 'user' };
   }
 }
 

@@ -11,6 +11,8 @@ import { GRANT_MAX, GRANT_TTL_MS } from '../permissions/rules.ts';
 import type { Services } from '../services.ts';
 import { insideWorktree, listWorktrees } from '../projects/worktrees.ts';
 import { chatBefore, chatSince, followTranscript } from './chat.ts';
+import { readReactions, reactionPrompt, setReaction, waitingTurns } from './reactions.ts';
+import { isEmoji } from '../../shared/chat.ts';
 import { sendImage, viewableImage } from './image.ts';
 import { buttonPrompt, isSimpleInput } from './launch.ts';
 import { noteFile, noteUrl } from './markdown.ts';
@@ -311,13 +313,45 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
       if (!file) return [];
       const after = req.query.get('after');
       const before = Number(req.query.get('before'));
+      const reactions = s.bot ? { reactions: readReactions(ctx.paths.stateDir, s.id) } : {};
       if (before > 0) return chatBefore(file, before, !s.bot);
       // Without `after`: the plain list, where a result without its call says nothing.
-      if (after === null) return chatSince(file, undefined, !s.bot).messages.filter((m) => m.role !== 'tool' || m.name);
-      return chatSince(file, after === '' || isNaN(Number(after)) ? undefined : Number(after), !s.bot);
+      if (after === null)
+        return chatSince(file, undefined, !s.bot).messages.filter((m) =>
+          m.role === 'tool' ? m.name : m.role !== 'reaction',
+        );
+      const at = after === '' || isNaN(Number(after)) ? undefined : Number(after);
+      return { ...chatSince(file, at, !s.bot), ...reactions };
     } catch {
       return []; // removed since it was found
     }
+  });
+  const turns = waitingTurns(
+    (id) => !!sessions.get(id)?.pendingPermission,
+    (id, text) => {
+      // Asleep: resumed, and typed once Claude is up.
+      void sessions
+        .ensureClaude(id)
+        .then(() => sessions.tell(id, 'shub:reactions', text))
+        .catch((err: unknown) => console.warn('shub: telling a bot about a reaction failed', err));
+    },
+  );
+  ctx.bus.on((e) => {
+    if (e.type === 'session.status') turns.flush(e.sessionId);
+  });
+  router.add(ROUTES.sessionReact, async (req) => {
+    requireUser(req.caller);
+    const s = sessions.require(req.params.id);
+    const { message, emoji, quote, own } = await req.json<Record<string, unknown>>();
+    if (!s.bot) throw new HttpError(400, 'reactions are for bot chats');
+    if (typeof message !== 'string' || !/^[\w:-]{1,100}$/.test(message)) throw new HttpError(400, 'message: id');
+    if (emoji !== null && !(typeof emoji === 'string' && isEmoji(emoji)))
+      throw new HttpError(400, 'emoji: one emoji or null');
+    setReaction(ctx.paths.stateDir, s.id, message, emoji);
+    ctx.bus.emit({ type: 'session.messages', sessionId: s.id });
+    const said = typeof quote === 'string' ? quote.slice(0, 300) : '';
+    turns.put(s.id, message, emoji && reactionPrompt(emoji, said, own === true));
+    return { ok: true };
   });
   router.add(ROUTES.sessionLink, async (req) => {
     const decision = services.permissions.decide(req.caller, { kind: 'session.link', sessionId: req.params.id });
