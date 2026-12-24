@@ -2405,9 +2405,10 @@ test('a bot opens as a chat in the bot view, its terminal in the sessions view',
   await page.goto('/#/p/ai-portal');
   await openBotChat(page);
   await expect(page.getByRole('log', { name: 'Conversation' })).toBeVisible();
-  // The bot view's sidebar lists bots only, and the page has no tab bar and no terminal toggle.
+  // The bot view's sidebar lists bots only, and the page has no tab bar (but the profile's topics) and no terminal toggle.
   await expect(page.getByRole('button', { name: 'New session' })).toHaveCount(0);
-  await expect(page.getByRole('tablist')).toHaveCount(0);
+  await expect(page.getByRole('tablist')).toHaveCount(1);
+  await expect(page.getByRole('tablist', { name: 'Profile' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'About the bot' })).toContainText('Open session');
   await expect(page.getByRole('complementary', { name: 'Desk' })).toBeVisible();
@@ -2893,4 +2894,43 @@ test('a question card under a long chat shows all options without scrolling insi
   const hidden = (el: Element) => el.scrollHeight - el.clientHeight;
   expect(await form.evaluate(hidden)).toBeLessThanOrEqual(1);
   expect(await form.locator('xpath=ancestor::div[contains(@class,"prompts")]').evaluate(hidden)).toBeLessThanOrEqual(1);
+});
+
+test('a bot profile shows one topic per tab, keeps a draft across them and fits a phone', async ({ page }) => {
+  const role = { path: 'bot.md', text: 'Waters the greenhouse.', version: 'r1' };
+  const { errors, calls } = await mockApi(page, {
+    '/api/bots': [{ slug: 'mira', name: 'Mira', projectId: 'ai-portal', decisions: 0 }],
+    '/api/bots/mira/profile': {
+      project: 'ai-portal',
+      version: 'v1',
+      role,
+      memory: [{ path: 'memory/beds.md', text: 'Bed A is thirsty.', version: 'm1' }],
+      hours: { days: ['mon', 'fri'], from: '08:00', to: '16:00' },
+      checks: [{ name: 'Frost', command: './frost.sh', fails: 3, lines: null }],
+      wakesToday: 2,
+      reports: [{ at: '2026-10-19T09:00:00Z', text: 'Bed B is dry.' }],
+    },
+  });
+  await page.goto('/#/bot/mira/profile');
+  await expect(page.getByRole('heading', { name: 'Mira' })).toBeVisible();
+  await expect(page.getByText('Waters the greenhouse.')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Heartbeat checks, a check is failing' })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Memory' }).click();
+  await expect(page.getByText('Bed A is thirsty.')).toBeVisible();
+  await page.getByRole('button', { name: 'New file' }).click();
+  await page.getByLabel('File name').fill('herbs');
+  await page.getByRole('tab', { name: 'Working hours' }).click();
+  await expect(page.getByText('08:00–16:00')).toBeVisible();
+  await page.getByRole('tab', { name: 'Recent reports' }).click();
+  await page.locator('summary').click();
+  await expect(page.getByText('Bed B is dry.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Memory' }).click();
+  await expect(page.getByLabel('File name')).toHaveValue('herbs');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => calls.find((c) => c.method !== 'GET' && c.path.includes('/bots/mira'))?.body).toBeTruthy();
+
+  await page.setViewportSize({ width: 390, height: 780 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(errors).toEqual([]);
 });

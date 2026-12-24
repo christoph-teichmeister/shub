@@ -30,6 +30,10 @@
   /* Fixed brand colours (same in every theme) */
   --brand-on-tile: #1e1f1c;
   --qr-paper: #fff;
+  /* A bot's stage: its own colour mixed into the shade, white on it, in light themes too. */
+  --on-stage: #fff;
+  --stage-shade: #000;
+  --stage-fallback: #52648c;
   --svc-python: #3776ab;
   --svc-python-fg: #ffe873;
   --svc-postgres: #336791;
@@ -93,6 +97,8 @@
   --size-page-wide: 1120px;
   --size-login: 380px;
   --size-qr: 168px;
+  --size-figure: 170px;
+  --size-figure-lg: 300px;
   --size-phone-key: 52px;
   --size-touch: 44px;
   --size-rename: 150px;
@@ -121,6 +127,7 @@
   --text-lg: 17px;
   --text-xl: 18px;
   --text-wordmark-xl: 56px;
+  --text-display: 48px;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
