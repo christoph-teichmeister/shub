@@ -8,4 +8,6 @@ All bots as a messenger chat list: avatar, name, last message ("You: " for the u
 | `onopen`   | `(bot: Bot) => void`                                |                                                                                        |
 | `selected` | `string`                                            | Slug of the open bot: highlighted                                                      |
 
+Sleeping bots sit at the end under "Asleep"; a woken one moves back up.
+
 States: asleep (avatar dimmed), awake, working, needs you, unread (dot, bold name), open decisions (pill); without an avatar a sparkle tile.

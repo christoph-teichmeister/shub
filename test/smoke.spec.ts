@@ -3630,3 +3630,22 @@ test('a bot is put to sleep from its profile and woken into the same chat', asyn
   await expect.poll(() => calls.some((c) => c.path === '/api/bots/mira/wake')).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('sleeping bots sit in their own part of the bot list', async ({ page }) => {
+  const bot = (slug: string, name: string, at: string) => ({
+    slug,
+    name,
+    projectId: 'ai-portal',
+    decisions: 0,
+    last: { at, text: 'hi', own: false },
+  });
+  const { errors } = await mockApi(page, {
+    // Ada is asleep and chatted last, Bo is awake.
+    '/api/bots': [bot('ada', 'Ada', '2026-01-05T10:00:00Z'), bot('bo', 'Bo', '2026-01-05T09:00:00Z')],
+    '/api/sessions': [{ ...session, id: 'b1', name: 'Bo', bot: 'bo' }],
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/bots');
+  await expect(page.getByRole('list', { name: 'Bots' }).getByRole('listitem')).toHaveText([/Bo/, 'Asleep', /Ada/]);
+  expect(errors).toEqual([]);
+});
