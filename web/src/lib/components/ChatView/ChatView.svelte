@@ -10,6 +10,7 @@
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
+  import { isQuoted, quoteOf, splitQuote, withQuote } from '../../reply.ts';
   import { countWords, readingMs } from '../../typing.ts';
   import { parseDraft } from '../../draft.ts';
   import Typed from './Typed.svelte';
@@ -191,6 +192,62 @@
   let text = $state(stored(DRAFT) ?? '');
   $effect(() => store(DRAFT, text || null));
 
+  // The message being replied to, as the one line that goes into the prompt. Kept with the draft.
+  // svelte-ignore state_referenced_locally
+  const REPLY = `shub.chatReply.${session.id}`;
+  let reply = $state(stored(REPLY) ?? '');
+  $effect(() => store(REPLY, reply || null));
+  let composer = $state<HTMLTextAreaElement>();
+  function replyTo(body: string) {
+    reply = quoteOf(body);
+    composer?.focus();
+  }
+  // A tap on a quote: the newest earlier message it was taken from (none when it is older than what is loaded).
+  let flash = $state('');
+  let flashTimer: ReturnType<typeof setTimeout>;
+  async function jump(quote: string, before: number) {
+    const from = items
+      .slice(0, before)
+      .findLast((m) => m.role !== 'tools' && isQuoted(m.role === 'user' ? splitQuote(m.text).text : m.text, quote));
+    if (!from) return;
+    clearTimeout(flashTimer);
+    flash = '';
+    await tick(); // a second tap flashes again
+    flash = from.id;
+    flashTimer = setTimeout(() => (flash = ''), 1600);
+    stuck = false;
+    list?.querySelector(`[data-id="${CSS.escape(from.id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  // A swipe to the right replies. Not inside something that scrolls sideways itself (code, a table).
+  const swipe = (body: string) => (el: HTMLElement) => {
+    if (!canType) return;
+    let x = 0;
+    let y = 0;
+    let dx = 0;
+    const start = (e: TouchEvent) => {
+      let node = e.target as HTMLElement | null;
+      while (node && node !== el && node.scrollWidth <= node.clientWidth) node = node.parentElement;
+      x = node === el && e.touches.length === 1 ? e.touches[0].clientX : NaN;
+      y = e.touches[0].clientY;
+      dx = 0;
+    };
+    const move = (e: TouchEvent) => {
+      const right = e.touches[0].clientX - x;
+      dx = right > 2 * Math.abs(e.touches[0].clientY - y) ? right : 0;
+      el.style.translate = dx ? `${Math.min(dx, 64)}px` : '';
+    };
+    const end = (e: TouchEvent) => {
+      el.style.translate = '';
+      if (e.type === 'touchend' && dx >= 56) replyTo(body);
+      dx = 0;
+    };
+    const on = { touchstart: start, touchmove: move, touchend: end, touchcancel: end };
+    for (const [type, fn] of Object.entries(on)) el.addEventListener(type, fn as EventListener, { passive: true });
+    return () => {
+      for (const [type, fn] of Object.entries(on)) el.removeEventListener(type, fn as EventListener);
+    };
+  };
+
   // Only Control types text (paste); a Prompts phone answers questions with the buttons.
   const canType = $derived(!app.me?.caller?.level || app.me.caller.level === 'control');
   let sending = $state(false);
@@ -204,8 +261,13 @@
     if ((!body && (!shots.length || asking)) || sending || attaching) return;
     sending = true;
     const key = ++sent;
+    const command = /^(\/[\w:-]+(\s|$)|!)/.test(body);
+    // A command must stay the start of the prompt, and pictures alone carry no quote: it waits for the next message.
+    const quote = body && !command ? reply : '';
+    const prompt = quote ? withQuote(quote, body) : body;
+    if (quote) reply = '';
     // A command (/compact, !ls) never comes back from the transcript as a message: no bubble for it.
-    if (shots.length || !/^(\/[\w:-]+(\s|$)|!)/.test(body)) pending.push({ key, text: body, shots });
+    if (shots.length || !command) pending.push({ key, text: prompt, shots });
     const sentShots = shots;
     if (bot && !typing) {
       clearTimeout(readTimer);
@@ -219,12 +281,14 @@
     try {
       // Pasted (bracketed), so newlines stay in the message, and submitted by the server in one call.
       // Only pictures: they are in the prompt already, Enter sends them.
-      if (body) await api('sessionPaste', { params: { id: session.id }, body: { text: body, submit: true } });
+      if (body) await api('sessionPaste', { params: { id: session.id }, body: { text: prompt, submit: true } });
       else await api('sessionKeys', { params: { id: session.id }, body: { keys: ['Enter'] } });
     } catch (err) {
       pending = pending.filter((p) => p.key !== key);
       reading = false;
       shots = [...sentShots, ...shots];
+      reply ||= quote;
+      store(REPLY, reply || null);
       // Back into the input, ahead of anything typed meanwhile.
       text = text.trim() ? `${body}\n${text}` : body;
       store(DRAFT, text); // the chat may be closed by now, its draft effect with it
@@ -288,6 +352,14 @@
   {/each}
 {/snippet}
 
+{#snippet replier(body: string)}
+  {#if canType}
+    <button type="button" class="reply" aria-label="Reply" title="Reply" onclick={() => replyTo(body)}
+      ><Icon name="reply" size="sm" /></button
+    >
+  {/if}
+{/snippet}
+
 {#snippet face(working = false)}
   {#if bot?.avatar}<img class="face" src={avatarSrc(bot.avatar, working)} alt="" />{:else}<span class="face"
       ><Icon name="sparkle" /></span
@@ -315,25 +387,41 @@
     <div class="feed" {@attach follow}>
       {#each items as m, i (m.id)}
         {#if m.role === 'user'}
-          <div class="user" class:fresh={arrived.has(m.id)}>
+          {@const said = splitQuote(m.text)}
+          <div
+            class="user"
+            class:fresh={arrived.has(m.id)}
+            class:flash={flash === m.id}
+            data-id={m.id}
+            {@attach swipe(said.text)}
+          >
+            {#if said.quote}
+              {@const quote = said.quote}
+              <button type="button" class="quote" onclick={() => jump(quote, i)}>{quote}</button>
+            {/if}
             {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
-            <p>{m.images ? m.text.replace(/\[Image #\d+\]\s*/g, '') : m.text}</p>
+            <p>{m.images ? said.text.replace(/\[Image #\d+\]\s*/g, '') : said.text}</p>
+            {@render replier(said.text)}
           </div>
         {:else if m.role === 'assistant' && bot}
           <!-- The avatar once per turn: at the first message after yours. -->
           {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
           <div class="row" class:fresh={arrived.has(m.id)}>
             {#if first}{@render face()}{:else}<span class="face gap"></span>{/if}
-            <div class="assistant">
+            <div class="assistant" class:flash={flash === m.id} data-id={m.id} {@attach swipe(m.text)}>
               {#if typed.has(m.id)}
                 <Typed md={m.text} from={typed.get(m.id)} onword={(n) => typed.set(m.id, n)} />
               {:else}
                 <Preview md={m.text} bare />
               {/if}
+              {@render replier(m.text)}
             </div>
           </div>
         {:else if m.role === 'assistant'}
-          <div class="assistant"><Preview md={m.text} bare /></div>
+          <div class="assistant" class:flash={flash === m.id} data-id={m.id} {@attach swipe(m.text)}>
+            <Preview md={m.text} bare />
+            {@render replier(m.text)}
+          </div>
         {:else}
           {@const bad = m.calls.filter((c) => c.status === 'error').length}
           {@const busy = m.calls.some((c) => c.status === 'running')}
@@ -361,9 +449,11 @@
           </p>{/if}
       {/each}
       {#each pending as p (p.key)}
+        {@const said = splitQuote(p.text)}
         <div class="user fresh">
+          {#if said.quote}<span class="quote">{said.quote}</span>{/if}
           {@render thumbs(p.shots)}
-          <p>{p.text}</p>
+          <p>{said.text}</p>
         </div>
       {/each}
       {#if live && !written}
@@ -393,6 +483,15 @@
     <div class="attached" aria-label="Attached">{@render thumbs(shots)}</div>
   {/if}
 
+  {#if canType && reply}
+    <div class="replying" role="group" aria-label="Replying to">
+      <span class="quote">{reply}</span>
+      <button type="button" class="round ghost" aria-label="Cancel reply" onclick={() => (reply = '')}
+        ><Icon name="close" /></button
+      >
+    </div>
+  {/if}
+
   {#if canType}
     <form class="input" onsubmit={send}>
       <button
@@ -416,6 +515,7 @@
       <label class="visually-hidden" for="chat-msg">Message to {bot?.name ?? 'Claude'}</label>
       <textarea
         id="chat-msg"
+        bind:this={composer}
         bind:value={text}
         rows="1"
         placeholder="Message to {bot?.name.replace(/ \(.*\)$/, '') ?? 'Claude'}…"
@@ -516,6 +616,94 @@
     max-width: 100%;
     max-height: 40dvh;
     border-radius: var(--radius-md);
+  }
+
+  .user,
+  .assistant {
+    position: relative;
+  }
+
+  .reply {
+    position: absolute;
+    top: 0;
+    display: inline-flex;
+    padding: var(--space-1-5);
+    border: var(--hairline) solid var(--line-strong);
+    border-radius: var(--radius-round);
+    background: var(--raised);
+    color: var(--fg-2);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* With a finger it is the swipe; the button stays for keyboard and screen reader. */
+  .reply:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  @media (hover: hover) {
+    :is(.user, .assistant):hover .reply {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  /* Beside the bubble where there is room, else on its top right corner. */
+  .user .reply {
+    right: 100%;
+  }
+
+  .assistant .reply {
+    top: calc(-1 * var(--space-2));
+    right: 0;
+  }
+
+  .row .assistant .reply {
+    top: 0;
+    right: auto;
+    left: 100%;
+  }
+
+  .quote {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-left: var(--ring) solid currentcolor;
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, currentcolor 10%, transparent);
+    color: inherit;
+    font: inherit;
+    font-size: var(--text-sm);
+    text-align: left;
+  }
+
+  button.quote {
+    cursor: pointer;
+  }
+
+  .replying {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) 0;
+    background: var(--panel);
+    color: var(--fg-2);
+  }
+
+  .replying .quote {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .flash {
+    outline: var(--ring) solid var(--primary);
+    outline-offset: var(--ring);
   }
 
   .attached {
