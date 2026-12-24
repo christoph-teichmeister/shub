@@ -79,22 +79,9 @@
   );
   const sessions = $derived(project ? placeRolled(sessionsOf(project.id)) : []);
   // The session open in the control center; the route may name one of its panes (second Claude, terminal).
-  // A bot's session is not in the project's list: only a route that names it opens it.
-  const botRoot = $derived(
-    route.name === 'project'
-      ? (app.sessions.find(
-          (s) => !!s.bot && (s.id === route.sessionId || childrenOf(s.id).some((c) => c.id === route.sessionId)),
-        ) ?? null)
-      : null,
-  );
   const root = $derived<Session | null>(
-    botRoot ||
-      (route.name === 'project' &&
-        sessions.find((s) => s.id === route.sessionId || childrenOf(s.id).some((c) => c.id === route.sessionId))) ||
-      // The same for a bot's closed pane.
-      (route.name === 'project' &&
-        route.sessionId &&
-        app.sessions.find((s) => s.id === lastRootId && !!s.bot && s.projectId === route.projectId)) ||
+    (route.name === 'project' &&
+      sessions.find((s) => s.id === route.sessionId || childrenOf(s.id).some((c) => c.id === route.sessionId))) ||
       // A closed pane (terminal, second Claude) leaves the route naming nothing: stay on the session it was in.
       sessions.find((s) => s.id === lastRootId) ||
       sessions[0] ||
@@ -470,7 +457,7 @@
   {#snippet sidebar()}
     <MainSidebar
       bind:this={mainSidebar}
-      project={root?.bot ? null : project}
+      {project}
       {root}
       {active}
       onnewsession={(p) => newSession(p)}
@@ -506,7 +493,7 @@
         {@const bot = root && chatBot(root, app.bots)}
         {@const title = [project.path, project.resolvedIcon.host].filter(Boolean).join(' · ')}
         {#if bot}
-          <a class="project bot-link" href={href('bot', root!.bot)} title="Desk of {bot.name}">
+          <a class="project bot-link" href={href('bot', root!.bot)} title="{bot.name} in the bot view">
             {#if bot.avatar}
               <img class="bot-face" src={avatarSrc(bot.avatar, root!.status === 'working')} alt="" />
             {:else}

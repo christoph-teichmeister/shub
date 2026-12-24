@@ -2,7 +2,10 @@
   import { untrack } from 'svelte';
   import type { Session } from '../../../../../shared/api.ts';
   import { elapsed } from '../../format.ts';
+  import { chatBot } from '../../bots.ts';
   import { clock } from '../../stores/clock.svelte.ts';
+  import { app } from '../../stores/state.svelte.ts';
+  import Icon from '../Icon/Icon.svelte';
   import { contextFill, idleWithAgents, STATUS_HELP, statusLabel, waitTitle } from '../../status.ts';
   import IconButton from '../IconButton/IconButton.svelte';
   import StatusDot from '../StatusDot/StatusDot.svelte';
@@ -35,6 +38,7 @@
     onrename,
   }: Props = $props();
   let renaming = $state(false);
+  const bot = $derived(chatBot(session, app.bots));
   let draft = $state('');
   let input = $state<HTMLInputElement>();
   $effect(() => {
@@ -120,6 +124,11 @@
         .join('\n') || undefined}
     >
       <StatusDot status={session.status} idle={idleWithAgents(session)} />
+      {#if bot?.avatar}<img class="bot" src={bot.avatar} alt="Bot" />{:else if bot}<span
+          class="bot"
+          role="img"
+          aria-label="Bot"><Icon name="sparkle" size="sm" /></span
+        >{/if}
       <span class="text">
         <span class="name">{session.name}</span>
         {#if detail && !closing}<span class="detail">{detail}</span>{/if}
@@ -164,6 +173,15 @@
 </div>
 
 <style>
+  .bot {
+    flex: none;
+    display: inline-flex;
+    width: var(--size-tile);
+    height: var(--size-tile);
+    border-radius: var(--radius-round);
+    object-fit: cover;
+  }
+
   .row {
     position: relative;
     display: flex;

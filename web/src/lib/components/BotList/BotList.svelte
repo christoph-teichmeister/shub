@@ -6,14 +6,22 @@
   interface Props {
     bots: { bot: Bot; state: BotState; project?: string }[];
     onopen: (bot: Bot) => void;
+    /** Slug of the bot that is open. */
+    selected?: string;
   }
-  let { bots, onopen }: Props = $props();
+  let { bots, onopen, selected }: Props = $props();
 </script>
 
 <ul class="bots" aria-label="Bots">
   {#each bots as { bot, state, project } (bot.slug)}
     <li>
-      <button type="button" class="bot {state}" class:unread={bot.unread} onclick={() => onopen(bot)}>
+      <button
+        type="button"
+        class="bot {state}"
+        class:unread={bot.unread}
+        onclick={() => onopen(bot)}
+        aria-current={bot.slug === selected ? 'page' : undefined}
+      >
         {#if bot.avatar}<img src={avatarSrc(bot.avatar, state === 'working')} alt="" />{:else}<span class="fallback"
             ><Icon name="sparkle" /></span
           >{/if}
@@ -55,7 +63,8 @@
     cursor: pointer;
   }
 
-  .bot:hover {
+  .bot:hover,
+  .bot[aria-current] {
     background: var(--raised);
     color: var(--fg);
   }

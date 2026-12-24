@@ -78,9 +78,10 @@ pairing QR code. `SHUB_PUBLIC_URL` still works and wins over `publicUrl`. A syst
 
 ## Bots
 
-A bot looks after one project: a folder with its role and memory, and a disposable Claude session. "Bots" in the
-sidebar (and on the phone overview) lists them with project, status, unread messages and open decisions, and has
-"New bot", which writes the folder for you. One folder per bot, in `~/.config/shub/bots/` or the folder `botsDir` in `local.json` names:
+A bot looks after one project: a folder with its role and memory, and a disposable Claude session. The two buttons
+under the logo switch between "Sessions" and "Bots". In the bot view the sidebar lists only the bots, with project,
+status, unread messages and open decisions, and has "New bot", which writes the folder for you (the phone overview has
+the same list behind "Bots"). One folder per bot, in `~/.config/shub/bots/` or the folder `botsDir` in `local.json` names:
 
 ```
 <botsDir>/ada/
@@ -103,21 +104,24 @@ idle, so it picks the change up by itself.
 
 A bot's chat looks like a messenger: its avatar, messages flying in, typing dots while it works, and the reply
 appearing while Claude writes it (Claude Code's `MessageDisplay` hook, so line by line, not token by token; older
-Claude Code versions show each reply when it is complete). A bot has no session row in the sidebar;
-the avatar above the chat leads back to its desk, the terminal is one click away.
+Claude Code versions show each reply when it is complete).
+
+**The bot page** has three columns: the profile, the chat and the desk. On a phone or in a narrow window the chat
+stands alone and "Profile" and "Desk" open on demand. It has no terminal: in the sessions view a bot's session is
+listed in its project like any other, marked with the bot's avatar, with terminal and tabs. "Open session" on the bot
+page leads there. A bot that is asleep is woken with a button.
 
 An SVG avatar may move: its own CSS animations run (switch them off under `prefers-reduced-motion`), and while the bot
 works it can show that with an empty `<g id="working"/>` before the drawing and `#working:target ~ …` rules.
 
-**Desk.** A click on a bot opens its desk, rendered from `desk.md`: a `Stand:` line under the title, then
-`## Für dich` (at most three `- <question>? (<choice> / <choice>)` with a recommendation indented below, shown with
-buttons), `## Vorbereitet`, `## In Arbeit` and `## Zurufe`. Beside them (below on a phone) "Crew" lists the sessions
-the bot started, each a link to that session. A button or the "Zuruf" field types your answer into the
-bot's session, starting or resuming it. "Chat" on the desk opens the conversation. The desk's Markdown is rendered
-as text and http(s)/mailto links, never as HTML.
+**Desk.** The right column, rendered from `desk.md`: `## Für dich` (at most three
+`- <question>? (<choice> / <choice>)` with a recommendation indented below, shown with buttons), `## In Arbeit`,
+`## Vorbereitet` and `## Zurufe`, with a `Stand:` line from under the title. "Crew" lists the sessions the bot started,
+each a link to that session. A button or the "Zuruf" field types your answer into the bot's session, starting or
+resuming it. The desk's Markdown is rendered as text and http(s)/mailto links, never as HTML.
 
-**Profile.** The sliders button on the desk opens the bot's profile: picture, name, role, every memory file,
-working hours, heartbeat checks with their last output, and recent reports. All but the reports can be edited there; a file the bot
+**Profile.** The left column: picture, name, role, every memory file, working hours, heartbeat checks with their last
+output, and recent reports. All but the reports can be edited there or on a full page ("Edit profile"); a file the bot
 changed meanwhile is not overwritten. A new name shows on the session after "Fresh start".
 
 ![A bot's chat: avatar, bubbles and typing dots](docs/screenshots/bot-chat-typing.png)
