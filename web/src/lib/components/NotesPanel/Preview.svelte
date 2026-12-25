@@ -39,7 +39,7 @@
     {:else if b.kind === 'code'}
       <pre><code>{b.text}</code></pre>
     {:else if b.kind === 'table'}
-      <div class="table">
+      <div class="table" class:many={b.head.length > 3}>
         <table>
           <thead>
             <tr>
@@ -49,7 +49,10 @@
           <tbody>
             {#each b.rows as row, r (r)}
               <tr>
-                {#each row as cell, c (c)}<td style:text-align={b.align[c]}>{@render text(cell)}</td>{/each}
+                {#each row as cell, c (c)}<td
+                    style:text-align={b.align[c]}
+                    data-label={b.head[c]?.map((p) => p.text).join('')}>{@render text(cell)}</td
+                  >{/each}
               </tr>
             {/each}
           </tbody>
@@ -221,19 +224,13 @@
     padding: var(--space-2-5) var(--space-3);
     border-radius: var(--radius-sm);
     background: var(--bg);
-    overflow-x: auto;
+    white-space: pre-wrap;
   }
 
-  /* A wide table scrolls inside itself, never the page. */
-  .table {
-    overflow-x: auto;
-  }
-
+  /* No sideways scrolling anywhere: code and table cells wrap (`overflow-wrap: anywhere` is inherited). */
   .table table {
     border-collapse: collapse;
-
-    /* Columns keep a readable width and scroll, instead of one word per line on a phone. */
-    width: max-content;
+    max-width: 100%;
   }
 
   .table :is(th, td) {
@@ -241,15 +238,40 @@
     border: var(--hairline) solid var(--line);
     text-align: left;
     vertical-align: top;
-    max-width: 16em;
-
-    /* Words stay whole; `anywhere` would squeeze columns to one letter instead of scrolling. */
-    overflow-wrap: normal;
   }
 
   .table th {
     background: var(--bg);
     font-weight: var(--weight-semibold);
+  }
+
+  /* On a phone four columns and more would be a letter wide each: every row becomes a block, its headings beside. */
+  @media (width <= 699px) {
+    .many :is(table, tbody, tr, td) {
+      display: block;
+    }
+
+    /* Out of sight only: a screen reader keeps the headings. */
+    .many thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .many tr + tr {
+      margin-top: var(--space-2);
+    }
+
+    .many td {
+      text-align: left !important; /* over the column's own alignment */
+    }
+
+    .many td::before {
+      content: attr(data-label) ': ';
+      font-weight: var(--weight-semibold);
+    }
   }
 
   .preview hr {

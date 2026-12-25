@@ -157,6 +157,14 @@
     gap: var(--space-2);
   }
 
+  /* A choice can be a whole sentence. */
+  .choices :global(button) {
+    height: auto;
+    min-height: var(--size-control-sm);
+    white-space: normal;
+    text-align: left;
+  }
+
   h2,
   p {
     margin: 0;

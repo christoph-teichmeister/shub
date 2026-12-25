@@ -997,10 +997,6 @@
     right: 0;
   }
 
-  .row .assistant .acts {
-    inset: 0 auto 0 100%;
-  }
-
   /* The open picker takes the buttons' place. */
   .messenger :is(.user, .assistant) .acts:has(~ .picker) {
     opacity: 0;
@@ -1237,11 +1233,39 @@
   }
 
   .row .assistant {
+    --acts-room: 7rem;
+
     min-width: 0;
     max-width: 85%;
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-xs) var(--radius-xl) var(--radius-xl) var(--radius-xl);
     background: var(--raised);
+  }
+
+  /* Nothing may reach past the right edge of the list, not even unseen buttons: it would scroll sideways. With a mouse
+     the bubble leaves room for them (the time under the buttons); with a finger they sit on the bubble's corner. */
+  @media (hover: none), (width <= 699px) {
+    .row .assistant .acts {
+      inset: calc(-1 * var(--space-2)) 0 auto auto;
+    }
+  }
+
+  @media (hover: hover) and (width > 699px) {
+    .row .assistant {
+      max-width: min(85%, calc(100% - var(--size-tile-lg) - var(--space-2) - var(--acts-room)));
+    }
+
+    .row .assistant .acts {
+      inset: 0 auto 0 100%;
+      flex-wrap: wrap;
+      align-content: flex-start;
+      width: var(--acts-room);
+    }
+
+    /* Two sticky lines would land on each other. */
+    .row .assistant .acts time {
+      position: static;
+    }
   }
 
   .typing {

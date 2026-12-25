@@ -33,6 +33,15 @@
     margin: 0 var(--space-4) var(--space-3);
   }
 
+  /* An answer can be a whole sentence. */
+  .choices :global(button) {
+    height: auto;
+    min-height: var(--size-control-md);
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .phone {
     margin: 0;
     padding: var(--space-2) var(--space-3);

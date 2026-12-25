@@ -260,10 +260,48 @@ body {
   overscroll-behavior: none;
 }
 
-/* Every built-in theme is dark; scrollbar-color is inherited, so this themes all scrollbars (terminal included). */
+/* Every built-in theme is dark. */
 :root {
   color-scheme: dark;
-  scrollbar-color: var(--line-strong) transparent;
+}
+
+/* Thin rounded scrollbars everywhere (terminal included). Chromium and Safari: the pseudo-elements. They must not get
+   `scrollbar-color` or `scrollbar-width` too, those switch the pseudo-elements off. */
+::-webkit-scrollbar {
+  width: var(--space-2-5);
+  height: var(--space-2-5);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* The transparent border is the gap around the thumb; on hover it narrows and the thumb grows. */
+::-webkit-scrollbar-thumb {
+  min-height: var(--size-touch);
+  border: 3px solid transparent;
+  border-radius: var(--radius-pill);
+  background-color: var(--line-strong);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  border-width: var(--ring);
+  background-color: var(--muted);
+}
+
+/* Firefox has only the standard properties. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  *:hover {
+    scrollbar-color: var(--muted) transparent;
+  }
 }
 
 body {

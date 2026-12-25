@@ -153,7 +153,17 @@
     gap: var(--space-2);
   }
 
+  /* A session name can make a label long. */
+  .actions :global(button) {
+    height: auto;
+    min-height: var(--size-control-md);
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .target {
+    overflow-wrap: anywhere;
     margin: 0;
     font-size: var(--text-sm);
     color: var(--muted);

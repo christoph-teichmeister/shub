@@ -2753,7 +2753,7 @@ for (const [device, width] of [
   ['desktop', 1280],
   ['phone', 390],
 ] as const)
-  test(`${device} chat renders a Markdown table that scrolls in itself, not the page`, async ({ page }) => {
+  test(`${device} chat renders a Markdown table that wraps inside its bubble`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
     const text = [
@@ -2786,8 +2786,7 @@ for (const [device, width] of [
     await expect(table.getByRole('row')).toHaveCount(3);
     await expect(table.getByRole('link', { name: '#16' })).toHaveAttribute('href', 'https://example.test/16');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    if (device === 'phone')
-      expect(await table.evaluate((t) => t.parentElement!.scrollWidth > t.parentElement!.clientWidth)).toBe(true);
+    expect(await sideScrollers(page)).toEqual([]);
     await page.screenshot({ path: `test-results/table-${device}.png` });
 
     // A reply that types itself in ends up as a table too.
@@ -3673,4 +3672,98 @@ for (const [layout, size] of [
       .toEqual({ claudeSessionId: 'c1' });
     await expect(page).toHaveURL(/#\/p\/p\/p-9/);
     expect(errors).toEqual([]);
+  });
+
+/** Everything that could show a horizontal scrollbar: it scrolls (or the page does) and its content is wider. */
+const sideScrollers = (page: Page) =>
+  page.evaluate(() =>
+    [document.documentElement, ...document.body.querySelectorAll('*')]
+      .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth) // 0: a closed panel
+      // A button wider than its box, or past the edge of the window, is cut off: as bad as a scrollbar.
+      .filter(
+        (el) =>
+          el === document.documentElement ||
+          el.tagName === 'BUTTON' ||
+          /auto|scroll/.test(getComputedStyle(el).overflowX),
+      )
+      .map((el) => `${el.tagName}.${el.className} ${el.scrollWidth}>${el.clientWidth}`),
+  );
+
+for (const [view, width, touch] of [
+  ['phone', 360, true],
+  ['narrow window', 360, false],
+  ['desktop', 1280, false],
+] as const)
+  test.describe(() => {
+    test.use({ hasTouch: touch, isMobile: touch });
+    test(`${view} chat never scrolls sideways, whatever it shows`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const long = 'unbroken'.repeat(40);
+      const url = `https://example.test/${'segment/'.repeat(30)}end`;
+      const cols = Array.from({ length: 9 }, (_, i) => `Column${i}`);
+      const md = [
+        `# ${long}`,
+        `A link ${url} and \`/srv/${long}\` inline.`,
+        `> ${long}`,
+        `- ${long}\n- [ ] ${long}`,
+        '```\n' + `run --flag ${long} ${'--more '.repeat(40)}` + '\n```',
+        `| ${cols.join(' | ')} |\n|${'---|'.repeat(9)}\n| ${cols.map((c) => c + 'value').join(' | ')} |`,
+        `| Path | Note |\n|---|---|\n| ${long} | ${url} |`,
+      ].join('\n\n');
+      const awake = {
+        ...session,
+        id: 'b1',
+        name: 'Ada',
+        bot: 'ada',
+        status: 'needs-you',
+        pendingCommands: [
+          { command: `run ${long}` },
+          { command: url, session: 's2' },
+          { command: 'ls', cwd: `/${long}` },
+        ],
+        pendingChoices: [`${'a whole sentence '.repeat(8)}end`, long],
+        pendingPermission: {
+          tool: 'AskUserQuestion',
+          summary: long,
+          questions: [{ question: long, multiSelect: false, options: [long, url], descriptions: [url, long] }],
+        },
+      };
+      const { errors } = await mockApi(page, {
+        '/api/bots': [{ slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 }],
+        '/api/sessions': [awake, { ...session, id: 's2', name: `${'long session name '.repeat(6)}end` }],
+        'POST /api/bots/ada/wake': { status: 200, json: awake },
+        '/api/bots/ada/desk': {
+          desk: {
+            decisions: [{ question: long, advice: md, choices: [long, url] }],
+            notes: md,
+            working: md,
+            prepared: md,
+          },
+        },
+        '/api/sessions/b1/services': [],
+        '/api/sessions/b1/messages': [
+          { id: 'a1', role: 'assistant', text: md, at: '2026-10-19T14:02:00Z' },
+          { id: 'u1', role: 'user', text: `> ${long}\n\n${long} ${url}` },
+          { id: 't1', role: 'tool', name: 'Bash', summary: long, status: 'ok', result: long },
+          { id: 'a2', role: 'assistant', text: url, quote: long },
+        ],
+      });
+      await page.goto(view !== 'desktop' ? '/#/p/ai-portal/b1' : '/#/p/ai-portal');
+      if (view === 'desktop') await openBotChat(page);
+      await expect(page.getByRole('table').first()).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Answer', exact: true })).toBeVisible();
+      await page.getByRole('textbox', { name: /Message to/ }).fill(`${long}\n${url}`);
+      for (const d of await page.locator('details').all())
+        await d.evaluate((el) => ((el as HTMLDetailsElement).open = true));
+      expect(await sideScrollers(page)).toEqual([]);
+      // The panels beside the chat: the desk (part of the page on a desktop) and the bot's profile.
+      if (view === 'desktop') {
+        await expect(page.getByRole('complementary', { name: 'Desk' }).getByRole('table').first()).toBeVisible();
+        await page.getByRole('button', { name: 'Profile of Ada' }).click();
+        await expect(page.getByRole('complementary', { name: 'About the bot' })).toBeVisible();
+        await expect.poll(() => sideScrollers(page)).toEqual([]);
+      }
+      await page.screenshot({ path: `test-results/chat-wide-${view.replace(' ', '-')}.png` });
+      expect(errors).toEqual([]);
+    });
   });
