@@ -29,6 +29,7 @@ import { checkKeys, checkText, NAMED_KEYS, prunePastes, savePaste } from './past
 import { MIGRATIONS, toSession, type Row } from './rows.ts';
 import { defaultTitler, type Titler } from './title.ts';
 import { newWaitCheck, WaitChecks } from './wait.ts';
+import { answerQuestions, checkAnswers, dialogOnScreen } from './answer.ts';
 import { emptyInput, livePaneShells } from './liveness.ts';
 import { parseDialog } from './dialog.ts';
 import { defaultTurnChecker, type TurnChecker, type TurnNote } from './turncheck.ts';
@@ -128,6 +129,8 @@ export class SessionsService implements Sessions {
   #afterStart = new Map<string, { type: () => void; at: number }>();
   /** Sessions being compacted before they park -> whether they pause once the fill drops. */
   #compacting = new Map<string, boolean>();
+  /** Sessions whose question dialog is being answered from the chat right now. */
+  #answering = new Set<string>();
   #compactCaps = new Map<string, NodeJS.Timeout>();
   /** Bots compacted and not seen below their line since: a compact that did not help is not repeated. */
   #botCompacted = new Set<string>();
@@ -279,6 +282,7 @@ export class SessionsService implements Sessions {
         // The global Claude runs all the time, so a prompt (already approved by the caller) is typed into it.
         // ponytail: a paused global Claude keeps the prompt out; resume first if plugins need that.
         if (request.prompt && existing.status !== 'paused') {
+          this.#refuseInDialog(GLOBAL_ID);
           this.#tmux.paste(tmuxName(GLOBAL_ID), request.prompt);
           this.#tmux.sendKey(tmuxName(GLOBAL_ID), 'Enter');
         }
@@ -831,6 +835,7 @@ export class SessionsService implements Sessions {
     const idle = session && ['your-turn', 'waiting'].includes(session.status);
     if (!idle || !this.#tmux.has(tmuxName(id)) || (session.context?.tokens ?? 0) < this.#compactAt(id)) return false;
     if (this.#compacting.has(id)) return true;
+    if (this.dialogOpen(id)) return false;
     this.#compacting.set(id, thenPause);
     this.#emitUpdated(id);
     this.sendKeys(id, ['/compact', 'Enter']);
@@ -1001,10 +1006,56 @@ export class SessionsService implements Sessions {
   sendKeys(id: string, keys: string[]): void {
     this.#requireRunning(id);
     checkKeys(keys);
+    // Named keys and digits drive a dialog; text would land in its text row.
+    if (keys.some((k) => !NAMED_KEYS.has(k) && !/^[0-9]$/.test(k))) this.#refuseInDialog(id);
     for (const key of keys) {
       if (NAMED_KEYS.has(key)) this.#tmux.sendKey(tmuxName(id), key);
       else this.#tmux.sendLiteral(tmuxName(id), key);
     }
+  }
+
+  /** Whether a dialog waits for keys in this Claude session: the screen tells, the hooks lag and miss some. */
+  dialogOpen(id: string): boolean {
+    const session = this.get(id);
+    if (!session || session.kind === 'shell') return false;
+    if (this.#answering.has(id)) return true;
+    // The hook fires a moment before the dialog is drawn.
+    if (session.pendingPermission && Date.now() - Date.parse(session.statusSince) < DIALOG_DRAW_MS) return true;
+    return dialogOnScreen(this.#tmux.run(['capture-pane', '-p', '-t', `=${tmuxName(id)}:`]));
+  }
+
+  #refuseInDialog(id: string): void {
+    if (this.dialogOpen(id)) {
+      throw new HttpError(409, 'Claude is asking something: answer that first (or in the terminal), then send again');
+    }
+  }
+
+  /** Answers the AskUserQuestion on screen. `summary` is the question the client showed. */
+  async answerQuestions(id: string, summary: unknown, answers: unknown, mayType: boolean): Promise<void> {
+    this.#requireRunning(id);
+    const pending = this.get(id)!.pendingPermission;
+    if (!pending?.questions || pending.summary !== summary) {
+      throw new HttpError(409, 'Claude asks something else by now: look again');
+    }
+    const checked = checkAnswers(pending.questions, answers);
+    if (!mayType && checked.some((a) => a.other)) throw new HttpError(403, 'this device may not type own answers');
+    if (this.#answering.has(id)) throw new HttpError(409, 'an answer is being sent already');
+    this.#answering.add(id);
+    const name = tmuxName(id);
+    try {
+      await answerQuestions(
+        {
+          capture: () => this.#tmux.run(['capture-pane', '-p', '-J', '-S', '-200', '-t', `=${name}:`]),
+          key: (key) => (/^[0-9]$/.test(key) ? this.#tmux.sendLiteral(name, key) : this.#tmux.sendKey(name, key)),
+          type: (text) => this.#tmux.sendLiteral(name, text),
+        },
+        pending.questions,
+        checked,
+      );
+    } finally {
+      this.#answering.delete(id);
+    }
+    this.setStatus(id, 'working', null, null);
   }
 
   /**
@@ -1105,6 +1156,7 @@ export class SessionsService implements Sessions {
   pasteText(id: string, text: string): void {
     this.#requireRunning(id);
     checkText(text);
+    this.#refuseInDialog(id);
     this.#tmux.paste(tmuxName(id), text);
   }
 
@@ -1131,6 +1183,7 @@ export class SessionsService implements Sessions {
   async pasteFile(id: string, contentType: string, body: Readable, name = ''): Promise<string> {
     this.#requireRunning(id);
     const file = await this.savePaste(contentType, body, name);
+    this.#refuseInDialog(id);
     // Claude Code turns a pasted picture path into [Image #n]; any other path needs a space before what follows.
     this.#tmux.paste(tmuxName(id), /\.(png|jpe?g|gif|webp)$/i.test(file) ? file : `${file} `);
     return file;
@@ -1269,7 +1322,8 @@ export class SessionsService implements Sessions {
           .trimEnd()
           .split('\n')
           .slice(-25);
-        if (tail.some((l) => l.includes('Prompt dropped by a hook: cache-tax'))) this.sendKeys(id, ['Enter']);
+        const dropped = tail.some((l) => l.includes('Prompt dropped by a hook: cache-tax'));
+        if (dropped && !this.dialogOpen(id)) this.sendKeys(id, ['Enter']);
       } catch {
         // session gone
       }

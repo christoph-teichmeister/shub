@@ -934,3 +934,19 @@ test('a full bot is compacted unseen once idle, and not again while the compact 
   sent.mock.restore();
   svc.close(id, 'chris');
 });
+
+test('nothing types into a session while a dialog is on its screen', async () => {
+  const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  await waitFor(() => pane(s.id).includes('$'), 'shell prompt');
+  svc.sendKeys(s.id, ["clear; printf 'Pick one\\n  enter to select - esc to cancel'; read -r x", 'Enter']);
+  await waitFor(() => svc.dialogOpen(s.id), 'the dialog');
+  assert.throws(() => svc.pasteText(s.id, 'a chat message'), /asking something/);
+  assert.throws(() => svc.submitText(s.id, 'a chat message'), /asking something/);
+  assert.throws(() => svc.sendKeys(s.id, ['/compact', 'Enter']), /asking something/);
+  await assert.rejects(svc.pasteFile(s.id, 'image/png', Readable.from([Buffer.from('x')])), /asking something/);
+  svc.setStatus(s.id, 'your-turn');
+  svc.setContext(s.id, { tokens: 170_000, window: 200_000 });
+  svc.wait(s.id, 'a reply', 'chris');
+  assert.ok(!/chat message|compact/.test(pane(s.id)), 'nothing typed');
+  svc.sendKeys(s.id, ['1', 'Enter']); // digits and named keys answer it
+});

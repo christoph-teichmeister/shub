@@ -1,44 +1,41 @@
 <script lang="ts">
-  // Claude's AskUserQuestion form on the phone: one question at a time, the answers collected here and typed into the
-  // form as keys at the end (digit = option; a multi-select toggles digits, then Right; review step: 1 submits).
-  // A lone single-select question submits on its digit, so a tap sends at once.
-  import type { AskedQuestion, Session } from '../../../../../shared/api.ts';
+  // Claude's AskUserQuestion form on the phone: one question at a time, the answers collected here and sent in one
+  // go; the server types them into the dialog, checking the screen. What it cannot do, the terminal does.
+  import type { AskedQuestion, QuestionAnswer, Session } from '../../../../../shared/api.ts';
+  import { api } from '../../stores/api.ts';
+  import { sessionHref } from '../../stores/state.svelte.ts';
   import Button from '../Button/Button.svelte';
-  import { sendKeys } from '../../stores/state.svelte.ts';
 
   let { session, questions }: { session: Session; questions: AskedQuestion[] } = $props();
 
   let step = $state(0);
-  let picked = $state<number[][]>([]);
+  let answers = $state<QuestionAnswer[]>([]);
   let sending = $state(false);
+  let failed = $state('');
   // A new question (the summary changes) starts the form over.
+  const summary = $derived(session.pendingPermission?.summary);
   $effect(() => {
-    void session.pendingPermission?.summary;
+    void summary;
     step = 0;
-    picked = [];
+    answers = [];
+    failed = '';
   });
 
   const q = $derived(questions[step]);
   const last = $derived(step === questions.length - 1);
-  const chosen = (i: number) => !!picked[step]?.includes(i);
-  const pause = () => new Promise((r) => setTimeout(r, 150));
+  const picked = $derived(answers[step]?.picked ?? []);
+  const other = $derived(answers[step]?.other ?? '');
+  const chosen = (i: number) => picked.includes(i);
 
-  async function finish(all: number[][]) {
+  async function next() {
+    if (!last) return void step++;
     sending = true;
-    // Read the props now: the first key may answer the question, and they then point at nothing or another session.
-    const id = session.id;
-    const review = questions.length > 1 || questions[0].multiSelect; // a lone single-select submits on its digit
+    failed = '';
     try {
-      for (const [n, question] of questions.entries()) {
-        const keys = question.multiSelect
-          ? [...(all[n] ?? []).map((i) => String(i + 1)), 'Right']
-          : [String((all[n] ?? [0])[0] + 1)];
-        for (const key of keys) {
-          if (!(await sendKeys(id, [key]))) return;
-          await pause();
-        }
-      }
-      if (review) await sendKeys(id, ['1']); // "Submit answers" on the review step
+      const body = { summary, answers: $state.snapshot(answers) };
+      await api('sessionAnswer', { params: { id: session.id }, body });
+    } catch (err) {
+      failed = err instanceof Error ? err.message : String(err);
     } finally {
       sending = false;
     }
@@ -46,13 +43,17 @@
 
   function pick(i: number) {
     if (q.multiSelect) {
-      const now = picked[step] ?? [];
-      picked[step] = now.includes(i) ? now.filter((x) => x !== i) : [...now, i].sort((a, b) => a - b);
+      const now = chosen(i) ? picked.filter((x) => x !== i) : [...picked, i].sort((a, b) => a - b);
+      answers[step] = { picked: now, other };
       return;
     }
-    picked[step] = [i];
-    if (last) void finish($state.snapshot(picked));
-    else step++;
+    answers[step] = { picked: [i] };
+    void next();
+  }
+
+  // A single choice has one answer: own text replaces the picked option.
+  function write(text: string) {
+    answers[step] = { picked: q.multiSelect ? picked : [], other: text };
   }
 </script>
 
@@ -72,16 +73,22 @@
       {#if q.descriptions?.[i]}<span class="desc">{q.descriptions[i]}</span>{/if}
     </button>
   {/each}
+  <input
+    type="text"
+    class="own"
+    aria-label="Your own answer"
+    placeholder="Something else…"
+    value={other}
+    disabled={sending}
+    oninput={(e) => write(e.currentTarget.value)}
+    onkeydown={(e) => e.key === 'Enter' && other.trim() && void next()}
+  />
+  {#if failed}<p class="failed" role="alert">{failed} <a href={sessionHref(session)}>Open session</a></p>{/if}
   <div class="nav">
     {#if step > 0}<Button variant="ghost" disabled={sending} onclick={() => step--}>Back</Button>{/if}
-    {#if q.multiSelect}
-      <Button
-        variant="primary"
-        disabled={sending}
-        onclick={() => {
-          if (last) void finish($state.snapshot(picked));
-          else step++;
-        }}>{last ? 'Send answers' : 'Next'}</Button
+    {#if q.multiSelect || other}
+      <Button variant="primary" disabled={sending || (!picked.length && !other.trim())} onclick={() => void next()}
+        >{last ? 'Send answers' : 'Next'}</Button
       >
     {/if}
   </div>
@@ -149,6 +156,21 @@
   .opt.on {
     border-color: var(--primary);
     background: var(--raised);
+  }
+
+  .own {
+    min-height: var(--size-phone-key);
+    padding: var(--space-2) var(--space-3);
+    border: var(--hairline) solid var(--line-strong);
+    border-radius: var(--radius-lg);
+    background: var(--panel);
+    color: var(--fg);
+    font: inherit;
+  }
+
+  .failed {
+    margin: 0;
+    color: var(--status-needs-you-fg);
   }
 
   .nav {

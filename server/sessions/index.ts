@@ -250,6 +250,12 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     sessions.setStatus(req.params.id, 'working', null, null);
     return { ok: true };
   });
+  router.add(ROUTES.sessionAnswer, async (req) => {
+    requireUser(req.caller);
+    const { summary, answers } = await req.json<{ summary?: unknown; answers?: unknown }>();
+    await sessions.answerQuestions(req.params.id, summary, answers, req.caller.level !== 'prompts');
+    return { ok: true };
+  });
   router.add(ROUTES.sessionTyping, (req) => {
     requireUser(req.caller);
     sessions.typing(req.params.id);
@@ -272,10 +278,12 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     // Answering a permission dialog (1 allow, 2 always, 3 deny) hands the turn back to Claude now: PostToolUse
     // only fires when the tool ends, and never after a deny.
     const session = sessions.get(req.params.id);
+    // A question dialog takes several keys: it stays pending until its PostToolUse, or until Esc.
     if (session?.status === 'needs-you' && session.pendingPermission) {
       // Esc is the one "No" every dialog knows; it ends the turn.
       if (list.includes('Escape')) sessions.setStatus(req.params.id, 'your-turn', null, null);
-      else if (list.some((k) => /^[1-3]$/.test(k))) sessions.setStatus(req.params.id, 'working', null, null);
+      else if (session.pendingPermission.tool !== 'AskUserQuestion' && list.some((k) => /^[1-3]$/.test(k)))
+        sessions.setStatus(req.params.id, 'working', null, null);
     }
     return { ok: true };
   });
