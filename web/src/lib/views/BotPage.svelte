@@ -27,10 +27,12 @@
   import EmptyState from '../components/EmptyState/EmptyState.svelte';
   import Icon from '../components/Icon/Icon.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
+  import PausedPanel from '../components/PausedPanel/PausedPanel.svelte';
   import { preload } from '../stores/api.ts';
   import { botSwitch, href } from '../stores/router.svelte.ts';
   import {
     app,
+    botSession,
     freshStart,
     loadBots,
     openBot,
@@ -48,9 +50,7 @@
 
   const bot = $derived(app.bots.find((b) => b.slug === slug));
   // The bot's current session; a fresh start replaces it and this follows.
-  const session = $derived(
-    app.sessions.filter((s) => s.bot === slug && !s.parentId && s.status !== 'exited').at(-1) ?? null,
-  );
+  const session = $derived(botSession(slug) ?? null);
   const open = $derived(bot ? bot.decisions + (bot.report ? 1 : 0) : 0);
   let width = $state(0);
   const narrow = $derived(ui.phone || (width > 0 && width < 900));
@@ -169,6 +169,9 @@
             </ChatView>
           {/key}
         </div>
+      {:else if session?.movedTo}
+        <BotPrompts {slug} />
+        <PausedPanel {session} />
       {:else}
         <BotPrompts {slug} />
         <EmptyState title="{bot.name} is asleep" body="Wake it to chat.">

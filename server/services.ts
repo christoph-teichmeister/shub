@@ -136,8 +136,11 @@ export interface Sessions {
   /** A prompt with an MR/PR link pins it on the tab and names a session shub named after the MR/PR. */
   nameFromMr(id: string, prompt: string): void;
   sendKeys(id: string, keys: string[]): void;
-  /** Stopped or paused sessions come back; 409 when already running. */
-  resume(id: string, actor: string): Session;
+  /** Stopped or paused sessions come back; 409 when already running, 423 while another host has the conversation
+   *  (`takeOver` takes it from there). */
+  resume(id: string, actor: string, takeOver?: boolean): Session;
+  /** Send the row again (movedTo follows the group). */
+  refresh(id: string): void;
   isRunning(id: string): boolean;
   submitText(id: string, text: string): void;
   /** submitText, resuming a sleeping session first. */

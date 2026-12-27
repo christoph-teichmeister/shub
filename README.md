@@ -167,7 +167,8 @@ your recent conversations there and reads what the other machines left, so no ma
 is. A machine that is shut down hands its open sessions over, and another machine resumes them on its own. A machine
 that just disappears (suspend, crash, no power) cannot: each machine leaves a sign of life in the folder, and once one
 is five minutes old the other machines list its open sessions with "Continue here". When it comes back it pauses its
-copy. Without a folder nothing is shared.
+copy, which then says where the conversation moved and offers to take it over again or to fork it. Without a folder
+nothing is shared.
 
 - Project paths under your home are stored as `~/...`. A project whose folder is missing on a machine shows dimmed
   there and is never removed.

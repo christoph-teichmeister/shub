@@ -454,6 +454,8 @@ export interface Session {
   status: SessionStatus;
   /** Claude session UUID (passed as --session-id), for resume. Null for shells. */
   claudeSessionId: string | null;
+  /** The host that took this paused conversation over: resume here needs a take over, a fork always works. */
+  movedTo?: string;
   /** "inherit" until the first hook reports the mode Claude actually runs in. */
   permissionMode: LaunchPermissionMode;
   /** "chris" or "session:<id>" or "plugin:<name>". */
@@ -627,7 +629,7 @@ export interface StartSessionRequest {
   fork?: boolean;
   /**
    * With resumeClaudeSessionId of another host's conversation, no fork: continue it here and become its owner. Without
-   * it such a resume is refused with 409 while the owner runs it or this host's transcript is behind the owner's.
+   * it such a resume is refused with 423 while the owner runs it or this host's transcript is behind the owner's.
    */
   takeOver?: boolean;
   /** The terminal it was started from ("Start Claude here", `shub claude`): a tab showing it jumps to the new one. */
@@ -1048,7 +1050,7 @@ export const ROUTES = {
   sessionClaudeHere: 'POST /api/sessions/:id/claude-here', // shell id, { prompt? } -> Session | { approval }: Claude in the shell's current folder
   sessionWaitCheck: 'POST /api/sessions/:id/wait-check', // runs the waiting session's background check now (user only) -> Session
   sessionPause: 'POST /api/sessions/:id/pause',
-  sessionResume: 'POST /api/sessions/:id/resume',
+  sessionResume: 'POST /api/sessions/:id/resume', // body {takeOver?}: take it from the host that has it
   sessionCommand: 'POST /api/sessions/:id/command', // { index, command?, action: 'run' | 'dismiss' } pendingCommands; 409 when command is no longer at index
   sessionChoice: 'POST /api/sessions/:id/choice', // { index, choice } pendingChoices; 409 when choice is no longer at index
   sessionTyping: 'POST /api/sessions/:id/typing', // someone types in this bot's chat box: hold its auto /compact back

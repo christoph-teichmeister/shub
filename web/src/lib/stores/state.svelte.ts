@@ -130,8 +130,76 @@ export const sessionHref = (s: Session) => (s.projectId ? href('p', s.projectId,
 
 /** Starts a session; an approval answer only toasts (the approval dialog takes over). */
 export async function startSession(req: StartSessionRequest): Promise<Session | undefined> {
-  return added(await api<Session | { approval: Approval }>('sessionStart', { body: req }).catch(toastError));
+  return added(
+    await api<Session | { approval: Approval }>('sessionStart', { body: req }).catch((err: unknown) => {
+      if (!isElsewhere(err) || !req.resumeClaudeSessionId || req.fork || req.takeOver) return toastError(err);
+      const retry = async (how: Partial<StartSessionRequest>) => show(await startSession({ ...req, ...how }));
+      askElsewhere(
+        err.message,
+        () => void retry({ takeOver: true }),
+        () => void retry({ fork: true }),
+      );
+    }),
+  );
 }
+
+/** A conversation another host has: the question <TakeOver> asks, with both ways on. */
+export const elsewhere = $state<{ ask: { body: string; takeOver(): void; fork(): void } | null }>({ ask: null });
+const askElsewhere = (body: string, takeOver: () => void, fork: () => void) =>
+  (elsewhere.ask = { body, takeOver, fork });
+/** The server's answer to a resume of a conversation that is somewhere else. */
+const isElsewhere = (err: unknown): err is ApiError => err instanceof ApiError && err.status === 423;
+const show = (s: Session | undefined) => s && (location.hash = sessionHref(s));
+
+/** Resume here and stop it on the host that has it. */
+export async function takeOver(s: Session): Promise<void> {
+  const back = await api<Session>('sessionResume', { params: { id: s.id }, body: { takeOver: true } }).catch(
+    toastError,
+  );
+  if (back) upsert(app.sessions, back);
+}
+
+/** Continue in a copy of the conversation; the original stays where it is. */
+export async function forkSession(s: Session): Promise<void> {
+  const { projectId, name, cwd, parentId, claudeSessionId: resumeClaudeSessionId } = s;
+  if (!resumeClaudeSessionId) return;
+  show(
+    await startSession({
+      projectId,
+      kind: 'claude',
+      name,
+      cwd,
+      parentId: parentId ?? undefined,
+      resumeClaudeSessionId,
+      fork: true,
+    }),
+  );
+}
+
+/** A resume of `s` that failed: elsewhere asks what to do, anything else is a toast. */
+export function resumeRefused(err: unknown, s: Session | undefined): undefined {
+  if (!s || !isElsewhere(err)) return toastError(err);
+  askElsewhere(
+    err.message,
+    () => void takeOver(s),
+    () => void forkSession(s),
+  );
+}
+
+/** Resumes a paused session; one that moved to another host asks first. */
+export async function resumeSession(s: Session): Promise<void> {
+  if (s.movedTo)
+    return void askElsewhere(
+      `That conversation moved to ${s.movedTo}.`,
+      () => void takeOver(s),
+      () => void forkSession(s),
+    );
+  await api('sessionResume', { params: { id: s.id } }).catch((err: unknown) => resumeRefused(err, s));
+}
+
+/** The session a bot's page shows: its newest one. */
+export const botSession = (slug: string) =>
+  app.sessions.filter((s) => s.bot === slug && !s.parentId && s.status !== 'exited').at(-1);
 
 /** A Claude session in the folder a terminal is in right now. */
 export async function startClaudeHere(shellId: string): Promise<Session | undefined> {
@@ -321,7 +389,9 @@ export const loadBots = async () => {
 
 /** Opens a bot: its running session, else one the server resumes or starts. */
 export async function openBot(bot: Bot): Promise<void> {
-  const session = await api<Session>('botWake', { params: { slug: bot.slug } }).catch(toastError);
+  const session = await api<Session>('botWake', { params: { slug: bot.slug } }).catch((err: unknown) =>
+    resumeRefused(err, botSession(bot.slug)),
+  );
   if (!session) return;
   upsert(app.sessions, session);
 }

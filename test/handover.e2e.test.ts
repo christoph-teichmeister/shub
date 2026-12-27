@@ -221,6 +221,25 @@ test('handover: owner gone, continue here, owner returns, shutdown release', { t
   });
   assert.equal(resumed.status, 423, 'resume on a is refused while b runs it');
   assert.ok(await b.running(first), 'b keeps it');
+  assert.ok(paused.movedTo, "a's row says where the conversation went");
+
+  // a forks it: a copy of its own, b goes on
+  const forked = await a.api<Session>('POST', '/api/sessions', {
+    kind: 'claude',
+    projectId: p.id,
+    resumeClaudeSessionId: first,
+    fork: true,
+  });
+  assert.ok(forked.id !== paused.id);
+  await a.api('DELETE', `/api/sessions/${forked.id}`);
+  assert.ok(await b.running(first), 'b keeps it after the fork');
+
+  // a takes it back: b stops its copy
+  const back = await a.api<Session>('POST', `/api/sessions/${paused.id}/resume`, { takeOver: true });
+  assert.equal(back.movedTo, undefined);
+  await b.waitFor(async () => !(await b.running(first)), 'b to pause its copy', 70_000);
+  await b.waitFor(async () => (await b.sessions()).find((s) => s.claudeSessionId === first)?.movedTo, 'b to say so');
+  assert.ok(await a.running(first));
   assert.deepEqual(await a.api('GET', '/api/group/conflicts'), []);
 
   // ---------- poweroff: released, and the other machine takes it without a click ----------

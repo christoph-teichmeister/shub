@@ -47,6 +47,7 @@
     closeSession,
     compact,
     needsYouCount,
+    resumeSession,
     turnOf,
     sendKeys,
     sessionHref,
@@ -154,7 +155,8 @@
   const parkedCount = $derived(quiet.length - capped.over.length);
   const restorable = (s: Session) => LIVE.has(s.status) || s.status === 'paused';
   function restore(s: Session) {
-    if (s.status === 'paused') void api('sessionResume', { params: { id: s.id } }).catch(toastError);
+    // One that moved away stays paused: its pane says where it is and offers to take it back.
+    if (s.status === 'paused' && !s.movedTo) void resumeSession(s);
     openIt(s.id);
     promoted = [...promoted, s.id];
   }

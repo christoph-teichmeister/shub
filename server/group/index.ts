@@ -410,6 +410,7 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
       ctx.bus.emit({ type: 'conflicts.changed' });
     },
   });
+  const moved = new Map<string, string>(); // session id -> the host its row last said it moved to
   const folder = new FolderSync(group, {
     folder: () => syncFolder(services.config.get()),
     sync: () => services.config.get().sync,
@@ -425,6 +426,12 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
       for (const s of takenOver(group, own)) {
         console.log(`shub: handover ${s.claudeSessionId}: another host owns it now, pausing ${s.id}`);
         services.sessions.pause(s.id, 'group:take-over', false);
+      }
+      // A claim may reach a row that is paused already: send those whose movedTo changed.
+      for (const s of services.sessions.list()) {
+        if ((s.movedTo ?? '') === (moved.get(s.id) ?? '')) continue;
+        moved.set(s.id, s.movedTo ?? '');
+        services.sessions.refresh(s.id);
       }
       transcripts.publishSessions();
       await transcripts.sync();

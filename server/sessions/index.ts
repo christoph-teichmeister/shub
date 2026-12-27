@@ -210,8 +210,9 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
   });
   router.add(ROUTES.sessionResume, async (req) => {
     requireUser(req.caller);
+    const { takeOver } = await req.json<{ takeOver?: unknown }>();
     await sessions.ensureClaude(req.params.id);
-    return sessions.resume(req.params.id, req.caller.id);
+    return sessions.resume(req.params.id, req.caller.id, takeOver === true);
   });
   router.add(ROUTES.sessionCommand, async (req) => {
     requireUser(req.caller);

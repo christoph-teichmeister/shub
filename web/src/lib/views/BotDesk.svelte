@@ -7,7 +7,16 @@
   import SessionRow from '../components/SessionRow/SessionRow.svelte';
   import { spans } from '../draft.ts';
   import { api } from '../stores/api.ts';
-  import { app, loadBots, placeRolled, readReport, rolledUp, sessionHref } from '../stores/state.svelte.ts';
+  import {
+    app,
+    botSession,
+    loadBots,
+    placeRolled,
+    readReport,
+    resumeRefused,
+    rolledUp,
+    sessionHref,
+  } from '../stores/state.svelte.ts';
   import { toast, toastError } from '../stores/toasts.svelte.ts';
 
   let { slug }: { slug: string } = $props();
@@ -53,7 +62,7 @@
       toast(`Sent to ${bot?.name ?? 'the bot'}`);
       answered[question] = choice;
     } catch (err) {
-      toastError(err);
+      resumeRefused(err, botSession(slug));
       await load();
     } finally {
       sending = false;
