@@ -7,7 +7,15 @@
   import { toastError } from '../../stores/toasts.svelte.ts';
   import Button from '../Button/Button.svelte';
 
-  let { session, questions }: { session: Session; questions: AskedQuestion[] } = $props();
+  let {
+    session,
+    questions,
+    quoted = false,
+  }: {
+    session: Session;
+    questions: AskedQuestion[];
+    /** The chat above shows the question in full. */ quoted?: boolean;
+  } = $props();
 
   let step = $state(0);
   let answers = $state<QuestionAnswer[]>([]);
@@ -61,7 +69,7 @@
 
 <div class="form" role="group" aria-label="Answer">
   {#if questions.length > 1}<p class="step">Question {step + 1} of {questions.length}</p>{/if}
-  <p class="q">{q.question}</p>
+  <p class="q" class:quoted>{q.question}</p>
   {#each q.options as label, i (i)}
     <button
       type="button"
@@ -122,6 +130,14 @@
   .desc {
     white-space: pre-line;
     overflow-wrap: anywhere;
+  }
+
+  .q.quoted {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
 
   .step {

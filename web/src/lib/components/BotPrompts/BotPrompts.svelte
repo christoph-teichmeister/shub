@@ -17,7 +17,7 @@
     {#each asking as s (s.id)}
       <PermissionCard session={s} href={sessionHref(s)}>
         {#if s.pendingPermission?.questions}
-          <QuestionForm session={s} questions={s.pendingPermission.questions} />
+          <QuestionForm session={s} questions={s.pendingPermission.questions} quoted={s.bot === slug} />
         {/if}
       </PermissionCard>
     {/each}

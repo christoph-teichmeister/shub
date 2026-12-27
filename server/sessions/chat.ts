@@ -48,15 +48,16 @@ function resultText(content: unknown): string {
   return typeof text === 'string' ? text.trim().slice(0, RESULT_MAX) : '';
 }
 
-/** An answered AskUserQuestion as conversation: the chat without tool calls would lose question and answer. */
+// AskUserQuestion is conversation, also in a chat without tool calls: the question is a message as soon as the call
+// is written (the dialog is still open then), the answer follows with the result.
+const questionTexts = (questions: unknown): string[] =>
+  Array.isArray(questions) ? questions.map((q) => String(q?.question ?? '')) : [];
+
 function answered(id: string, result: any, at?: string): ChatMessage[] {
-  if (!Array.isArray(result?.questions) || !result.answers) return [];
-  const asked = result.questions.map((q: any) => String(q?.question ?? ''));
-  const given = asked.map((q: string) => String(result.answers[q] ?? ''));
-  return [
-    { id: `${id}:question`, role: 'assistant', text: asked.join('\n\n'), ...(at && { at }) },
-    { id: `${id}:answer`, role: 'user', text: given.join('\n\n'), ...(at && { at }) },
-  ];
+  const asked = questionTexts(result?.questions);
+  if (!asked.length || !result.answers) return [];
+  const given = asked.map((q) => String(result.answers[q] ?? ''));
+  return [{ id: `${id}:answer`, role: 'user', text: given.join('\n\n'), ...(at && { at }) }];
 }
 
 /**
@@ -123,6 +124,8 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
         } as const;
         tools.set(tool.id, tool);
         out.push(tool);
+        const text = tool.name === 'AskUserQuestion' ? questionTexts(b.input?.questions).join('\n\n') : '';
+        if (text) out.push({ id: `${tool.id}:question`, role: 'assistant', text, ...(at && { at }) });
       } else if (b.type === 'tool_result') {
         const tool = tools.get(b.tool_use_id);
         const status = b.is_error ? 'error' : 'ok';

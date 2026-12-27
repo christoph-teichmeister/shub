@@ -432,7 +432,7 @@
           transition:slide={{ duration: motionMs() }}
         >
           {#if isQuestion && open.pendingPermission.questions}
-            <QuestionForm session={open} questions={open.pendingPermission.questions} />
+            <QuestionForm session={open} questions={open.pendingPermission.questions} quoted />
           {:else}
             <button
               type="button"
