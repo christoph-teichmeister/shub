@@ -2572,7 +2572,8 @@ test('a chat takes a picture on the desktop, sends it alone and shows it in the 
   await page.getByRole('region', { name: 'Chat' }).getByRole('button', { name: 'Send' }).click();
   await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
   await expect(page.getByLabel('Attached')).toBeHidden();
-  await expect.poll(() => calls.filter((c) => c.path === '/api/sessions/b1/keys').length).toBe(1);
+  await expect.poll(() => calls.map((c) => c.body)).toContainEqual({ text: ' ', submit: true });
+  expect(calls.filter((c) => c.path === '/api/sessions/b1/keys')).toEqual([]);
 });
 
 test('an unread bot message is marked until its chat is opened', async ({ page }) => {

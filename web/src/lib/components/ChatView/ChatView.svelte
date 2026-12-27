@@ -419,9 +419,9 @@
     void tick().then(toEnd);
     try {
       // Pasted (bracketed), so newlines stay in the message, and submitted by the server in one call.
-      // Only pictures: they are in the prompt already, Enter sends them.
-      if (body) await api('sessionPaste', { params: { id: session.id }, body: { text: prompt, submit: true } });
-      else await api('sessionKeys', { params: { id: session.id }, body: { keys: ['Enter'] } });
+      // Only pictures: they are in the prompt already, a space and Enter send them.
+      // A bare Enter would confirm a dialog; the paste is what the server refuses while one is open.
+      await api('sessionPaste', { params: { id: session.id }, body: { text: body ? prompt : ' ', submit: true } });
     } catch (err) {
       pending = pending.filter((p) => p.key !== key);
       reading = false;
