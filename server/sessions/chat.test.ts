@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chatBefore, chatSince, followTranscript, parseChat } from './chat.ts';
+import type { ChatMessage } from '../../shared/api.ts';
 import { prependChat } from '../../shared/chat.ts';
 import { reactionPrompt } from './reactions.ts';
 
@@ -234,23 +235,23 @@ test('parseChat drops the wrapper Claude Code puts around pasted input', () => {
   );
 });
 
-test('an answered question stays in the chat as question and answer', () => {
-  const jsonl = JSON.stringify({
+test('a question is a message from the call on; the result adds only the answer', () => {
+  const questions = [{ question: 'Which one?' }, { question: 'When?' }];
+  const call = assistant('a1', { type: 'tool_use', id: 't1', name: 'AskUserQuestion', input: { questions } });
+  const result = {
     type: 'user',
     uuid: 'u1',
     message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'answered' }] },
-    toolUseResult: {
-      questions: [{ question: 'Which one?' }, { question: 'When?' }],
-      answers: { 'Which one?': 'A', 'When?': 'now' },
-    },
-  });
-  assert.deepEqual(
-    parseChat(jsonl).map((m) => (m.role === 'user' || m.role === 'assistant') && [m.role, m.text]),
-    [
-      ['assistant', 'Which one?\n\nWhen?'],
-      ['user', 'A\n\nnow'],
-    ],
-  );
+    toolUseResult: { questions, answers: { 'Which one?': 'A', 'When?': 'now' } },
+  };
+  const said = (messages: ChatMessage[]) =>
+    messages.flatMap((m) => (m.role === 'user' || m.role === 'assistant' ? [[m.id, m.text]] : []));
+  const question = ['t1:question', 'Which one?\n\nWhen?'];
+  const answer = ['t1:answer', 'A\n\nnow'];
+  assert.deepEqual(said(parseChat(jsonl(call))), [question]);
+  // The next delta holds only the result: nothing new for the question.
+  assert.deepEqual(said(parseChat(jsonl(result), 80, true)), [answer]);
+  assert.deepEqual(said(parseChat(jsonl(call, result))), [question, answer]);
 });
 
 test('a reaction marker of the bot leaves the text and becomes an entry of its own; the wake-up turn is hidden', () => {
