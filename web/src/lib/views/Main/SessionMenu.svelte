@@ -6,7 +6,7 @@
   import Menu, { type MenuItem } from '../../components/Menu/Menu.svelte';
   import { canCompact, contextFill } from '../../status.ts';
   import { api } from '../../stores/api.ts';
-  import { app, compact, pinSession, unpinSession } from '../../stores/state.svelte.ts';
+  import { app, compact, pinSession, resumeSession, unpinSession } from '../../stores/state.svelte.ts';
   import { toast, toastError } from '../../stores/toasts.svelte.ts';
 
   interface Props {
@@ -116,7 +116,7 @@
         .then((r) => toast(r.waitCheck?.last ?? 'Wait is over'))
         .catch(toastError);
     else if (id === 'pause')
-      void api(s.status === 'paused' ? 'sessionResume' : 'sessionPause', { params: { id: s.id } }).catch(toastError);
+      void (s.status === 'paused' ? resumeSession(s) : api('sessionPause', { params: { id: s.id } }).catch(toastError));
     else if (id === 'close') onclose(s);
     else if (id === 'compact') compact(s);
     else if (id === 'claude-here') onclaudehere(s);

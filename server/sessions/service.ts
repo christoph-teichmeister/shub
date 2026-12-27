@@ -208,15 +208,32 @@ export class SessionsService implements Sessions {
       .all() as unknown as Row[];
   }
 
+  /** Sends the row again; for what another module changed about it (movedTo follows the group). */
+  refresh(id: string): void {
+    this.#emitUpdated(id);
+  }
+
   #emitUpdated(id: string): Session {
     const session = this.get(id)!;
     this.#ctx.bus.emit({ type: 'session.updated', session });
     return session;
   }
 
+  /** Claude conversation id -> the host that has it now, for those another host of the group owns. */
+  #elsewhere(): Map<string, string> {
+    return new Map(remoteSessions(this.#services.group).map((r) => [r.claudeSessionId, r.host]));
+  }
+
+  /** Set on a stopped row only: a live process here is the owner until the claim has paused it. */
+  #movedTo(r: Row, elsewhere: Map<string, string>): string | undefined {
+    return r.status === 'paused' && r.claude_session_id ? elsewhere.get(r.claude_session_id) : undefined;
+  }
+
   list(): Session[] {
+    const elsewhere = this.#elsewhere();
     return this.#rows().map((r) => ({
       ...toSession(r),
+      movedTo: this.#movedTo(r, elsewhere),
       booting: this.#booting.has(r.id),
       bootSlow: this.#bootSlow.has(r.id),
       pausing: this.#compacting.get(r.id) === true,
@@ -236,6 +253,7 @@ export class SessionsService implements Sessions {
     return (
       row && {
         ...toSession(row),
+        movedTo: row.status === 'paused' ? this.#movedTo(row, this.#elsewhere()) : undefined,
         booting: this.#booting.has(id),
         bootSlow: this.#bootSlow.has(id),
         pausing: this.#compacting.get(id) === true,
@@ -300,7 +318,7 @@ export class SessionsService implements Sessions {
     const cwd = request.cwd ?? parent?.cwd ?? project?.path ?? homedir();
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new HttpError(400, `no such folder: ${cwd}`);
     const resumeId = request.kind === 'claude' ? request.resumeClaudeSessionId : undefined;
-    const resumed = resumeId ? this.#resumable(cwd, resumeId) : undefined;
+    const resumed = resumeId ? this.#resumable(cwd, resumeId, !!request.fork) : undefined;
     // What another host owns is resumed in place only when its owner is done with it and our copy is whole, or the
     // user takes it over; a fork always works and leaves the original alone.
     const remote = !!resumeId && remoteSessions(this.#services.group).some((r) => r.claudeSessionId === resumeId);
@@ -312,7 +330,7 @@ export class SessionsService implements Sessions {
         statSync(file, { throwIfNoEntry: false })?.size ?? 0,
         request.takeOver,
       );
-      if (refused) throw new HttpError(409, refused);
+      if (refused) throw new HttpError(423, refused);
     }
     const fork = !!request.fork;
     const slug = project ? slugify(project.id) : GLOBAL_ID;
@@ -391,9 +409,10 @@ export class SessionsService implements Sessions {
   }
 
   /** An old conversation of this folder that no live shub session holds. */
-  #resumable(cwd: string, claudeSessionId: string): { firstPrompt: string } {
+  #resumable(cwd: string, claudeSessionId: string, fork: boolean): { firstPrompt: string } {
     if (!UUID.test(claudeSessionId)) throw new HttpError(400, 'resumeClaudeSessionId must be a UUID');
-    if (this.list().some((s) => s.claudeSessionId === claudeSessionId)) {
+    // The row of a conversation that moved to another host still holds its id: a fork of it leaves it alone.
+    if (this.list().some((s) => s.claudeSessionId === claudeSessionId && !(fork && s.movedTo))) {
       throw new HttpError(409, 'that conversation is already open in a session');
     }
     const file = join(claudeDir(), 'projects', encodeCwd(cwd), `${claudeSessionId}.jsonl`);
@@ -885,20 +904,22 @@ export class SessionsService implements Sessions {
 
   /** Paused or restorable sessions: Claude resumes its conversation, shells start fresh. A sleeping bot gets a new
    *  chat in the same session, so its crew, waits and links stay with it. */
-  resume(id: string, actor: string): Session {
+  resume(id: string, actor: string, takeOver = false): Session {
     const session = this.require(id);
     if (this.#tmux.has(tmuxName(id))) throw new HttpError(409, 'session is already running');
     // A conversation without a prompt has no transcript, and `claude --resume` would exit at once: start it fresh.
     const transcript = session.claudeSessionId ? findTranscript(session.claudeSessionId, session.cwd) : null;
-    const woken = !!session.bot && session.status === 'paused' && !!transcript;
-    if (woken) this.#newChat(session, transcript.file);
-    const hasTranscript = !!transcript && !woken;
-    // A conversation another host runs (or finished further than our copy) is not resumed in place here.
+    // A conversation another host runs (or finished further than our copy) is not resumed in place here, unless
+    // the user takes it over. Checked before a bot's fresh chat drops the old one.
     if (session.kind === 'claude' && session.claudeSessionId) {
       const size = transcript ? statSync(transcript.file).size : 0;
-      const refused = resumeGuard(this.#services.group, session.claudeSessionId, size);
+      const refused = resumeGuard(this.#services.group, session.claudeSessionId, size, takeOver);
       if (refused) throw new HttpError(423, refused);
     }
+    // Taking over continues that conversation, so a bot gets no fresh chat then.
+    const woken = !!session.bot && session.status === 'paused' && !!transcript && !takeOver;
+    if (woken) this.#newChat(session, transcript.file);
+    const hasTranscript = !!transcript && !woken;
     // It moved into a worktree: resume it there, or Claude starts an empty conversation under the old id.
     if (hasTranscript && transcript.cwd !== session.cwd) {
       this.#db.prepare('UPDATE sessions SET cwd = ? WHERE id = ?').run(transcript.cwd, id);
@@ -915,7 +936,7 @@ export class SessionsService implements Sessions {
       null,
     );
     this.#services.permissions.log({ actor, action: 'session.resume', detail: `${id}: ${session.name}` });
-    return this.get(id)!;
+    return this.#emitUpdated(id);
   }
 
   /** Drops a bot's conversation (its transcript stays on disk). What was said last goes along with the first

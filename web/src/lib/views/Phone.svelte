@@ -461,7 +461,7 @@
       {/if}
 
       <!-- Esc, arrows and Ctrl C belong to the terminal; the chat has attach and stop in its composer. -->
-      {#if keysShown && !chat}
+      {#if keysShown && !chat && !open.movedTo}
         <div class="quick" role="group" aria-label="Quick keys" transition:slide={{ duration: motionMs() }}>
           {#each QUICK as q (q.key)}
             <button
@@ -494,7 +494,8 @@
       onchange={attach}
     />
 
-    {#if !chat}
+    <!-- Moved to another host: nothing here takes input, the panel offers the ways on. -->
+    {#if !chat && !open.movedTo}
       <form class="input" onsubmit={send}>
         <div class="composer composer-row">
           <button

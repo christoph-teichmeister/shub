@@ -23,6 +23,7 @@
   } from './lib/stores/state.svelte.ts';
   import Login from './lib/views/Login.svelte';
   import Main from './lib/views/Main.svelte';
+  import TakeOver from './lib/components/TakeOver/TakeOver.svelte';
   import BreakLock from './lib/views/BreakLock.svelte';
   import Overlays from './lib/views/Overlays.svelte';
   import Phone from './lib/views/Phone.svelte';
@@ -198,7 +199,7 @@
   />
 {/if}
 {#if gameOpened}{#await import('./lib/views/Game.svelte') then { default: Game }}<Game active={showGame} />{/await}{/if}
-{#if !signIn && route.name !== 'styleguide' && route.name !== 'browser'}<Overlays /><BreakLock />{/if}
+{#if !signIn && route.name !== 'styleguide' && route.name !== 'browser'}<Overlays /><BreakLock /><TakeOver />{/if}
 <Toast />
 <UpdateCurtain version={app.reloadingTo} />
 
