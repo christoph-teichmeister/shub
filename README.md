@@ -149,6 +149,11 @@ its title, not "3 minutes ago"). Only on news does Claude run, unattended: it tr
 `journal/`, `work/` and `memory/` (it can write nothing else and run nothing; helpers likewise, see
 [SECURITY.md](docs/SECURITY.md)) and reports above the bot's chat; you get a notification. `wakesPerDay` is optional.
 
+The unattended run reads the project and the bot folder. `readFolders` in `bot.json` names more folders it may read,
+never write (say a task board or project notes): `"readFolders": ["~/notes/tasks"]`. Each is absolute or starts with
+`~/` and must be an existing folder below your home folder with no hidden or `secrets`/`credentials*` folder on the way,
+links resolved; anything else is left out and logged.
+
 Every bot, with checks or without, also gets one such run per working day while something stands on its desk, to
 remove what is finished or outdated; it stays silent unless something needs you. It runs beside the chat and never
 wakes it.
