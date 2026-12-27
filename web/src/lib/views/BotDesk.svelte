@@ -62,7 +62,8 @@
       toast(`Sent to ${bot?.name ?? 'the bot'}`);
       answered[question] = choice;
     } catch (err) {
-      resumeRefused(err, botSession(slug));
+      // A newer chat elsewhere: the page offers to take that one over, not to resume ours.
+      resumeRefused(err, bot?.elsewhere ? undefined : botSession(slug));
       await load();
     } finally {
       sending = false;

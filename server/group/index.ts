@@ -22,7 +22,7 @@ import type { ShubModule } from '../module.ts';
 import type { Services } from '../services.ts';
 import { HostSync } from './sync.ts';
 import { FolderSync } from './folder.ts';
-import { Transcripts, continuable, handovers, takenOver } from './transcripts.ts';
+import { Transcripts, continuable, handovers, takenOver, botElsewhere, remoteSessions, saidAt } from './transcripts.ts';
 
 /** Host id -> how many changes that host made to the item. */
 export type Version = Record<string, number>;
@@ -427,6 +427,16 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
         console.log(`shub: handover ${s.claudeSessionId}: another host owns it now, pausing ${s.id}`);
         services.sessions.pause(s.id, 'group:take-over', false);
       }
+      sleepOutdated();
+      const said = JSON.stringify(
+        remoteSessions(group)
+          .filter((r) => r.bot)
+          .map((r) => [r.bot, r.saidAt, r.running]),
+      );
+      if (said !== botItems) {
+        botItems = said;
+        ctx.bus.emit({ type: 'bots.changed' });
+      }
       // A claim may reach a row that is paused already: send those whose movedTo changed.
       for (const s of services.sessions.list()) {
         if ((s.movedTo ?? '') === (moved.get(s.id) ?? '')) continue;
@@ -480,7 +490,7 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
         actor,
       );
       // Only now: a start that fails leaves the row as it was.
-      for (const s of old) if (s.status === 'paused') services.sessions.close(s.id, actor);
+      for (const s of old) if (s.status === 'paused' && s.id !== session.id) services.sessions.close(s.id, actor);
       console.log(`shub: handover ${r.claudeSessionId}: ${takeOver ? 'continued' : 'adopted'} as ${session.id}`);
       return session;
     } finally {
@@ -490,11 +500,33 @@ export function create(ctx: Context, services: Services): { module: ShubModule; 
   /** Resume here what another host had open when its machine shut down (start() claims it and runs the guards). */
   async function adopt(): Promise<void> {
     if (!syncOn(services.config.get().sync, 'sessions')) return;
-    for (const r of handovers(group, services.config.get().projects, localSize))
+    for (const r of handovers(group, services.config.get().projects, localSize)) {
+      // A bot has one chat: the newer of the two. Ours is, so theirs is only pointed to.
+      const mine = r.bot ? botChat(r.bot) : undefined;
+      if (mine && mine.claudeSessionId !== r.claudeSessionId && saidAt(mine) >= (r.saidAt ?? '')) {
+        services.sessions.setOtherChat(mine.id, { claudeSessionId: r.claudeSessionId, host: r.host, replaced: false });
+        continue;
+      }
       await pickUp(r, 'shub:handover', false).catch((err) =>
         console.error(`shub: handover ${r.claudeSessionId}: adopt failed`, err),
       );
+    }
   }
+  /** The session that is this bot's chat on this host. */
+  const botChat = (slug: string) =>
+    services.sessions
+      .list()
+      .filter((s) => s.bot === slug && !s.parentId && s.status !== 'exited')
+      .at(-1);
+  /** Our idle bot chats that a newer one on another host replaces: asleep, so one chat is live. */
+  function sleepOutdated(): void {
+    for (const s of services.sessions.list()) {
+      if (!s.bot || s.parentId || !['new', 'your-turn', 'waiting'].includes(s.status)) continue;
+      if (botChat(s.bot)?.id === s.id && botElsewhere(group, s.bot, saidAt(s))?.running)
+        services.sessions.pause(s.id, 'shub:handover', false);
+    }
+  }
+  let botItems = ''; // what the group said about bot chats at the last scan
   const timers: ReturnType<typeof setInterval>[] = [];
   const actions = [
     ['challenge', ROUTES.groupChallenge],

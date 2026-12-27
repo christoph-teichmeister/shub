@@ -19,7 +19,7 @@ import {
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { HandoverOffer, ProjectView, Session } from '../shared/api.ts';
+import type { Bot, HandoverOffer, ProjectView, Session } from '../shared/api.ts';
 import { encodeCwd } from '../server/sessions/old.ts';
 
 const appDir = new URL('..', import.meta.url).pathname;
@@ -163,7 +163,7 @@ after(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-test('handover: owner gone, continue here, owner returns, shutdown release', { timeout: 120_000 }, async () => {
+test('handover: owner gone, continue here, owner returns, shutdown release', { timeout: 400_000 }, async () => {
   mkdirSync(project, { recursive: true });
   const a = new Machine('a');
   const b = new Machine('b');
@@ -242,6 +242,47 @@ test('handover: owner gone, continue here, owner returns, shutdown release', { t
   assert.ok(await a.running(first));
   assert.deepEqual(await a.api('GET', '/api/group/conflicts'), []);
 
+  // ---------- a bot has one chat across the machines ----------
+  for (const m of [a, b]) {
+    const dir = join(m.dir, 'config', 'bots', 'scout');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'bot.json'), JSON.stringify({ name: 'Scout', project: p.id }));
+  }
+  const chat = (m: Machine, id: string, text: string) =>
+    writeFileSync(
+      m.transcript(id),
+      JSON.stringify({ type: 'user', cwd: project, timestamp: new Date().toISOString(), message: { content: text } }) +
+        '\n',
+      { flag: 'a' },
+    );
+  const scout = async (m: Machine) => (await m.api<Bot[]>('GET', '/api/bots')).find((x) => x.slug === 'scout')!;
+  const bSide = await b.api<Session>('POST', '/api/bots/scout/wake');
+  chat(b, bSide.claudeSessionId!, 'older, on b');
+  await new Promise((r) => setTimeout(r, 20));
+  const aSide = await a.api<Session>('POST', '/api/bots/scout/wake');
+  chat(a, aSide.claudeSessionId!, 'newer, on a');
+
+  const there = await b.waitFor(async () => (await scout(b)).elsewhere, 'b to see the newer chat', 70_000);
+  assert.equal(there.claudeSessionId, aSide.claudeSessionId);
+  await b.waitFor(async () => !(await b.running(bSide.claudeSessionId!)), 'b to put its older chat to sleep', 70_000);
+  await b.waitFor(() => readFileSync(b.transcript(there.claudeSessionId), 'utf8').includes('newer'), 'the chat on b');
+  const taken = await b.api<Session>('POST', '/api/sessions', {
+    kind: 'claude',
+    projectId: p.id,
+    resumeClaudeSessionId: there.claudeSessionId,
+    takeOver: true,
+  });
+  assert.equal(taken.id, bSide.id, "the bot's own session switches, no second one");
+  assert.equal(taken.bot, 'scout');
+  assert.equal(taken.otherChat?.claudeSessionId, bSide.claudeSessionId);
+  assert.equal((await b.sessions()).filter((s) => s.bot === 'scout').length, 1);
+  assert.equal((await scout(b)).elsewhere, undefined);
+  await a.waitFor(
+    async () => (await a.sessions()).find((s) => s.id === aSide.id)?.movedTo,
+    'a to say it moved',
+    70_000,
+  );
+
   // ---------- poweroff: released, and the other machine takes it without a click ----------
   const second = await open();
   writeFileSync(join(a.dir, 'system'), 'stopping\n');
@@ -250,4 +291,13 @@ test('handover: owner gone, continue here, owner returns, shutdown release', { t
   assert.match(a.log, new RegExp(`handover: released \\d+ conversations .*${second}`));
   await b.waitFor(() => b.running(second), 'b to adopt it');
   assert.match(b.log, new RegExp(`handover ${second}: adopted`));
+
+  // b shuts down with the bot's chat open: a's bot session takes it over by itself, still the only one
+  rmSync(join(a.dir, 'system'));
+  await a.start();
+  chat(b, aSide.claudeSessionId!, 'newest, on b');
+  writeFileSync(join(b.dir, 'system'), 'stopping\n');
+  await b.stop('SIGTERM');
+  await a.waitFor(async () => (await a.running(aSide.claudeSessionId!))?.id === aSide.id, 'a to adopt the bot', 70_000);
+  assert.equal((await a.sessions()).filter((s) => s.bot === 'scout').length, 1);
 });

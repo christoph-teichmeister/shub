@@ -318,7 +318,24 @@ export class SessionsService implements Sessions {
     const cwd = request.cwd ?? parent?.cwd ?? project?.path ?? homedir();
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new HttpError(400, `no such folder: ${cwd}`);
     const resumeId = request.kind === 'claude' ? request.resumeClaudeSessionId : undefined;
-    const resumed = resumeId ? this.#resumable(cwd, resumeId, !!request.fork) : undefined;
+    // Continuing a bot's conversation from another host continues the bot: it has one chat, so the session it has
+    // here switches to that conversation instead of a second one starting beside it.
+    const item =
+      resumeId && !request.fork
+        ? remoteSessions(this.#services.group).find((r) => r.claudeSessionId === resumeId)
+        : undefined;
+    if (!bot && item?.bot && readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), item.bot))
+      bot = item.bot;
+    // The same for the row a conversation left behind when it moved away: it comes back, instead of a second one.
+    const mine =
+      item &&
+      ((bot
+        ? this.list()
+            .filter((s) => s.bot === bot && !s.parentId && s.status !== 'exited')
+            .at(-1)
+        : undefined) ??
+        this.list().find((s) => s.claudeSessionId === resumeId && s.movedTo));
+    const resumed = resumeId ? this.#resumable(cwd, resumeId, !!request.fork, mine?.id) : undefined;
     // What another host owns is resumed in place only when its owner is done with it and our copy is whole, or the
     // user takes it over; a fork always works and leaves the original alone.
     const remote = !!resumeId && remoteSessions(this.#services.group).some((r) => r.claudeSessionId === resumeId);
@@ -332,6 +349,7 @@ export class SessionsService implements Sessions {
       );
       if (refused) throw new HttpError(423, refused);
     }
+    if (mine) return this.#switchChat(mine, resumeId!, cwd, item!.host, startedBy);
     const fork = !!request.fork;
     const slug = project ? slugify(project.id) : GLOBAL_ID;
     const prefix = request.kind === 'shell' ? `${slug}-sh` : `${slug}-`;
@@ -409,10 +427,10 @@ export class SessionsService implements Sessions {
   }
 
   /** An old conversation of this folder that no live shub session holds. */
-  #resumable(cwd: string, claudeSessionId: string, fork: boolean): { firstPrompt: string } {
+  #resumable(cwd: string, claudeSessionId: string, fork: boolean, switching?: string): { firstPrompt: string } {
     if (!UUID.test(claudeSessionId)) throw new HttpError(400, 'resumeClaudeSessionId must be a UUID');
     // The row of a conversation that moved to another host still holds its id: a fork of it leaves it alone.
-    if (this.list().some((s) => s.claudeSessionId === claudeSessionId && !(fork && s.movedTo))) {
+    if (this.list().some((s) => s.claudeSessionId === claudeSessionId && s.id !== switching && !(fork && s.movedTo))) {
       throw new HttpError(409, 'that conversation is already open in a session');
     }
     const file = join(claudeDir(), 'projects', encodeCwd(cwd), `${claudeSessionId}.jsonl`);
@@ -888,6 +906,26 @@ export class SessionsService implements Sessions {
     this.#emitUpdated(id);
   }
 
+  /** A bot's session goes on with a conversation from `host`; its crew, waits and links stay with it. */
+  #switchChat(mine: Session, claudeSessionId: string, cwd: string, host: string, actor: string): Session {
+    const old = mine.claudeSessionId;
+    const kept = old && old !== claudeSessionId && findTranscript(old, mine.cwd);
+    this.pause(mine.id, actor, false);
+    this.#db
+      .prepare(
+        'UPDATE sessions SET claude_session_id = ?, cwd = ?, context = NULL, todos = NULL, other_chat = ? WHERE id = ?',
+      )
+      .run(claudeSessionId, cwd, kept ? JSON.stringify({ claudeSessionId: old, host, replaced: true }) : null, mine.id);
+    return this.resume(mine.id, actor, true);
+  }
+
+  setOtherChat(id: string, other: NonNullable<Session['otherChat']>): void {
+    const json = JSON.stringify(other);
+    if (this.#row(id)?.other_chat === json) return;
+    this.#db.prepare('UPDATE sessions SET other_chat = ? WHERE id = ?').run(json, id);
+    this.#emitUpdated(id);
+  }
+
   pause(id: string, actor: string, compact = true): Session {
     const session = this.require(id);
     if (session.kind === 'shell') throw new HttpError(400, 'shells cannot be paused');
@@ -955,7 +993,9 @@ export class SessionsService implements Sessions {
       );
     const home = this.#services.config.project(session.projectId!)?.path ?? session.cwd;
     this.#db
-      .prepare('UPDATE sessions SET claude_session_id = ?, cwd = ?, context = NULL, todos = NULL WHERE id = ?')
+      .prepare(
+        'UPDATE sessions SET claude_session_id = ?, cwd = ?, context = NULL, todos = NULL, other_chat = NULL WHERE id = ?',
+      )
       .run(randomUUID(), home, session.id);
     this.#botCompacted.delete(session.id);
   }

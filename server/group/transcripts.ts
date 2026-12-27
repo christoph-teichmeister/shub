@@ -8,7 +8,8 @@ import { statSync, watch, type FSWatcher } from 'node:fs';
 import { appendFile, mkdir, open, readdir, rename, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import type { HandoverOffer, Session, SyncSettings, TranscriptProgress } from '../../shared/api.ts';
-import { claudeDir, encodeCwd, UUID } from '../sessions/old.ts';
+import { lastSaid } from '../sessions/chat.ts';
+import { claudeDir, encodeCwd, findTranscript, UUID } from '../sessions/old.ts';
 import { syncOn, type GroupStore } from './index.ts';
 
 /** Own conversations idle for longer than this stay out of the folder: it would grow by every transcript ever. */
@@ -33,6 +34,26 @@ export interface SessionItem {
   claim?: number;
   /** Bytes of the owner's transcript: the offset a copy elsewhere has to reach before a resume is safe. */
   size?: number;
+  /** The session is this bot's chat (its folder name). */
+  bot?: string;
+  /** Bot chats only: when the last message was written, to tell which of two chats of a bot is newer. */
+  saidAt?: string;
+}
+
+/** When the last message of this session's chat was written; "" when nothing was said. */
+export function saidAt(s: Pick<Session, 'claudeSessionId' | 'cwd'>, root = claudeDir()): string {
+  const found = s.claudeSessionId ? findTranscript(s.claudeSessionId, s.cwd, root) : null;
+  return (found && lastSaid(found.file)?.at) || '';
+}
+
+/**
+ * The chat of a bot that another host has and that is newer than ours (`ours`: saidAt of the local one): the bot has
+ * one chat across the devices, so this is it. Only one that goes on there, or was handed over by a shutdown.
+ */
+export function botElsewhere(group: GroupStore, slug: string, ours: string): SessionItem | undefined {
+  return remoteSessions(group)
+    .filter((r) => r.bot === slug && (r.running || r.released) && (r.saidAt ?? '') > ours)
+    .sort((a, b) => b.saidAt!.localeCompare(a.saidAt!))[0];
 }
 
 /**
@@ -249,6 +270,7 @@ export class Transcripts {
         claim: have?.claim,
         // Claude keeps the transcript in the folder of the session's own cwd, a subfolder's included.
         size: statSync(join(this.#dir(s.cwd), `${s.claudeSessionId}.jsonl`), { throwIfNoEntry: false })?.size ?? 0,
+        ...(s.bot && { bot: s.bot, saidAt: saidAt(s, this.#deps.root) }),
       };
       if (JSON.stringify(have) !== JSON.stringify(body)) this.#group.put(key, body);
     }

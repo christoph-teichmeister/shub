@@ -8,6 +8,7 @@ import type { Context } from '../context.ts';
 import { isSilent } from '../../shared/chat.ts';
 import { chatSince, lastSaid } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
+import { botElsewhere, saidAt } from '../group/transcripts.ts';
 import type { ShubModule } from '../module.ts';
 import type { Services } from '../services.ts';
 import {
@@ -87,12 +88,22 @@ export function create(
     return services.sessions.start({ projectId: found.id, kind: 'claude', name, from, prompt }, actor, true, slug);
   }
 
+  /** The newer chat of the bot on another host, if there is one: then that is its chat, not ours. */
+  function elsewhere(slug: string): Bot['elsewhere'] {
+    const mine = sessionOf(slug);
+    const found = botElsewhere(services.group, slug, mine ? saidAt(mine) : '');
+    return found && { claudeSessionId: found.claudeSessionId, host: found.host };
+  }
+
   // Two clicks (or desktop and phone) must not start two sessions of one bot.
   const waking = new Map<string, Promise<Session>>();
   async function wake(slug: string, actor: string, prompt?: string): Promise<Session> {
     const session = sessionOf(slug);
+    if (session && services.sessions.isRunning(session.id)) return session;
+    // Waking would make a second chat of the bot.
+    const other = elsewhere(slug);
+    if (other) throw new HttpError(423, `${bot(slug).name} chats on ${other.host}: take that chat over`);
     if (!session) return start(slug, actor, undefined, prompt);
-    if (services.sessions.isRunning(session.id)) return session;
     await services.sessions.ensureClaude(session.id);
     return services.sessions.resume(session.id, actor);
   }
@@ -368,6 +379,7 @@ export function create(
             last: lastOf(b.slug),
             decisions: readDesk(b.dir)?.decisions.length ?? 0,
             sessionIds: services.sessions.idsOfBot(b.slug),
+            elsewhere: elsewhere(b.slug),
           }));
         });
         router.add(ROUTES.botCreate, async (req) => {
