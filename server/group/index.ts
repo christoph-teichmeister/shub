@@ -385,10 +385,11 @@ export function conflictViews(group: GroupStore): GroupConflict[] {
 }
 
 /**
- * How long a shutdown waits for the sync tool after writing the folder. Ubuntu kills the whole user manager 5 s
- * after it asked it to stop, so this must stay well below. shortcut: fixed; ask the tool when one is known.
+ * How long a shutdown waits for the sync tool after writing the folder. A file takes 2 to 3 s to reach a Syncthing peer
+ * on a LAN, and Ubuntu kills the whole user manager 5 s after it asked it to stop. shortcut: fixed; ask the tool when
+ * one is known.
  */
-const HANDOVER_WAIT_MS = 2_000;
+const HANDOVER_WAIT_MS = 3_500;
 
 /** systemd is taking the machine down (poweroff or reboot), not only this service. */
 export function machineStopping(): boolean {
