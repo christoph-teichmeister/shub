@@ -3767,3 +3767,56 @@ for (const [view, width, touch] of [
       expect(errors).toEqual([]);
     });
   });
+
+for (const [view, width] of [
+  ['desktop', 1280],
+  ['phone', 390],
+] as const)
+  test(`${view} bot list: right click opens the bot's menu`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const chat = { ...session, name: 'Ada', bot: 'ada' };
+    const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0, unread: '2026-10-09T09:30:00Z' };
+    const { errors } = await mockApi(page, {
+      '/api/sessions': [chat],
+      '/api/bots': [bot],
+      'POST /api/sessions/s1/pause': { status: 200, json: {} },
+      '/api/bots/ada/desk': { desk: null },
+    });
+    await page.goto('/#/bots');
+    await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Ada menu' });
+    await expect(menu.getByRole('menuitem')).toHaveText(['Put to sleep', 'Open profile', 'Mark as read']);
+    await page.screenshot({ path: `test-results/bot-menu-${view}.png` });
+    const paused = page.waitForRequest((r) => r.url().endsWith('/api/sessions/s1/pause') && r.method() === 'POST');
+    await menu.getByRole('menuitem', { name: 'Put to sleep' }).click();
+    await paused;
+    await expect(menu).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+test.describe('bot list on a touch screen', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('a long press opens the menu instead of the bot; Wake wakes a sleeping one', async ({ page }) => {
+    const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+    const { errors } = await mockApi(page, {
+      '/api/bots': [bot],
+      'POST /api/bots/ada/wake': { status: 200, json: { ...session, name: 'Ada', bot: 'ada' } },
+    });
+    await page.goto('/#/bots');
+    const row = page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ });
+    const box = (await row.boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    const menu = page.getByRole('menu', { name: 'Ada menu' });
+    await expect(menu.getByRole('menuitem')).toHaveText(['Wake', 'Open profile']);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.screenshot({ path: 'test-results/bot-menu-longpress.png' });
+    await expect(page).toHaveURL(/#\/bots$/);
+    const woken = page.waitForRequest((r) => r.url().endsWith('/api/bots/ada/wake') && r.method() === 'POST');
+    await menu.getByRole('menuitem', { name: 'Wake' }).tap();
+    await woken;
+    expect(errors).toEqual([]);
+  });
+});

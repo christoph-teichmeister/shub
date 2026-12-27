@@ -2,16 +2,19 @@
   import type { Bot } from '../../../../../shared/api.ts';
   import { avatarSrc, BOT_STATE_LABEL, type BotLook, type BotState } from '../../bots.ts';
   import { chatTime } from '../../format.ts';
+  import { longPress } from '../../longPress.ts';
   import { clock } from '../../stores/clock.svelte.ts';
   import Icon from '../Icon/Icon.svelte';
 
   interface Props {
     bots: { bot: Bot; state: BotState; look?: BotLook; project?: string }[];
     onopen: (bot: Bot) => void;
+    /** Right click or long press on a bot. */
+    onmenu?: (bot: Bot, at: { x: number; y: number }) => void;
     /** Slug of the bot that is open. */
     selected?: string;
   }
-  let { bots, onopen, selected }: Props = $props();
+  let { bots, onopen, onmenu, selected }: Props = $props();
 
   // Sleeping bots go last, under their own heading; the order within each part stays.
   const ordered = $derived(bots.toSorted((a, b) => Number(a.state === 'asleep') - Number(b.state === 'asleep')));
@@ -27,6 +30,8 @@
         class="bot {state}"
         class:unread={bot.unread}
         onclick={() => onopen(bot)}
+        oncontextmenu={onmenu ? (e) => (e.preventDefault(), onmenu(bot, { x: e.clientX, y: e.clientY })) : undefined}
+        {@attach longPress((at) => onmenu?.(bot, at))}
         aria-current={bot.slug === selected ? 'page' : undefined}
       >
         {#if bot.avatar}<img src={avatarSrc(bot.avatar, look ?? '')} alt="" />{:else}<span class="fallback"
@@ -85,6 +90,14 @@
     font-size: var(--text-md);
     text-align: left;
     cursor: pointer;
+  }
+
+  /* A long press is the menu, not a text selection. */
+  @media (pointer: coarse) {
+    .bot {
+      -webkit-touch-callout: none;
+      user-select: none;
+    }
   }
 
   .bot:hover,
