@@ -32,9 +32,9 @@ export function livePaneShells(panePid: () => number): number {
   }
 }
 
-/** Is Claude's input box on screen and empty? From `capture-pane -p -e`; dim text is a placeholder. False whenever
- *  the box is not there (a dialog, a menu, bash mode): then nothing may be assumed. */
-export function emptyInput(screen: string): boolean {
+/** The text in Claude's input box, or null when the box is not there (a dialog, a menu, bash mode). From
+ *  `capture-pane -p`, with or without `-e`; dim text is a placeholder. */
+function inputText(screen: string): string | null {
   const lines = screen
     .replace(/\x1b\[2m[^\x1b\n]*/g, '')
     .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;:?]*[a-zA-Z]/g, '')
@@ -42,5 +42,10 @@ export function emptyInput(screen: string): boolean {
   const rule = (line: string | undefined) => !!line?.startsWith('───');
   const top = lines.findLastIndex((line, i) => line.startsWith('❯') && rule(lines[i - 1]));
   const bottom = lines.findIndex((line, i) => i > top && rule(line));
-  return top >= 0 && bottom > top && !lines.slice(top, bottom).join('').slice(1).trim();
+  return top >= 0 && bottom > top ? lines.slice(top, bottom).join('').slice(1).trim() : null;
 }
+
+export const hasInputBox = (screen: string): boolean => inputText(screen) !== null;
+
+/** Is Claude's input box on screen and empty? False whenever the box is not there: then nothing may be assumed. */
+export const emptyInput = (screen: string): boolean => inputText(screen) === '';

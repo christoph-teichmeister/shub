@@ -840,6 +840,7 @@ export const ROUTE_LEVELS: Partial<Record<keyof typeof ROUTES, DeviceLevel>> = {
   sessionPermission: 'prompts', // the open permission dialog as text
   sessionPermissionAnswer: 'prompts', // one of its option digits; 409 when the dialog changed
   sessionTyping: 'prompts',
+  sessionAnswer: 'prompts', // prompts: options only, no own text
   sessionKeys: 'prompts', // prompts: named keys and single digits only, see sessions
   // A browser just approved here joins at Prompts; the real gate is the join mark set by that approval (server/group).
   groupJoinOffer: 'prompts',
@@ -1051,6 +1052,7 @@ export const ROUTES = {
   sessionCommand: 'POST /api/sessions/:id/command', // { index, command?, action: 'run' | 'dismiss' } pendingCommands; 409 when command is no longer at index
   sessionChoice: 'POST /api/sessions/:id/choice', // { index, choice } pendingChoices; 409 when choice is no longer at index
   sessionTyping: 'POST /api/sessions/:id/typing', // someone types in this bot's chat box: hold its auto /compact back
+  sessionAnswer: 'POST /api/sessions/:id/answer', // { summary, answers: QuestionAnswer[] }; 409 = use the terminal
   sessionKeys: 'POST /api/sessions/:id/keys', // { keys: "1" | "Escape" | ... } phone quick keys
   sessionPermission: 'GET /api/sessions/:id/permission', // { dialog: PermissionDialog | null } read off the terminal
   sessionPermissionAnswer: 'POST /api/sessions/:id/permission', // { key, text }; 409 when the dialog no longer reads `text`
@@ -1172,6 +1174,13 @@ export interface AskedQuestion {
   options: string[];
   /** Same order as `options`, '' where one has none; absent when none has. */
   descriptions?: string[];
+}
+
+export interface QuestionAnswer {
+  /** Option indexes, from 0. */
+  picked: number[];
+  /** Own text ("Type something"). */
+  other?: string;
 }
 
 /** One line of the phone chat view. A tool message is updated in place (same id) when its result arrives. */

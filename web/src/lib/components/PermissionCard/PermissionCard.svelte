@@ -10,7 +10,7 @@
   /** `children`: a question's own form, which then replaces the dialog. */
   let { session, href, children }: { session: Session; href: string; children?: Snippet } = $props();
 
-  const question = $derived(!!session.pendingPermission?.questions);
+  const question = $derived(session.pendingPermission?.tool === 'AskUserQuestion');
   const project = $derived(app.projects.find((p) => p.id === session.projectId)?.name);
   let dialog = $state<PermissionDialog | null>(null);
   let seen = $state(false);
@@ -56,8 +56,11 @@
       <span class="project">{project ? `${project} · ` : ''}needs you</span>
       <a {href}>Open session</a>
     </header>
-    {#if question}
+    {#if question && session.pendingPermission?.questions}
       {@render children?.()}
+    {:else if question}
+      <p class="text">{session.pendingPermission?.summary}</p>
+      <p class="text">This question can't be answered here: open the session and answer in the terminal.</p>
     {:else}
       <p class="text">
         {dialog?.text ?? `${session.pendingPermission?.tool} · ${session.pendingPermission?.summary}`}

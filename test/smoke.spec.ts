@@ -946,7 +946,9 @@ test('phone answers a single-select question with one tap', async ({ page }) => 
   const { errors, calls } = await mockApi(page, { '/api/sessions': [asking] });
   await page.goto('/#/');
   await page.getByRole('group', { name: 'Answer' }).getByRole('button', { name: 'Checkout' }).click();
-  await expect.poll(() => calls.find((c) => c.path === '/api/sessions/s1/keys')?.body).toEqual({ keys: ['2'] });
+  await expect
+    .poll(() => calls.find((c) => c.path === '/api/sessions/s1/answer')?.body)
+    .toEqual({ summary, answers: [{ picked: [1] }] });
   expect(errors).toEqual([]);
 });
 
@@ -996,7 +998,7 @@ for (const [view, width] of [
     expect(errors).toEqual([]);
   });
 
-test('phone answers a two-question form: digit, toggled digits, Right, then Submit', async ({ page }) => {
+test('phone answers a two-question form with options and own text in one request', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const asking = {
     ...session,
@@ -1016,12 +1018,12 @@ test('phone answers a two-question form: digit, toggled digits, Right, then Subm
   await form.getByRole('button', { name: 'B', exact: true }).click();
   await form.getByRole('button', { name: /X/ }).click();
   await form.getByRole('button', { name: /Z/ }).click();
+  await form.getByRole('textbox', { name: 'Your own answer' }).fill('W 1');
   await form.getByRole('button', { name: 'Send answers' }).click();
   await expect
-    .poll(() =>
-      calls.filter((c) => c.path === '/api/sessions/s1/keys').map((c) => (c.body as { keys: string[] }).keys[0]),
-    )
-    .toEqual(['2', '1', '3', 'Right', '1']);
+    .poll(() => calls.find((c) => c.path === '/api/sessions/s1/answer')?.body)
+    .toEqual({ summary: 'Q1? (A / B) +1 more', answers: [{ picked: [1] }, { picked: [0, 2], other: 'W 1' }] });
+  expect(calls.filter((c) => c.path === '/api/sessions/s1/keys')).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -2688,9 +2690,9 @@ test('a tapped answer sends no second digit once the question is gone', async ({
     events = ws;
     ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
   });
-  // The server drops the question as soon as the digit arrives, while the form is still sending.
-  await page.route('**/api/sessions/b1/keys', async (r) => {
-    calls.push({ method: 'POST', path: '/api/sessions/b1/keys', body: r.request().postDataJSON(), origin: '' });
+  // The server drops the question as soon as the answer arrives, while the form is still sending.
+  await page.route('**/api/sessions/b1/answer', async (r) => {
+    calls.push({ method: 'POST', path: '/api/sessions/b1/answer', body: r.request().postDataJSON(), origin: '' });
     const answered = { ...asking, status: 'working', pendingPermission: null };
     events!.send(JSON.stringify({ type: 'session.updated', session: answered }));
     await r.fulfill({ json: { ok: true } });
@@ -2699,8 +2701,7 @@ test('a tapped answer sends no second digit once the question is gone', async ({
   await openBotChat(page);
   await page.getByRole('group', { name: 'Answer' }).getByRole('button', { name: 'Checkout' }).click();
   await expect(page.getByRole('group', { name: 'Answer' })).toHaveCount(0);
-  await page.waitForTimeout(500); // the form pauses 150 ms between keys
-  expect(calls.filter((c) => c.path === '/api/sessions/b1/keys').map((c) => c.body)).toEqual([{ keys: ['2'] }]);
+  expect(calls.filter((c) => c.path === '/api/sessions/b1/answer')).toHaveLength(1);
 });
 
 test('a chat stays at the end while its content grows, and clicking it again goes back there', async ({ page }) => {

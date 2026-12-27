@@ -6,7 +6,18 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HttpError } from '../api/router.ts';
 
-export const NAMED_KEYS = new Set(['Escape', 'C-c', 'Up', 'Down', 'PageUp', 'PageDown', 'Tab', 'Enter']);
+export const NAMED_KEYS = new Set([
+  'Escape',
+  'C-c',
+  'Up',
+  'Down',
+  'PageUp',
+  'PageDown',
+  'Tab',
+  'Enter',
+  'Left',
+  'Right',
+]);
 const LITERAL_MAX = 2000;
 const TEXT_PASTE_MAX = 1024 * 1024;
 export const FILE_PASTE_MAX = 500 * 1024 * 1024;
