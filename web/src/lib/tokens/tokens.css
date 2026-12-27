@@ -34,6 +34,13 @@
   --on-stage: #fff;
   --stage-shade: #000;
   --stage-fallback: #52648c;
+  /* A bot's desk in pixels: wood and paper. */
+  --desk-wood: #a87448;
+  --desk-wood-light: #c08a5a;
+  --desk-wood-dark: #6d4527;
+  --desk-paper: #f3ecd9;
+  --desk-ink: #a39c88;
+  --pixel: 3px;
   --svc-python: #3776ab;
   --svc-python-fg: #ffe873;
   --svc-postgres: #336791;

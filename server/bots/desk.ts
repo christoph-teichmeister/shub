@@ -2,7 +2,7 @@
 // it is only ever parsed into data here; the app renders the sections as elements (no HTML, http and mailto links).
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BotDecision, BotDesk } from '../../shared/api.ts';
+import type { BotDecision, BotDesk, BotTodo } from '../../shared/api.ts';
 
 export const DECISIONS_MAX = 3;
 const DESK_MAX = 200_000;
@@ -18,6 +18,21 @@ function decision(line: string): BotDecision | null {
   const parts = /\s\/\s/.test(list) ? list.split(/\s+\/\s+/) : list.split('/');
   const choices = parts.map((c) => c.trim()).filter(Boolean);
   return choices.length > 1 ? { question, choices, advice: '' } : null;
+}
+
+/** `- <what>` under "## Zu tun", indented lines below say more; a ticked box is done. */
+function todoList(lines: string[]): BotTodo[] {
+  const todos: BotTodo[] = [];
+  let open: BotTodo | undefined;
+  for (const line of lines) {
+    const item = /^[-*]\s+(?:\[([ xX])\]\s+)?(.*\S)\s*$/.exec(line);
+    if (item) {
+      open = item[1]?.trim() ? undefined : { text: item[2], note: '' };
+      if (open) todos.push(open);
+    } else if (open && /^\s+\S/.test(line)) open.note = `${open.note}\n${line.trim()}`.trim();
+    else if (line.trim()) open = undefined;
+  }
+  return todos;
 }
 
 export function parseDesk(text: string): BotDesk {
@@ -47,10 +62,15 @@ export function parseDesk(text: string): BotDesk {
     updated,
     decisions,
     notes: body(rest),
+    todos: todoList(sections['Zu tun'] ?? []),
     prepared: body(sections['Vorbereitet']),
     working: body(sections['In Arbeit']),
   };
 }
+
+/** What the badges count: decisions, and to-dos the user did not put off. */
+export const openCount = (desk: BotDesk | null): number =>
+  desk ? desk.decisions.length + desk.todos.filter((t) => !t.later).length : 0;
 
 /** null when there is no desk yet; a symlink or a huge file counts as none. */
 export function readDesk(dir: string): BotDesk | null {

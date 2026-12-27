@@ -168,8 +168,8 @@
     flex: none;
     padding: 0 var(--space-1-5);
     border-radius: var(--radius-pill);
-    background: var(--status-needs-you-bg);
-    color: var(--status-needs-you-fg);
+    background: var(--raised);
+    color: var(--fg-2);
     font-size: var(--text-xs);
   }
 

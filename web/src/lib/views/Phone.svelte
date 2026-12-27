@@ -542,7 +542,7 @@
     <a class="bots-entry" href={href('bots')}>
       <Icon name="sparkle" />
       <span class="grow">Bots</span>
-      {#if bots.decisions}<StatusBadge text="{bots.decisions} open" tone="needs-you" />{/if}
+      {#if bots.decisions}<StatusBadge text="{bots.decisions} open" />{/if}
       {#if bots.unread}<span class="bots-dot" role="img" aria-label="Something new"></span>{/if}
       <Icon name="chevron-right" size="sm" />
     </a>

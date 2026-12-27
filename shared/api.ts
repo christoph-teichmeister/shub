@@ -358,7 +358,7 @@ export interface Bot {
   unread?: string;
   /** The newest message of its chat or report, either way; `own`: the user wrote it. Missing on an older server. */
   last?: BotMessage;
-  /** Open questions on its desk. */
+  /** Open entries on its desk: decisions, and to-dos not put off. */
   decisions: number;
   /** Another host has a newer chat of this bot: that is its one chat, to be taken over here. */
   elsewhere?: { claudeSessionId: string; host: string };
@@ -374,6 +374,15 @@ export interface BotDecision {
   advice: string;
 }
 
+/** One entry under "## Zu tun" of a bot's desk.md: something only the user can do. */
+export interface BotTodo {
+  text: string;
+  /** The indented lines below. */
+  note: string;
+  /** The user put it off (kept by this machine, not in desk.md). */
+  later?: boolean;
+}
+
 /** A bot's desk.md, taken apart. The strings are Markdown that may quote strangers. */
 export interface BotDesk {
   /** The "Stand:" line. */
@@ -381,6 +390,7 @@ export interface BotDesk {
   decisions: BotDecision[];
   /** Whatever else stands under "Für dich". */
   notes: string;
+  todos: BotTodo[];
   prepared: string;
   working: string;
 }
@@ -1039,7 +1049,7 @@ export const ROUTES = {
   bots: 'GET /api/bots', // -> Bot[]
   botCreate: 'POST /api/bots', // NewBot, writes the bot folder; user only
   botDesk: 'GET /api/bots/:slug/desk', // -> { desk: BotDesk | null }; user only
-  botTell: 'POST /api/bots/:slug/tell', // { text } (`shub bot tell`) or { question, choice }: typed into the bot's session; user only
+  botTell: 'POST /api/bots/:slug/tell', // { text } (`shub bot tell`), { question, choice } or { todo, choice: 'done' }: typed into the bot's session; { todo, choice: 'later' | 'back' } puts a to-do off or back; user only
   botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>: opened the chat; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // -> the new Session at once; the old one writes memory/handoff.md, then is closed; user only

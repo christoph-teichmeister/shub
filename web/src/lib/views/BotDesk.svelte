@@ -1,7 +1,8 @@
-<!-- A bot's desk, the right panel of its page: what waits for the user first (heartbeat report, desk.md's decisions),
-     then what it works on and the sessions it started. -->
+<!-- A bot's desk, the right panel of its page: the heartbeat report, then a pixel desk with three paper trays for
+     what desk.md holds (parked there, nothing waits on it), then the sessions it started. -->
 <script lang="ts">
   import type { BotDesk } from '../../../../shared/api.ts';
+  import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
   import Button from '../components/Button/Button.svelte';
   import Preview from '../components/NotesPanel/Preview.svelte';
   import SessionRow from '../components/SessionRow/SessionRow.svelte';
@@ -32,8 +33,20 @@
   let desk = $state<BotDesk | null>();
   let failed = $state('');
   let sending = $state(false);
-  // Answered here; the buttons stay off until the bot takes the question off its desk.
+  // Answered here; the buttons stay off until the bot takes the entry off its desk.
   let answered = $state<Record<string, string>>({});
+  let done = $state<Record<string, boolean>>({});
+  let tray = $state<'mine' | 'work' | 'ready'>('mine');
+
+  // The list items of a section; plain text counts as one.
+  const count = (md: string) => (md ? md.match(/^([-*]|\d+\.)\s/gm)?.length || 1 : 0);
+  const todos = $derived(desk?.todos ?? []);
+  const open = $derived((desk?.decisions.length ?? 0) + todos.filter((t) => !t.later).length);
+  const trays = $derived([
+    { id: 'mine', name: 'Für dich', count: open },
+    { id: 'work', name: 'In Arbeit', count: count(desk?.working ?? '') },
+    { id: 'ready', name: 'Fertig', count: count(desk?.prepared ?? '') },
+  ] as const);
 
   async function load() {
     try {
@@ -55,12 +68,13 @@
     return () => clearInterval(timer);
   });
 
-  async function answer(question: string, choice: string) {
+  async function tell(body: Record<string, string>, sent?: () => void) {
     sending = true;
     try {
-      await api('botTell', { params: { slug }, body: { question, choice } });
-      toast(`Sent to ${bot?.name ?? 'the bot'}`);
-      answered[question] = choice;
+      await api('botTell', { params: { slug }, body });
+      if (sent) toast(`Sent to ${bot?.name ?? 'the bot'}`);
+      sent?.();
+      if (!sent) await load();
     } catch (err) {
       // A newer chat elsewhere: the page offers to take that one over, not to resume ours.
       resumeRefused(err, bot?.elsewhere ? undefined : botSession(slug));
@@ -69,23 +83,30 @@
       sending = false;
     }
   }
+  const answer = (question: string, choice: string) => tell({ question, choice }, () => (answered[question] = choice));
+  const finish = (todo: string) => tell({ todo, choice: 'done' }, () => (done[todo] = true));
+  const park = (todo: string, choice: 'later' | 'back') => tell({ todo, choice });
 
   const when = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
 </script>
 
-{#snippet part(title: string, md: string)}
-  {#if md}
-    <section class="quiet" aria-label={title}>
-      <h2>{title}</h2>
-      <Preview {md} bare />
-    </section>
-  {/if}
+{#snippet text(md: string)}
+  {#each spans(md) as p, i (i)}{#if p.href}<a href={p.href} title={p.href} target="_blank" rel="noreferrer noopener"
+        >{p.text}</a
+      >{:else}{p.text}{/if}{/each}
+{/snippet}
+
+{#snippet part(title: string, lead: string, md: string, empty: string)}
+  <section aria-label={title}>
+    <h2>{lead}</h2>
+    {#if md}<div class="box"><Preview {md} bare /></div>{:else}<p class="muted">{empty}</p>{/if}
+  </section>
 {/snippet}
 
 <div class="desk">
   {#if bot?.report}
     {@const report = bot.report}
-    <section class="card report" aria-label="Heartbeat report">
+    <section class="box report" aria-label="Heartbeat report">
       <h2>Report · {when(report.at)}</h2>
       <!-- Plain text on purpose: it quotes what strangers wrote, so no links or images. -->
       <p>{report.text}</p>
@@ -100,37 +121,80 @@
   {:else if desk === null}
     <p class="muted">The desk is empty: the bot writes desk.md on its next run. Ask for one in the chat to start.</p>
   {:else}
-    <section class="mine" aria-label="Für dich">
-      <h2 class="lead">Für dich</h2>
-      {#each desk.decisions as d, n (n)}
-        <article class="card decision">
-          <!-- The bot may quote strangers: only http and mailto links, rendered as elements, target in the tooltip. -->
-          <p class="question" id="question-{n}">
-            {#each spans(d.question) as p, i (i)}{#if p.href}<a
-                  href={p.href}
-                  title={p.href}
-                  target="_blank"
-                  rel="noreferrer noopener">{p.text}</a
-                >{:else}{p.text}{/if}{/each}
-          </p>
-          {#if d.advice}<Preview md={d.advice} bare />{/if}
-          <div class="choices" role="group" aria-labelledby="question-{n}">
-            {#each d.choices as choice, i (i)}
-              <Button
-                size="sm"
-                variant={answered[d.question] === choice ? 'primary' : 'secondary'}
-                disabled={sending || d.question in answered}
-                onclick={() => answer(d.question, choice)}>{choice}</Button
-              >
-            {/each}
-          </div>
-        </article>
-      {/each}
-      {#if desk.notes}<div class="card"><Preview md={desk.notes} bare /></div>{/if}
-      {#if !desk.decisions.length && !desk.notes}<p class="muted">Nothing to decide.</p>{/if}
-    </section>
-    {@render part('In Arbeit', desk.working)}
-    {@render part('Vorbereitet', desk.prepared)}
+    <div class="stage">
+      <div class="scene">
+        <p class="bubble">{open ? 'Nichts blockiert. Die Zettel haben Zeit.' : 'Alles abgelegt. Nichts wartet.'}</p>
+        <BotAvatar {bot} />
+      </div>
+      <div class="table" role="group" aria-label="Ablagen">
+        {#each trays as t (t.id)}
+          <button type="button" class="tray" aria-pressed={tray === t.id} onclick={() => (tray = t.id)}>
+            <span class="stack" aria-hidden="true">
+              {#each { length: Math.min(t.count, 4) }, i (i)}<span class="sheet"></span>{/each}
+            </span>
+            <span class="crate" aria-hidden="true"></span>
+            <span class="tag">{t.name} · {t.count}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
+
+    {#if tray === 'mine'}
+      <section aria-label="Für dich">
+        {#if desk.decisions.length}<h2>Entscheiden, wenn du Zeit hast</h2>{/if}
+        {#each desk.decisions as d, n (n)}
+          <article class="box">
+            <!-- The bot may quote strangers: only http and mailto links, rendered as elements, target in the tooltip. -->
+            <p class="title" id="question-{n}">{@render text(d.question)}</p>
+            {#if d.advice}<Preview md={d.advice} bare />{/if}
+            <div class="choices" role="group" aria-labelledby="question-{n}">
+              {#each d.choices as choice, i (i)}
+                <Button
+                  size="sm"
+                  variant={answered[d.question] === choice ? 'primary' : 'secondary'}
+                  disabled={sending || d.question in answered}
+                  onclick={() => answer(d.question, choice)}>{choice}</Button
+                >
+              {/each}
+            </div>
+          </article>
+        {/each}
+        {#if todos.length}<h2>Für dich zu erledigen</h2>{/if}
+        {#each todos as t, n (n)}
+          <article class="box" class:later={t.later}>
+            <p class="title" id="todo-{n}">{@render text(t.text)}</p>
+            {#if t.note}<Preview md={t.note} bare />{/if}
+            <div class="choices" role="group" aria-labelledby="todo-{n}">
+              {#if t.later}
+                <span class="muted">Für später zurückgelegt</span>
+                <Button size="sm" variant="ghost" disabled={sending} onclick={() => park(t.text, 'back')}>
+                  Zurückholen
+                </Button>
+              {:else}
+                <Button size="sm" disabled={sending || done[t.text]} onclick={() => finish(t.text)}>Erledigt</Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={sending || done[t.text]}
+                  onclick={() => park(t.text, 'later')}>Später</Button
+                >
+              {/if}
+            </div>
+          </article>
+        {/each}
+        {#if desk.notes}<div class="box"><Preview md={desk.notes} bare /></div>{/if}
+        {#if !desk.decisions.length && !todos.length && !desk.notes}<p class="muted">Nichts für dich.</p>{/if}
+      </section>
+    {:else if tray === 'work'}
+      {@render part(
+        'In Arbeit',
+        `Daran arbeitet ${bot?.name ?? 'der Bot'}. Du musst nichts tun.`,
+        desk.working,
+        'Gerade nichts in Arbeit.',
+      )}
+    {:else}
+      {@render part('Vorbereitet', 'Vorbereitet, zum Ansehen', desk.prepared, 'Noch nichts vorbereitet.')}
+    {/if}
   {/if}
 
   {#if crew.length}
@@ -167,10 +231,11 @@
     gap: var(--space-2);
   }
 
-  /* A choice can be a whole sentence. */
+  /* A choice can be a whole sentence; corners are square, like everything on the desk. */
   .choices :global(button) {
     height: auto;
-    min-height: var(--size-control-sm);
+    min-height: var(--size-touch);
+    border-radius: 0;
     white-space: normal;
     text-align: left;
   }
@@ -181,69 +246,142 @@
   }
 
   h2 {
-    font-size: var(--text-base);
-  }
-
-  .lead {
-    font-size: var(--text-xl);
-  }
-
-  section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-
-  .card {
-    padding: var(--space-3);
-    border: var(--hairline) solid var(--line);
-    border-radius: var(--radius-lg);
-    background: var(--panel);
-    overflow-wrap: anywhere;
-  }
-
-  /* What the user has to read and decide is the largest text of the desk. */
-  .mine .card,
-  .mine .card :global(.preview) {
-    font-size: var(--text-lg);
-  }
-
-  .quiet {
-    padding-top: var(--space-3);
-    border-top: var(--hairline) solid var(--line);
-  }
-
-  .quiet h2 {
     font-size: var(--text-xs);
     text-transform: uppercase;
     letter-spacing: var(--tracking-label);
     color: var(--muted);
   }
 
-  article {
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .stage {
+    background: var(--raised);
+  }
+
+  .scene {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-6) 0 var(--space-3);
+
+    --bot-size: var(--size-phone-key);
+  }
+
+  .bubble {
+    margin-bottom: var(--space-2);
+    padding: var(--space-2) var(--space-2-5);
+    background: var(--fg);
+    color: var(--bg);
+    box-shadow: var(--pixel) var(--pixel) 0 var(--primary);
+    font-size: var(--text-md);
+  }
+
+  .table {
+    display: flex;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    background: var(--desk-wood);
+    border-top: var(--space-1-5) solid var(--desk-wood-light);
+    border-bottom: var(--space-2-5) solid var(--desk-wood-dark);
+  }
+
+  .tray {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 0;
+    padding: var(--space-1);
+    border: var(--pixel) dashed transparent;
+    background: none;
+    cursor: pointer;
+  }
+
+  .tray[aria-pressed='true'] {
+    border-color: var(--on-stage);
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    width: 100%;
+    min-height: var(--size-control-lg);
+  }
+
+  /* A sheet seen from the edge: paper with a line of writing. */
+  .sheet {
+    width: 70%;
+    height: var(--space-2);
+    margin-top: var(--space-0-5);
+    border-bottom: var(--pixel) solid var(--desk-ink);
+    background: var(--desk-paper);
+    transition: translate var(--duration-fast) steps(3);
+  }
+
+  .tray:is(:hover, :focus-visible) .sheet:nth-child(odd) {
+    translate: var(--space-1) calc(-1 * var(--space-1));
+  }
+
+  .tray:is(:hover, :focus-visible) .sheet:nth-child(even) {
+    translate: calc(-1 * var(--space-1)) calc(-1 * var(--space-0-5));
+  }
+
+  .crate {
+    width: 90%;
+    height: var(--space-3);
+    border: var(--pixel) solid var(--desk-wood-dark);
+    border-top: 0;
+    background: var(--desk-wood-light);
+  }
+
+  .tag {
+    max-width: 100%;
+    margin-top: var(--space-1);
+    padding: var(--space-0-5) var(--space-1);
+    background: var(--brand-on-tile);
+    color: var(--on-stage);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+    font-weight: var(--weight-semibold);
+  }
+
+  /* A slip on the desk, not the chat's question: neutral, square, with a hard pixel shadow. */
+  .box {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+    padding: var(--space-3);
+    border: var(--pixel) solid var(--line-strong);
+    background: var(--panel);
+    box-shadow: var(--pixel) var(--pixel) 0 var(--shadow);
+    overflow-wrap: anywhere;
+  }
+
+  .later {
+    border-style: dashed;
+    box-shadow: none;
+    color: var(--muted);
   }
 
   a {
-    color: var(--primary);
-  }
-
-  .report,
-  .decision {
-    border-color: var(--status-needs-you);
+    color: var(--link);
   }
 
   .report p {
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
 
-  .question {
+  .title {
+    font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
-    overflow-wrap: anywhere;
   }
 
   .muted {

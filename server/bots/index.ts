@@ -22,7 +22,7 @@ import {
   readBot,
   writeNote,
 } from './files.ts';
-import { readDesk } from './desk.ts';
+import { openCount, readDesk } from './desk.ts';
 import { botProfile, createBot, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
 import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } from './heartbeat.ts';
 
@@ -131,8 +131,37 @@ export function create(
     return running;
   }
 
-  /** `shub bot tell` text, or the answer to a question that still stands on the desk. */
-  function said(slug: string, body: { text?: unknown; question?: unknown; choice?: unknown }): string {
+  type Told = { text?: unknown; question?: unknown; todo?: unknown; choice?: unknown };
+  const changedDesk = () => new HttpError(409, 'the desk changed meanwhile: look again');
+
+  /** The desk with the to-dos the user put off marked. */
+  function deskOf(slug: string, dir: string) {
+    const desk = readDesk(dir);
+    const later = new Set(readState(ctx.paths.stateDir, slug).later);
+    for (const t of desk?.todos ?? []) if (later.has(t.text)) t.later = true;
+    return desk;
+  }
+
+  /** "Später" and back again: the bot is not woken for it, the to-do stays on its desk. */
+  function park(slug: string, todo: unknown, later: boolean): void {
+    const todos = deskOf(slug, bot(slug).dir)?.todos ?? [];
+    const found = todos.find((t) => t.text === todo);
+    if (!found) throw changedDesk();
+    found.later = later;
+    writeState(ctx.paths.stateDir, slug, {
+      ...readState(ctx.paths.stateDir, slug),
+      later: todos.filter((t) => t.later).map((t) => t.text),
+    });
+    changed();
+  }
+
+  /** `shub bot tell` text, or the answer to a question or to-do that still stands on the desk. */
+  function said(slug: string, body: Told): string {
+    if (body.todo !== undefined) {
+      const found = readDesk(bot(slug).dir)?.todos.find((t) => t.text === body.todo);
+      if (!found || body.choice !== 'done') throw changedDesk();
+      return `Erledigt am Desk: "${found.text}"`;
+    }
     if (typeof body.question !== 'string') {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (!text || text.length > 4000) throw new HttpError(400, 'a call-in has 1 to 4000 characters');
@@ -140,8 +169,7 @@ export function create(
       return `Zuruf: ${text}`;
     }
     const found = readDesk(bot(slug).dir)?.decisions.find((d) => d.question === body.question);
-    if (!found || !found.choices.includes(body.choice as string))
-      throw new HttpError(409, 'the desk changed meanwhile: look again');
+    if (!found || !found.choices.includes(body.choice as string)) throw changedDesk();
     return `Antwort vom Desk auf "${found.question}": ${body.choice}`;
   }
 
@@ -377,7 +405,7 @@ export function create(
             report: readState(ctx.paths.stateDir, b.slug).report,
             unread: readState(ctx.paths.stateDir, b.slug).unread,
             last: lastOf(b.slug),
-            decisions: readDesk(b.dir)?.decisions.length ?? 0,
+            decisions: openCount(deskOf(b.slug, b.dir)),
             sessionIds: services.sessions.idsOfBot(b.slug),
             elsewhere: elsewhere(b.slug),
           }));
@@ -391,12 +419,16 @@ export function create(
         });
         router.add(ROUTES.botDesk, (req) => {
           requireUser(req.caller);
-          return { desk: readDesk(bot(req.params.slug).dir) };
+          const { slug, dir } = bot(req.params.slug);
+          return { desk: deskOf(slug, dir) };
         });
         router.add(ROUTES.botTell, async (req) => {
           requireUser(req.caller);
           const { slug } = bot(req.params.slug);
-          await tell(slug, req.caller.id, said(slug, (await req.json<object | null>()) ?? {}));
+          const body: Told = (await req.json<object | null>()) ?? {};
+          if (body.todo !== undefined && (body.choice === 'later' || body.choice === 'back'))
+            park(slug, body.todo, body.choice === 'later');
+          else await tell(slug, req.caller.id, said(slug, body));
           return { ok: true };
         });
         router.add(ROUTES.botWake, (req) => {

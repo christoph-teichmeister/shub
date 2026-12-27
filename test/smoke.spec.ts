@@ -2624,6 +2624,7 @@ for (const [device, size] of [
         },
       ],
       notes: '',
+      todos: [{ text: 'Upload the menu photo', note: 'Landscape is fine.' }],
       prepared: '- [notes](https://example.com/notes) <img src=x onerror=alert(1)> [bad](javascript:alert(1))',
       working: '- reading the logs',
     };
@@ -2665,17 +2666,25 @@ for (const [device, size] of [
       await expect(page.getByRole('complementary')).toHaveCount(0);
       await page.getByRole('button', { name: /^Desk/ }).click();
     }
-    await expect(page.getByRole('heading', { name: 'Für dich' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Für dich zu erledigen' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'the draft' })).toHaveAttribute('href', 'https://example.com/draft');
     const members = page.getByRole('region', { name: 'Crew' }).getByRole('link');
     await expect(members).toHaveText([/Read the logs/, /Tidy up/]);
     await expect(members.first()).toHaveAttribute('href', /c1/);
-    // Quoted text stays text: no element of its own, no script link.
-    await expect(page.locator('main img[src="x"], main a[href^="javascript"]')).toHaveCount(0);
     await page.screenshot({ path: `test-results/desk-${device}.png` });
+    // The trays open with the keyboard too.
+    await page.getByRole('button', { name: /^Fertig · 1/ }).press('Enter');
+    await expect(page.getByRole('link', { name: 'notes' })).toBeVisible();
+    // Quoted text stays text: no element of its own, no script link.
+    await expect(page.locator('img[src="x"], a[href^="javascript"]')).toHaveCount(0);
+    await page.screenshot({ path: `test-results/desk-ready-${device}.png` });
+    await page.getByRole('button', { name: /^Für dich · 2/ }).click();
+    await page.getByRole('button', { name: 'Erledigt' }).click();
+    await expect(page.getByRole('button', { name: 'Später' })).toBeDisabled();
     await page.getByRole('button', { name: 'Ship', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Wait', exact: true })).toBeDisabled();
     expect(calls.filter((c) => c.path === '/api/bots/ada/tell').map((c) => c.body)).toEqual([
+      { todo: 'Upload the menu photo', choice: 'done' },
       { question: desk.decisions[0]!.question, choice: 'Ship' },
     ]);
   });
@@ -3600,7 +3609,7 @@ test('switching bots keeps the columns filled and in place while the next one lo
   await page.goto('/#/bot/ada');
   await page.getByRole('button', { name: 'Profile of ada' }).click();
   await expect(page.locator('.left .tabs')).toBeVisible();
-  await expect(page.getByText('Nothing to decide.')).toBeVisible();
+  await expect(page.getByText('Nichts für dich.')).toBeVisible();
   await expect(page.getByRole('log').getByText('Hi')).toBeVisible();
   // Every frame of the switch: nothing of the three columns may be missing or a different height.
   const worst = await page.evaluate(async () => {

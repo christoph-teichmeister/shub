@@ -525,7 +525,7 @@
       <a href={lastView.sessions} aria-current={botView ? undefined : 'page'}>Sessions</a>
       <a href={botsHref} aria-current={botView ? 'page' : undefined}>
         Bots
-        {#if bots.decisions}<StatusBadge text={String(bots.decisions)} tone="needs-you" />{/if}
+        {#if bots.decisions}<StatusBadge text={String(bots.decisions)} />{/if}
         {#if bots.unread}<span class="bots-dot" role="img" aria-label="Something new"></span>{/if}
       </a>
     </nav>
