@@ -1,7 +1,16 @@
 // A bot on disk: <botsDir>/<slug>/bot.json {name, project, avatar, color, heartbeat}, bot.md (role and rules) and memory/.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, extname, join, resolve, sep } from 'node:path';
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_BOT_HOURS, WEEKDAYS, type BotHours, type Config } from '../../shared/api.ts';
 import { expandHome } from '../config/index.ts';
 
@@ -17,6 +26,8 @@ export interface BotFolder {
   heartbeat?: BotHeartbeat;
   /** When it works on its own; the default when bot.json has none. */
   hours?: BotHours;
+  /** As written in bot.json: more folders its unattended run may read, see readFolders. */
+  readFolders?: string[];
 }
 
 export interface BotHeartbeat {
@@ -76,7 +87,7 @@ export function readBot(dir: string, slug: string): BotFolder | null {
   if (!SLUG.test(slug)) return null;
   const folder = join(dir, slug);
   try {
-    const { name, project, avatar, color, heartbeat, hours } = JSON.parse(
+    const { name, project, avatar, color, heartbeat, hours, readFolders } = JSON.parse(
       readFileSync(join(folder, 'bot.json'), 'utf8'),
     );
     if (typeof name !== 'string' || !name.trim() || typeof project !== 'string' || !project) return null;
@@ -89,10 +100,36 @@ export function readBot(dir: string, slug: string): BotFolder | null {
       ...(typeof avatar === 'string' && { avatar }),
       ...(typeof color === 'string' && COLOR.test(color) && { color }),
       ...(parseHeartbeat(heartbeat) && { heartbeat: parseHeartbeat(heartbeat) }),
+      ...(Array.isArray(readFolders) && { readFolders: readFolders.filter((f) => typeof f === 'string') }),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * The real paths of the bot's `readFolders` an unattended run may get. Each is absolute or starts with "~/" and,
+ * links resolved, is an existing folder below the home folder with no hidden or secrets folder on the way (keys and
+ * tokens live there). Anything else is left out.
+ */
+export function readFolders(bot: BotFolder, home = homedir()): string[] {
+  const folders = (bot.readFolders ?? []).flatMap((entry) => {
+    const path = expandHome(entry, home);
+    try {
+      if (isAbsolute(path)) {
+        const real = realpathSync(path);
+        const parts = relative(realpathSync(home), real).split(sep);
+        // ".." and "" (the home folder itself, or outside it) are refused with the hidden names.
+        const open = parts.every((p) => p && !p.startsWith('.') && !/^(secrets?|credentials.*)$/i.test(p));
+        if (open && !isAbsolute(parts[0]) && statSync(real).isDirectory()) return [real];
+      }
+    } catch {
+      // missing, or not readable
+    }
+    console.error(`shub: bot "${bot.slug}" may not read ${entry}: left out`);
+    return [];
+  });
+  return [...new Set(folders)];
 }
 
 export function listBots(dir: string): BotFolder[] {
