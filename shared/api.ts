@@ -360,6 +360,8 @@ export interface Bot {
   last?: BotMessage;
   /** Open questions on its desk. */
   decisions: number;
+  /** Another host has a newer chat of this bot: that is its one chat, to be taken over here. */
+  elsewhere?: { claudeSessionId: string; host: string };
   /** Every session that was ever this bot's, closed ones too: what they started is its crew. */
   sessionIds?: string[];
 }
@@ -456,6 +458,9 @@ export interface Session {
   claudeSessionId: string | null;
   /** The host that took this paused conversation over: resume here needs a take over, a fork always works. */
   movedTo?: string;
+  /** A bot had a chat on two devices and shows the newer one: the other, to open as a copy. `replaced`: it was
+   *  this machine's chat, else it is `host`'s. */
+  otherChat?: { claudeSessionId: string; host: string; replaced: boolean };
   /** "inherit" until the first hook reports the mode Claude actually runs in. */
   permissionMode: LaunchPermissionMode;
   /** "chris" or "session:<id>" or "plugin:<name>". */

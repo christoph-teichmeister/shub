@@ -37,10 +37,12 @@
     loadBots,
     openBot,
     openedChat,
+    openOtherChat,
     readReport,
     sessionHref,
     startSession,
     ui,
+    upsert,
   } from '../stores/state.svelte.ts';
   import { store } from '../stored.ts';
   import BotDesk from './BotDesk.svelte';
@@ -74,6 +76,22 @@
     side = null;
     waking = false;
   });
+
+  async function takeChat() {
+    const other = bot?.elsewhere;
+    if (!bot?.projectId || !other) return;
+    waking = true;
+    const next = await startSession({
+      projectId: bot.projectId,
+      kind: 'claude',
+      name: bot.name,
+      resumeClaudeSessionId: other.claudeSessionId,
+      takeOver: true,
+    });
+    if (next) upsert(app.sessions, next);
+    await loadBots();
+    waking = false;
+  }
 
   async function wake() {
     if (!bot) return;
@@ -136,7 +154,26 @@
         <p class="muted">Loading…</p>
       {:else if !bot}
         <EmptyState title="No such bot" body="Pick one in the list." />
+      {:else if bot.elsewhere}
+        <BotPrompts {slug} />
+        <EmptyState
+          title="{bot.name} chats on {bot.elsewhere.host}"
+          body="It has one chat across your machines. Take over continues it here and stops it there."
+        >
+          <Button variant="primary" disabled={waking || !bot.projectId} onclick={takeChat}>Take over</Button>
+        </EmptyState>
       {:else if session && session.status !== 'paused'}
+        {#if session.otherChat}
+          {@const other = session.otherChat}
+          <p class="other-chat">
+            {other.replaced
+              ? `The newer chat from ${other.host} goes on here.`
+              : `${other.host} has an older chat too.`}
+            <Button size="sm" variant="ghost" onclick={() => void openOtherChat(session)}>
+              {other.replaced ? 'Open the one from here' : 'Open it'}
+            </Button>
+          </p>
+        {/if}
         <div class="chat">
           {#key session.id}
             <ChatView {session} bot={chatBot(session, app.bots)}>
@@ -192,6 +229,18 @@
 {/if}
 
 <style>
+  .other-chat {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+
   /* Chat and desk two thirds to one; with the profile open, thirds. The chat alone (narrow) takes the whole width. */
   .bot-page {
     display: grid;

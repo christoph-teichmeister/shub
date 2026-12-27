@@ -197,6 +197,21 @@ export async function resumeSession(s: Session): Promise<void> {
   await api('sessionResume', { params: { id: s.id } }).catch((err: unknown) => resumeRefused(err, s));
 }
 
+/** A copy of the bot chat that is not shown, in a session of its own (the bot keeps one chat). */
+export async function openOtherChat(s: Session): Promise<void> {
+  if (!s.otherChat) return;
+  show(
+    await startSession({
+      projectId: s.projectId,
+      kind: 'claude',
+      name: `${s.name} (other chat)`,
+      cwd: s.cwd,
+      resumeClaudeSessionId: s.otherChat.claudeSessionId,
+      fork: true,
+    }),
+  );
+}
+
 /** The session a bot's page shows: its newest one. */
 export const botSession = (slug: string) =>
   app.sessions.filter((s) => s.bot === slug && !s.parentId && s.status !== 'exited').at(-1);
@@ -498,7 +513,7 @@ export async function loadAll(): Promise<void> {
   app.ready = true;
 }
 
-function upsert<T extends { id: string }>(list: T[], item: T): void {
+export function upsert<T extends { id: string }>(list: T[], item: T): void {
   const i = list.findIndex((x) => x.id === item.id);
   if (i >= 0) list[i] = item;
   else list.push(item);

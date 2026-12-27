@@ -141,6 +141,8 @@ export interface Sessions {
   resume(id: string, actor: string, takeOver?: boolean): Session;
   /** Send the row again (movedTo follows the group). */
   refresh(id: string): void;
+  /** A bot had a chat on two devices: where the one not shown is. */
+  setOtherChat(id: string, other: NonNullable<Session['otherChat']>): void;
   isRunning(id: string): boolean;
   submitText(id: string, text: string): void;
   /** submitText, resuming a sleeping session first. */

@@ -20,6 +20,7 @@ const sessions: Session[] = [];
 const sent: string[] = [];
 const infos: string[] = [];
 const services = {
+  group: { list: () => [], hostId: 'here' },
   config: { get: () => ({ projects: [{ id: 'demo', name: 'demo', path: '/demo' }] }) },
   sessions: {
     list: () => sessions.filter((s) => s.status !== 'exited'),
