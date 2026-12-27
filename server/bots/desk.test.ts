@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { parseDesk, readDesk } from './desk.ts';
+import { openCount, parseDesk, readDesk } from './desk.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'shub-desk-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -43,6 +43,34 @@ test('the desk is split into decisions and sections', () => {
   // Desks written before keep a "Zurufe" section: it is left out.
   assert.ok(!JSON.stringify(desk).includes('tidy up'));
   assert.deepEqual(parseDesk('## Für dich\nNothing open.').decisions, []);
+});
+
+test('to-dos are their own list, apart from the decisions', () => {
+  const desk = parseDesk(
+    [
+      '## Für dich',
+      '- Ship it?',
+      '## Zu tun',
+      '- Upload the photo',
+      '  Landscape is fine.',
+      '',
+      '  - front door',
+      '- [ ] Confirm the mail (a/b)',
+      '- [x] Already done',
+      '  its note',
+      'Nothing else.',
+    ].join('\n'),
+  );
+  assert.equal(desk.decisions.length, 1);
+  assert.deepEqual(desk.todos, [
+    { text: 'Upload the photo', note: 'Landscape is fine.\n- front door' },
+    { text: 'Confirm the mail (a/b)', note: '' },
+  ]);
+  assert.equal(openCount(desk), 3);
+  desk.todos[0]!.later = true;
+  assert.equal(openCount(desk), 2);
+  // A desk from before has none.
+  assert.deepEqual(parseDesk('## Für dich\n- Ship it?').todos, []);
 });
 
 test('no desk, and a desk that is a link elsewhere, read as none', () => {

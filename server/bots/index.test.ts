@@ -1,3 +1,4 @@
+import type { BotDesk } from '../../shared/api.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -213,8 +214,26 @@ test('a new bot gets a plain folder, and the desk talks to its session', async (
     'Antwort vom Desk auf "Ship it?": Yes',
     'Antwort vom Desk auf "Ship it?": No',
   ]);
+  writeFileSync(join(root, 'bots', 'bo', 'desk.md'), '## Zu tun\n- Upload it\n');
+  const todos = async () => {
+    const found = router.match('GET', '/api/bots/bo/desk')!;
+    const req = { caller: { kind: 'user', id: 'user', rights: ['read'] }, params: found.params };
+    return ((await found.route.handler(req as never, undefined as never)) as { desk: BotDesk }).desk.todos;
+  };
+  sent.length = 0;
+  // "Später" stays with shub, "Erledigt" goes to the bot.
+  await post(ROUTES.botTell, 'bo', { todo: 'Upload it', choice: 'later' });
+  assert.equal((await todos())[0]!.later, true);
+  await post(ROUTES.botTell, 'bo', { todo: 'Upload it', choice: 'back' });
+  assert.equal((await todos())[0]!.later, undefined);
+  assert.deepEqual(sent, []);
+  await post(ROUTES.botTell, 'bo', { todo: 'Upload it', choice: 'done' });
+  assert.deepEqual(sent, ['Erledigt am Desk: "Upload it"']);
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { todo: 'Gone', choice: 'done' }), /changed/);
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { todo: 'Gone', choice: 'later' }), /changed/);
+
   sessions.at(-1)!.pendingPermission = { tool: 'Bash', summary: 'x' } as never;
-  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'Yes' }), /permission/);
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { todo: 'Upload it', choice: 'done' }), /permission/);
 });
 
 test('the bot list carries the last message of the chat, either way, and keeps it past the session', async () => {

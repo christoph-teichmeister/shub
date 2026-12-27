@@ -88,7 +88,7 @@ the same list behind "Bots"). One folder per bot, in `~/.config/shub/bots/` or t
   bot.json   {"name": "Ada", "project": "<project id, name or folder name>", "avatar": "ada.svg"}
   bot.md     who the bot is and what it may do
   memory/    Markdown files the bot writes and reads
-  desk.md    what the bot has for you: decisions, drafts, topics (with journal/ and work/ beside it)
+  desk.md    what the bot has for you: decisions, to-dos, drafts, topics (with journal/ and work/ beside it)
   checks/    scripts the heartbeat runs (optional)
 ```
 
