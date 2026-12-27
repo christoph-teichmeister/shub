@@ -1,0 +1,45 @@
+<script lang="ts">
+  // A bot's right-click menu in the chat list (sidebar, and the Bots page on the phone).
+  import type { Bot } from '../../../../shared/api.ts';
+  import Menu, { type MenuItem } from '../components/Menu/Menu.svelte';
+  import { api } from '../stores/api.ts';
+  import { go } from '../stores/router.svelte.ts';
+  import { app, openBot, openedChat } from '../stores/state.svelte.ts';
+  import { toastError } from '../stores/toasts.svelte.ts';
+
+  interface Props {
+    menu: { bot: Bot; x: number; y: number } | null;
+  }
+  let { menu = $bindable() }: Props = $props();
+
+  // The list may have reloaded since the click.
+  const bot = $derived(menu && (app.bots.find((b) => b.slug === menu!.bot.slug) ?? menu.bot));
+  const session = $derived(
+    app.sessions.filter((s) => s.bot === bot?.slug && !s.parentId && s.status !== 'exited').at(-1),
+  );
+  const awake = $derived(!!session && session.status !== 'paused');
+
+  const items = $derived<MenuItem[]>(
+    bot
+      ? [
+          awake
+            ? { id: 'sleep', label: 'Put to sleep' }
+            : { id: 'wake', label: 'Wake', disabled: !app.projects.some((p) => p.id === bot.projectId) },
+          { id: 'profile', label: 'Open profile' },
+          ...(bot.unread ? [{ id: 'read', label: 'Mark as read' }] : []),
+        ]
+      : [],
+  );
+
+  function select(id: string) {
+    if (!bot) return;
+    if (id === 'wake') void openBot(bot);
+    else if (id === 'sleep') void api('sessionPause', { params: { id: session!.id } }).catch(toastError);
+    else if (id === 'profile') go('bot', bot.slug, 'profile');
+    else if (id === 'read') void openedChat(bot.slug, bot.unread!);
+  }
+</script>
+
+{#if menu && bot}
+  <Menu label="{bot.name} menu" {items} x={menu.x} y={menu.y} onselect={select} onclose={() => (menu = null)} />
+{/if}

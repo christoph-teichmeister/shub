@@ -1,7 +1,7 @@
 <!-- The "New bot" form (#/bots); on the phone also the list of bots, which the desktop has in its sidebar. -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { NewBot } from '../../../../shared/api.ts';
+  import type { Bot, NewBot } from '../../../../shared/api.ts';
   import { botId, botRows } from '../bots.ts';
   import BotList from '../components/BotList/BotList.svelte';
   import Button from '../components/Button/Button.svelte';
@@ -9,6 +9,7 @@
   import IconButton from '../components/IconButton/IconButton.svelte';
   import SelectField from '../components/SelectField/SelectField.svelte';
   import TextField from '../components/TextField/TextField.svelte';
+  import BotMenu from './BotMenu.svelte';
   import { api } from '../stores/api.ts';
   import { go, href } from '../stores/router.svelte.ts';
   import { app, loadBots, ui } from '../stores/state.svelte.ts';
@@ -18,6 +19,7 @@
   // The id follows the name until it is typed by hand.
   let ownId = $state(false);
   let saving = $state(false);
+  let menu = $state<{ bot: Bot; x: number; y: number } | null>(null);
 
   const open = () => {
     ownId = false;
@@ -96,7 +98,12 @@
     {/if}
 
     {#if app.bots.length && ui.phone}
-      <BotList bots={botRows(app.bots, app.sessions, app.projects)} onopen={(bot) => go('bot', bot.slug)} />
+      <BotList
+        bots={botRows(app.bots, app.sessions, app.projects)}
+        onopen={(bot) => go('bot', bot.slug)}
+        onmenu={(bot, at) => (menu = { bot, ...at })}
+      />
+      <BotMenu bind:menu />
     {:else if !app.bots.length && !form}
       <EmptyState title="No bots yet" body="A bot looks after one project and keeps a desk you can read at a glance." />
     {/if}

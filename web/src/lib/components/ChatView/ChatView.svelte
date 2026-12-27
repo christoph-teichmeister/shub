@@ -11,6 +11,7 @@
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
+  import { longPress } from '../../longPress.ts';
   import { isEmoji, prependChat, takeReactions } from '../../../../../shared/chat.ts';
   import { isQuoted, plain, quoteOf, splitQuote, withQuote } from '../../reply.ts';
   import { countWords, readingMs } from '../../typing.ts';
@@ -345,42 +346,7 @@
     if (first && isEmoji(first.segment)) void react(id, first.segment, body, own);
   }
   // A long press opens the message's menu (a finger has no hover): its time and copy, in a bot's chat reactions too.
-  const hold = (id: string) => (el: HTMLElement) => {
-    if (bot && !canType) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let held = false;
-    let x = 0;
-    let y = 0;
-    const start = (e: TouchEvent) => {
-      held = false;
-      clearTimeout(timer);
-      if (e.touches.length !== 1 || (e.target as Element).closest('button, a, input, pre, img')) return;
-      x = e.touches[0].clientX;
-      y = e.touches[0].clientY;
-      timer = setTimeout(() => {
-        held = true;
-        pick(id);
-      }, 450);
-    };
-    const move = (e: TouchEvent) => {
-      if (Math.hypot(e.touches[0].clientX - x, e.touches[0].clientY - y) > 10) clearTimeout(timer);
-    };
-    const end = (e: TouchEvent) => {
-      clearTimeout(timer);
-      if (held && e.cancelable) e.preventDefault(); // no click on what is under the finger
-    };
-    el.addEventListener('touchstart', start, { passive: true });
-    el.addEventListener('touchmove', move, { passive: true });
-    el.addEventListener('touchend', end);
-    el.addEventListener('touchcancel', end);
-    return () => {
-      clearTimeout(timer);
-      el.removeEventListener('touchstart', start);
-      el.removeEventListener('touchmove', move);
-      el.removeEventListener('touchend', end);
-      el.removeEventListener('touchcancel', end);
-    };
-  };
+  const hold = (id: string) => (bot && !canType ? undefined : longPress(() => pick(id), 'button, a, input, pre, img'));
 
   // A swipe to the right replies. Not inside something that scrolls sideways itself (code, a table).
   const swipe = (body: string) => (el: HTMLElement) => {

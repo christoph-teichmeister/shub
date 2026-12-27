@@ -1,13 +1,14 @@
 <script lang="ts">
   // The desktop sidebar: projects by group (or the Active group) with their sessions, child worktrees and subagents,
   // plugin sections, the collapsed rail and the footer with usage and settings.
-  import type { BreaksState, ChildWorktree, Config, ProjectView, Session } from '../../../../../shared/api.ts';
+  import type { Bot, BreaksState, ChildWorktree, Config, ProjectView, Session } from '../../../../../shared/api.ts';
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '../../components/Button/Button.svelte';
   import Conflicts from '../../components/Conflicts/Conflicts.svelte';
   import ContinueHere from './ContinueHere.svelte';
   import { avatarSrc, botRows, botsBadge, botLook } from '../../bots.ts';
   import BotList from '../../components/BotList/BotList.svelte';
+  import BotMenu from '../BotMenu.svelte';
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
   import Icon from '../../components/Icon/Icon.svelte';
   import Kbd from '../../components/Kbd/Kbd.svelte';
@@ -77,6 +78,7 @@
   const globalSession = $derived(app.sessions.find((s) => s.kind === 'global') ?? null);
   const needsYou = $derived(needsYouCount() > 0);
   const bots = $derived(botsBadge(app.bots, app.sessions));
+  let botMenu = $state<{ bot: Bot; x: number; y: number } | null>(null);
   // Two views share the sidebar: sessions per project, or the bots. The route says which one.
   const botView = $derived(router.route.name === 'bot' || router.route.name === 'bots');
   const openSlug = $derived(router.route.name === 'bot' ? router.route.slug : undefined);
@@ -499,6 +501,8 @@
   </a>
 {/snippet}
 
+<BotMenu bind:menu={botMenu} />
+
 <Sidebar collapsed={ui.sidebarCollapsed} ontoggle={toggleSidebar} bind:size={sidebarSize}>
   {#snippet header()}
     <div class="brand">
@@ -561,6 +565,7 @@
       bots={botRows(app.bots, app.sessions, app.projects)}
       selected={openSlug}
       onopen={(bot) => go('bot', bot.slug)}
+      onmenu={(bot, at) => (botMenu = { bot, ...at })}
     />
     <Button size="sm" variant="ghost" icon="plus" onclick={() => go('bots')}>New bot</Button>
   {:else}
