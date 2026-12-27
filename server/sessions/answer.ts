@@ -35,7 +35,8 @@ export interface Shown {
 
 const OPTION = /^\s*(❯)?\s*(\d)\.\s+(?:\[([ ✔x])\]\s*)?(.*)$/;
 const NEXT = /^\s*(❯)?\s*(Next|Submit)\s*$/;
-const squash = (s: string) => s.replace(/[\s*_`~#]+/g, '');
+// │ is the gutter Claude draws before every line of a long question.
+const squash = (s: string) => s.replace(/[\s*_`~#│]+/g, '');
 
 export function readQuestion(screen: string, q: AskedQuestion): Shown | null {
   if (!dialogOnScreen(screen)) return null;

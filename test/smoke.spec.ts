@@ -1027,6 +1027,21 @@ test('phone answers a two-question form with options and own text in one request
   expect(errors).toEqual([]);
 });
 
+test('a refused answer says why', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const summary = 'Which?';
+  const questions = [{ question: summary, multiSelect: false, options: ['One', 'Two'] }];
+  const asking = { ...session, pendingPermission: { tool: 'AskUserQuestion', summary, questions } };
+  await mockApi(page, { '/api/sessions': [asking] });
+  await page.route('**/api/sessions/s1/answer', (r) =>
+    r.fulfill({ status: 409, json: { error: 'Not on screen: answer in the terminal' } }),
+  );
+  await page.goto('/#/');
+  await page.getByRole('group', { name: 'Answer' }).getByRole('button', { name: 'One' }).click();
+  // Below the buttons and as a toast: a small card may have the first one scrolled away.
+  await expect(page.getByText('Not on screen: answer in the terminal')).toHaveCount(2);
+});
+
 test('phone overview answers a permission', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const asking = { ...session, pendingPermission: { tool: 'Bash', summary: 'pytest core/tests' } };

@@ -4,6 +4,7 @@
   import type { AskedQuestion, QuestionAnswer, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
   import { sessionHref } from '../../stores/state.svelte.ts';
+  import { toastError } from '../../stores/toasts.svelte.ts';
   import Button from '../Button/Button.svelte';
 
   let { session, questions }: { session: Session; questions: AskedQuestion[] } = $props();
@@ -36,6 +37,7 @@
       await api('sessionAnswer', { params: { id: session.id }, body });
     } catch (err) {
       failed = err instanceof Error ? err.message : String(err);
+      toastError(err); // the line below may be scrolled out of a small card
     } finally {
       sending = false;
     }
@@ -83,6 +85,7 @@
     oninput={(e) => write(e.currentTarget.value)}
     onkeydown={(e) => e.key === 'Enter' && other.trim() && void next()}
   />
+  {#if sending}<p class="step" role="status">Sending…</p>{/if}
   {#if failed}<p class="failed" role="alert">{failed} <a href={sessionHref(session)}>Open session</a></p>{/if}
   <div class="nav">
     {#if step > 0}<Button variant="ghost" disabled={sending} onclick={() => step--}>Back</Button>{/if}

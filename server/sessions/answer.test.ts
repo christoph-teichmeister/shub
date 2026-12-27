@@ -114,6 +114,22 @@ test('starts over when the terminal got further', async () => {
   assert.deepEqual(d.result(), ['Pear', 'Dog']);
 });
 
+test('reads a wrapped question behind its gutter', () => {
+  const q = { ...pet, question: 'Which of these two animals do you want to keep as a pet at home?' };
+  const screen = `${RULE}
+  Ask · Pet
+
+  │ Which of these two animals do you want to
+  │ keep as a pet at home?
+  ❯ 1. Cat
+    2. Dog
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel
+`;
+  assert.equal(readQuestion(screen, q)?.cursor, 1);
+});
+
 test('gives up, typing nothing, on leftover text or a different question', async () => {
   const d = dialog([fruit]);
   d.key('Down');
