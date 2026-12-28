@@ -45,6 +45,8 @@ export interface HeartbeatState {
   /** Unattended runs that failed in a row. */
   runFails?: number;
   day: string;
+  /** The day the user heard that the runs are used up while news waits. */
+  budgetTold?: string;
   /** When the newest reply or report came that the user has not opened the chat for. */
   unread?: string;
   /** The newest chat message, kept for the bot list: a fresh start closes the transcript's session. */
@@ -170,6 +172,9 @@ function deskHasEntries(dir: string): boolean {
 export type News = { name: string; lines: string[] }[];
 
 /** Whole lines up to the prompt's size; the rest stays unseen and wakes the next run. */
+/** What makes a line news: the part before a tab, the whole line without one. */
+const lineKey = (line: string): string => line.split('\t', 1)[0];
+
 export function fitNews(news: News): News {
   let left = NEWS_MAX;
   return news
@@ -232,7 +237,7 @@ export interface HeartbeatHost {
   stateDir: string;
   /** The folder the unattended run works in; null when the bot's project is not on this machine. */
   projectPath(bot: BotFolder): string | null;
-  /** A new report is there (`failed`: a check keeps failing instead). */
+  /** A new report is there (`failed`: a check keeps failing or the day's runs are used up instead). */
   changed(bot: BotFolder, message: string, failed: boolean): void;
 }
 
@@ -277,8 +282,8 @@ export class Heartbeat {
         state.seen[name] = lines;
         // A check's first run is the baseline: only what appears later is news.
         if (!before) continue;
-        const known = new Set([...before, ...(state.pending[name] ?? [])]);
-        const fresh = lines.filter((l) => !known.has(l));
+        const known = new Set([...before, ...(state.pending[name] ?? [])].map(lineKey));
+        const fresh = lines.filter((l) => !known.has(lineKey(l)));
         if (!fresh.length) continue;
         const queued = [...(state.pending[name] ?? []), ...fresh];
         state.pending[name] =
@@ -297,12 +302,18 @@ export class Heartbeat {
         state.runTold = true;
         this.#host.changed(bot, `The unattended run failed ${FAILS_NOTIFY} times in a row`, true);
       }
-      writeState(stateDir, bot.slug, state);
       const news = results.flatMap(({ name }) =>
         state.pending[name]?.length ? { name, lines: state.pending[name] } : [],
       );
+      // Once a day: the news would otherwise pile up without a word until tomorrow.
+      const usedUp = spent(state) >= (heartbeat?.wakesPerDay ?? WAKES_PER_DAY);
+      if (open && news.length && usedUp && state.budgetTold !== day) {
+        state.budgetTold = day;
+        this.#host.changed(bot, 'No unattended runs left today, news is waiting', true);
+      }
+      writeState(stateDir, bot.slug, state);
       const tidy = state.tidied !== day && !!deskHasEntries(bot.dir);
-      if (!open || (!news.length && !tidy) || spent(state) >= (heartbeat?.wakesPerDay ?? WAKES_PER_DAY)) return;
+      if (!open || (!news.length && !tidy) || usedUp) return;
       // Counted before the run: a run that keeps failing must not burn more than the budget.
       state.wakes = spent(state) + 1;
       state.day = day;
