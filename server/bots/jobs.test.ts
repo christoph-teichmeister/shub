@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, hostname } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, test } from 'node:test';
 import { refusal } from './guard.ts';
@@ -228,6 +228,20 @@ test('a closed gate, a paused lock and a changed config start nothing', async ()
   assert.equal(h.notices.length, 1);
   switchOn(bot);
   await h.jobs.tick([bot], at(80));
+  assert.equal(h.started.length, 1);
+  clear(bot);
+});
+
+test('jobs tied to another machine start nothing here', async () => {
+  const bot = makeBot('elsewhere', [job(1)]);
+  const h = harness();
+  writeFileSync(join(bot.dir, 'jobs.json'), JSON.stringify({ ...config, host: 'some-other-machine' }));
+  switchOn(bot);
+  await h.jobs.tick([bot], at(0));
+  assert.equal(h.started.length, 0);
+  writeFileSync(join(bot.dir, 'jobs.json'), JSON.stringify({ ...config, host: hostname() }));
+  switchOn(bot);
+  await h.jobs.tick([bot], at(20));
   assert.equal(h.started.length, 1);
   clear(bot);
 });
