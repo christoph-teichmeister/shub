@@ -5,7 +5,17 @@ import { delimiter, join } from 'node:path';
 import { after, test } from 'node:test';
 import { refusal } from './guard.ts';
 import { judge, questions, runJob, SKIP, type JobSpec } from './job-run.ts';
-import { jobSpec, Jobs, parsePlan, pin, readJobs, readJobsState, writeJobsState, type JobsHost } from './jobs.ts';
+import {
+  floorDeny,
+  jobSpec,
+  Jobs,
+  parsePlan,
+  pin,
+  readJobs,
+  readJobsState,
+  writeJobsState,
+  type JobsHost,
+} from './jobs.ts';
 import type { BotFolder } from './files.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'shub-jobs-'));
@@ -117,6 +127,30 @@ test('a run starts in default mode, with what jobs.json allows and never without
   // No allowed tool: the flag goes too, or it would swallow the next one.
   const none = jobSpec(planned, { ...read.actions.review, allow: [] }, at, []).flags;
   assert.ok(!none.includes('--allowedTools') && none.includes('--disallowedTools'));
+});
+
+test('the floor keeps jobs off main and lets them push branches that only contain the word', () => {
+  const rules = floorDeny([]).map(
+    (r) =>
+      new RegExp(
+        `^${r
+          .slice(5, -1)
+          .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+          .replace(/\*/g, '.*')}$`,
+      ),
+  );
+  const denied = (cmd: string) => rules.some((r) => r.test(cmd));
+  for (const to of ['main', 'main --tags', 'HEAD:main', ':main', '--delete main', 'refs/heads/main', '"main"', '+main'])
+    assert.ok(denied(`git push origin ${to}`), to);
+  assert.ok(denied('git push origin develop'));
+  for (const to of [
+    'maintenance/x',
+    'HEAD:maintenance/x',
+    '-u origin maintenance/x',
+    'feature/main-menu',
+    'domain-fix',
+  ])
+    assert.ok(!denied(`git push origin ${to}`), to);
 });
 
 test('unattended runs cannot write what decides about jobs', () => {

@@ -89,7 +89,7 @@ and only you can. `jobs.json` names a planner command, an optional gate command 
 allowed and denied tools, `before` / `after` commands. The planner reads text strangers wrote, so only listed actions
 and values of a strict character set (no spaces) reach a prompt; anything else is dropped. A job is `claude -p` with
 `--permission-mode default` and exactly the listed tools, **plus your own Claude Code allow rules and hooks**; on top,
-whatever `jobs.json` says, it may not `sudo`, push `develop` or `main`, force-push, call `shub`, or edit the bots folder
+whatever `jobs.json` says, it may not `sudo`, push `develop` or `main` (branches that only contain the word, like `maintenance/…`, are fine), force-push, call `shub`, or edit the bots folder
 or shub's state with Claude's file tools. A job with `Bash` runs as your user: those rules stop mistakes, not an attack.
 The bots folder may be synced between machines, the switch and what already ran are per machine: `"host"` in
 `jobs.json` (the machine's hostname) makes the jobs run there only.

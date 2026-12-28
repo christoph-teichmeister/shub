@@ -39,7 +39,12 @@ const VALUE = /^[A-Za-z0-9#!][A-Za-z0-9._/@:#!-]{0,199}$/;
 export const floorDeny = (dirs: string[]): string[] => [
   'Bash(sudo *)',
   'Bash(git push*develop*)',
-  'Bash(git push*main*)',
+  // main itself, not every branch with "main" in its name (maintenance/…).
+  ...['* main', '*:main', '*/main', '*"main"', "*'main'"].flatMap((to) => [
+    `Bash(git push${to})`,
+    `Bash(git push${to} *)`,
+  ]),
+  'Bash(git push* +*)',
   'Bash(git push*--force*)',
   'Bash(shub *)',
   ...dirs.map((d) => `Edit(/${d}/**)`),
