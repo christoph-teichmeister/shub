@@ -73,6 +73,18 @@ test('to-dos are their own list, apart from the decisions', () => {
   assert.deepEqual(parseDesk('## Für dich\n- Ship it?').todos, []);
 });
 
+test('references after the choices keep the card and its buttons', () => {
+  const line = (item: string) => parseDesk(`## Für dich\n- ${item}`).decisions[0];
+  assert.deepEqual(line('Which side wins? (Remote / Abort) (#12)'), {
+    question: 'Which side wins? (#12)',
+    choices: ['Remote', 'Abort'],
+    advice: '',
+  });
+  assert.deepEqual(line('Merge it? (Yes / No) ([PR](https://example.com/a/b))')?.choices, ['Yes', 'No']);
+  assert.deepEqual(line('Keep the path (a/b)? (Keep / Drop) [[Old notes]]')?.choices, ['Keep', 'Drop']);
+  assert.deepEqual(line('Close it? (#12)'), { question: 'Close it? (#12)', choices: ['Ja', 'Nein'], advice: '' });
+});
+
 test('no desk, and a desk that is a link elsewhere, read as none', () => {
   assert.equal(readDesk(root), null);
   writeFileSync(join(root, 'secret'), '## Vorbereitet\nsecret');

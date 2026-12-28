@@ -7,13 +7,21 @@ import type { BotDecision, BotDesk, BotTodo } from '../../shared/api.ts';
 export const DECISIONS_MAX = 3;
 const DESK_MAX = 200_000;
 
-/** `- <question>? (<choice> / <choice>)`; a question without brackets is a yes/no one. */
+/** References a bot may put after a line: `(#12)`, `([PR](url))`, `[[Note]]`, `[PR](url)`, `#12`, `!12`. */
+const REFS = /(?:\s+(?:\((?:[^()]|\([^()]*\))*\)|\[\[[^\]]*\]\]|\[[^\]]*\]\([^()]*\)|[#!]\d+))*$/;
+
+/** `- <question>? (<choice> / <choice>)`; a question without brackets is a yes/no one. References stay in the title. */
 function decision(line: string): BotDecision | null {
   const item = /^[-*]\s+(.*\S)\s*$/.exec(line)?.[1];
   if (!item) return null;
-  const asked = /^(.*\S)\s*\(([^()]*\/[^()]*)\)$/.exec(item);
-  if (!asked) return item.endsWith('?') ? { question: item, choices: ['Ja', 'Nein'], advice: '' } : null;
-  const [, question, list] = asked;
+  // The first bracket with a "/" that only references follow.
+  const asked = [...item.matchAll(/\s*\(([^()]*\/[^()]*)\)/g)].find(
+    (m) => REFS.exec(item.slice(m.index + m[0].length))?.index === 0 && m.index > 0,
+  );
+  if (!asked)
+    return item.replace(REFS, '').endsWith('?') ? { question: item, choices: ['Ja', 'Nein'], advice: '' } : null;
+  const list = asked[1]!;
+  const question = item.slice(0, asked.index) + item.slice(asked.index + asked[0].length);
   // " / " first, so a choice may hold a path or "A/B".
   const parts = /\s\/\s/.test(list) ? list.split(/\s+\/\s+/) : list.split('/');
   const choices = parts.map((c) => c.trim()).filter(Boolean);

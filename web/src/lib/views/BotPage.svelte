@@ -116,7 +116,7 @@
     </div>
   {/key}
 {/snippet}
-{#snippet desk()}{#key slug}<BotDesk {slug} />{/key}{/snippet}
+{#snippet desk()}{#key slug}<BotDesk {slug} onexplain={() => (side = null)} />{/key}{/snippet}
 
 <div class="bot-page nav-page" class:columns={!narrow} class:with-profile={profileOpen} bind:clientWidth={width}>
   {#if !narrow}

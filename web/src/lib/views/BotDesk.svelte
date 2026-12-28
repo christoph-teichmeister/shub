@@ -20,7 +20,8 @@
   } from '../stores/state.svelte.ts';
   import { toast, toastError } from '../stores/toasts.svelte.ts';
 
-  let { slug }: { slug: string } = $props();
+  // onexplain: the answer comes in the chat, so whatever covers it has to go.
+  let { slug, onexplain }: { slug: string; onexplain?: () => void } = $props();
 
   const bot = $derived(app.bots.find((b) => b.slug === slug));
   // What the bot's sessions started: earlier ones count too, their crew keeps running after they are closed.
@@ -85,6 +86,8 @@
   }
   const answer = (question: string, choice: string) => tell({ question, choice }, () => (answered[question] = choice));
   const finish = (todo: string) => tell({ todo, choice: 'done' }, () => (done[todo] = true));
+  const explain = (card: { question: string } | { todo: string }) =>
+    tell({ ...card, choice: 'explain' }, () => onexplain?.());
   const park = (todo: string, choice: 'later' | 'back') => tell({ todo, choice });
 
   const when = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
@@ -156,6 +159,9 @@
                   onclick={() => answer(d.question, choice)}>{choice}</Button
                 >
               {/each}
+              <Button size="sm" variant="ghost" disabled={sending} onclick={() => explain({ question: d.question })}>
+                Erklär mir
+              </Button>
             </div>
           </article>
         {/each}
@@ -179,6 +185,9 @@
                   onclick={() => park(t.text, 'later')}>Später</Button
                 >
               {/if}
+              <Button size="sm" variant="ghost" disabled={sending} onclick={() => explain({ todo: t.text })}>
+                Erklär mir
+              </Button>
             </div>
           </article>
         {/each}
