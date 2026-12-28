@@ -4,6 +4,7 @@
 import { createContext } from './context.ts';
 import type { ShubModule } from './module.ts';
 import type { Services } from './services.ts';
+import * as sounds from './sounds/index.ts';
 import * as state from './state/index.ts';
 import * as group from './group/index.ts';
 import * as config from './config/index.ts';
@@ -56,6 +57,7 @@ use(null, chrome.create(ctx, services));
 use('skills', skills.create(ctx, services));
 use(null, projects.create(ctx, services));
 use(null, notes.create(ctx, services));
+use(null, sounds.create(ctx));
 use('plugins', plugins.create(ctx, services));
 use(null, updates.create(ctx, services));
 

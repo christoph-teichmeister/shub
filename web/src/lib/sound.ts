@@ -1,5 +1,5 @@
 // Messenger-like sound for bot chats: a new `Bot.unread` (a finished reply or a heartbeat report) rings once. The
-// sounds are built here with WebAudio; the settings are per device.
+// built-in sounds are made here with WebAudio, uploaded ones come from the server; the settings are per device.
 import type { Bot } from '../../../shared/api.ts';
 import { store, stored, storedJson } from './stored.ts';
 
@@ -33,7 +33,8 @@ export const SOUNDS = [
 
 export interface SoundSettings {
   on: boolean;
-  sound: (typeof SOUNDS)[number]['id'];
+  /** `file:<name>` is an uploaded one. */
+  sound: (typeof SOUNDS)[number]['id'] | `file:${string}`;
   /** 0 to 1. */
   volume: number;
 }
@@ -91,8 +92,27 @@ export function unlockSound(): void {
   }
 }
 
-export function playSound({ sound, volume }: SoundSettings): void {
+/** Fetches an uploaded sound by name. */
+export type LoadSound = (name: string) => Promise<Blob>;
+
+export async function playSound({ sound, volume }: SoundSettings, load: LoadSound): Promise<void> {
   if (!audio || volume <= 0) return;
+  if (sound.startsWith('file:')) {
+    try {
+      const data = await (await load(sound.slice('file:'.length))).arrayBuffer();
+      const source = audio.createBufferSource();
+      const gain = audio.createGain();
+      source.buffer = await audio.decodeAudioData(data);
+      gain.gain.value = volume;
+      source.connect(gain).connect(audio.destination);
+      source.start();
+      // A notification, not a player: a long file is cut off.
+      source.stop(audio.currentTime + 10);
+      return;
+    } catch {
+      // Gone, out of reach or not playable here: the first built-in one rings instead.
+    }
+  }
   const notes = (SOUNDS.find((s) => s.id === sound) ?? SOUNDS[0]).notes;
   for (const [hz, start, length] of notes) {
     const at = audio.currentTime + start;
@@ -109,12 +129,12 @@ export function playSound({ sound, volume }: SoundSettings): void {
 }
 
 /** Rings once for `news`, however many windows are open. A window that may not play yet leaves it to the others. */
-export function ring(news: News[]): void {
+export function ring(news: News[], load: LoadSound): void {
   const settings = soundSettings();
   if (!news.length || !settings.on || audio?.state !== 'running') return;
   const once = async () => {
     if (!claim(news)) return;
-    playSound(settings);
+    void playSound(settings, load);
     // Held a moment, so the next window reads what was just stored.
     await new Promise((r) => setTimeout(r, 100));
   };

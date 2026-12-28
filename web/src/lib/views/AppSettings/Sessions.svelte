@@ -1,7 +1,7 @@
 <script lang="ts">
   // Settings area Sessions: the default permission mode, trusted sessions and notifications and bot chat sounds.
   import { onMount } from 'svelte';
-  import type { Config } from '../../../../../shared/api.ts';
+  import { SOUND_MAX, SOUND_TYPES, type Config } from '../../../../../shared/api.ts';
   import Button from '../../components/Button/Button.svelte';
   import Checkbox from '../../components/Checkbox/Checkbox.svelte';
   import ChoiceButton from '../../components/ChoiceButton/ChoiceButton.svelte';
@@ -9,7 +9,7 @@
   import Section from '../../components/Section/Section.svelte';
   import TextField from '../../components/TextField/TextField.svelte';
   import { playSound, saveSoundSettings, SOUNDS, soundSettings, unlockSound } from '../../sound.ts';
-  import { api } from '../../stores/api.ts';
+  import { api, loadSound } from '../../stores/api.ts';
   import { PERMISSION_MODES } from '../../permissionModes.ts';
   import { pushEnabled, pushSupported, subscribePush } from '../../stores/push.ts';
   import { app, loadConfig } from '../../stores/state.svelte.ts';
@@ -37,11 +37,44 @@
     saveSoundSettings(sound);
     if (!preview) return;
     unlockSound();
-    playSound(sound);
+    void playSound(sound, loadSound);
+  }
+
+  let files = $state<string[] | null>(null);
+  /** An older server has no sounds: none, silently. */
+  const loadFiles = async () => (files = await api<string[]>('sounds').catch(() => []));
+  /** What rings now: a chosen file that is gone falls back to the first built-in one. */
+  const chosen = $derived(
+    files && sound.sound.startsWith('file:') && !files.includes(sound.sound.slice(5)) ? SOUNDS[0].id : sound.sound,
+  );
+
+  async function upload(input: HTMLInputElement) {
+    const picked = [...(input.files ?? [])];
+    input.value = '';
+    for (const file of picked) {
+      // Checked here too: the server cuts an oversized upload off, which shows as a network error.
+      if (file.size > SOUND_MAX) toastError(new Error(`${file.name}: a sound has at most 2 MB`));
+      else await api('soundUpload', { body: file }).catch(toastError);
+    }
+    await loadFiles();
+  }
+
+  function remove(name: string) {
+    ask({
+      confirm: 'Delete',
+      title: `Delete ${name}?`,
+      body: 'It is removed from shub for every device.',
+      run: async () => {
+        await api('soundDelete', { params: { name } }).catch(toastError);
+        if (sound.sound === `file:${name}`) setSound({ sound: SOUNDS[0].id });
+        await loadFiles();
+      },
+    });
   }
 
   let push = $state(false);
   onMount(() => void pushEnabled().then((on) => (push = on)));
+  onMount(() => void loadFiles());
 
   async function setNotification(key: keyof Config['notifications'], value: boolean) {
     if (!app.config) return;
@@ -257,11 +290,39 @@
     <Checkbox label="Play a sound" checked={sound.on} onchange={(e) => setSound({ on: e.currentTarget.checked })} />
     <div class="row" role="group" aria-label="Sound">
       {#each SOUNDS as s (s.id)}
-        <ChoiceButton shape="card" pressed={sound.sound === s.id} onclick={() => setSound({ sound: s.id }, true)}>
+        <ChoiceButton shape="card" pressed={chosen === s.id} onclick={() => setSound({ sound: s.id }, true)}>
           {s.label}
         </ChoiceButton>
       {/each}
     </div>
+    {#if files?.length}
+      <ul class="files" aria-label="Your sounds">
+        {#each files as name (name)}
+          <li class="row">
+            <ChoiceButton
+              shape="card"
+              pressed={chosen === `file:${name}`}
+              onclick={() => setSound({ sound: `file:${name}` }, true)}
+            >
+              {name}
+            </ChoiceButton>
+            <Button variant="ghost" size="sm" aria-label={`Delete ${name}`} onclick={() => remove(name)}>Delete</Button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <label class="upload">
+      Upload sounds
+      <input
+        type="file"
+        class="visually-hidden"
+        multiple
+        accept={Object.keys(SOUND_TYPES)
+          .map((ext) => `.${ext}`)
+          .join(',')}
+        onchange={(e) => upload(e.currentTarget)}
+      />
+    </label>
     <label class="row">
       <span>Volume</span>
       <input
@@ -358,6 +419,28 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2-5);
+  }
+
+  .files {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+
+  .upload {
+    align-self: flex-start;
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    text-underline-offset: var(--space-0-5);
+    cursor: pointer;
+  }
+
+  .upload:focus-within {
+    outline: var(--ring) solid var(--primary);
   }
 
   input[type='range'] {

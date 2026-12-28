@@ -111,6 +111,8 @@ export async function api<T = unknown>(name: RouteName, options: CallOptions = {
   return data as T;
 }
 
+export const loadSound = (name: string) => api<Blob>('soundFile', { params: { name }, blob: true });
+
 /** This device's short-lived token for a machine; null without a key (first visit) or when it cannot sign in. */
 const bearer = (origin: string, fresh = false) => deviceToken(origin, fresh).catch(() => null);
 

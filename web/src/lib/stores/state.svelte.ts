@@ -27,7 +27,7 @@ import { blocksYou, placeSessions, bossOf } from '../status.ts';
 import { store, stored, storedJson } from '../stored.ts';
 import { pruneSessionKeys } from './views.svelte.ts';
 import { applyTheme, findTheme } from '../tokens/tokens.ts';
-import { api, ApiError, wsTarget } from './api.ts';
+import { api, ApiError, wsTarget, loadSound } from './api.ts';
 import { requestChrome } from './chromePane.svelte.ts';
 import { href } from './router.svelte.ts';
 import { toast, toastError } from './toasts.svelte.ts';
@@ -404,7 +404,7 @@ export const loadBots = async () => {
   app.bots = await api<Bot[]>('bots').then(
     (bots) => {
       const news = newsIn(heard, bots);
-      if (!app.breaks?.lockedUntil) ring(news);
+      if (!app.breaks?.lockedUntil) ring(news, loadSound);
       return bots;
     },
     (err) => (err instanceof ApiError && err.status === 404 ? [] : app.bots),
