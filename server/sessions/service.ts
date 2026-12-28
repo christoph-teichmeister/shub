@@ -184,6 +184,8 @@ export class SessionsService implements Sessions {
   }
 
   init(): void {
+    // shub started from a bot's shell must not hand that on to every session (the tmux server inherits it).
+    delete process.env.SHUB_BOT;
     this.#services.state.migrate('sessions', MIGRATIONS);
     mkdirSync(this.#binDir, { recursive: true, mode: 0o700 });
     const wrapper = join(this.#binDir, 'shub');
@@ -479,6 +481,8 @@ export class SessionsService implements Sessions {
       // Shells get it too (no token: the CLI there signs in as you), so `shub claude` knows its terminal.
       SHUB_SESSION_ID: row.id,
       PATH: sessionPath(this.#binDir, process.env.PATH),
+      // So the user's own Claude Code sound hooks can stay quiet in a bot chat: shub rings for those.
+      ...(row.bot && row.kind !== 'shell' ? { SHUB_BOT: row.bot } : {}),
     };
     const settingsFile = join(this.#ctx.paths.stateDir, 'sessions', row.id, 'settings.json');
     let tokenFile: string | undefined;

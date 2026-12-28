@@ -3846,3 +3846,44 @@ test.describe('bot list on a touch screen', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test('a new unread of a bot rings once, not the history; Settings picks and mutes the sound', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when) {
+      (window as unknown as { tones: number[] }).tones.push(this.frequency.value);
+      start.call(this, when);
+    };
+    (window as unknown as { tones: number[] }).tones = [];
+  });
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0, unread: '2026-01-01T00:00:00.000Z' };
+  await mockApi(page);
+  let unread = bot.unread;
+  await page.route('**/api/bots', (r) => r.fulfill({ json: [{ ...bot, unread }] }));
+  let send: (data: string) => void = () => {};
+  await page.routeWebSocket('**/api/events', (ws) => {
+    send = (data) => ws.send(data);
+    ws.send(JSON.stringify({ type: 'hello', apiVersion: 1 }));
+  });
+  const tones = () => page.evaluate(() => (window as unknown as { tones: number[] }).tones);
+  const reply = async (at: string) => {
+    unread = at;
+    const loaded = page.waitForResponse('**/api/bots');
+    send(JSON.stringify({ type: 'bots.changed' }));
+    await loaded;
+  };
+
+  await page.goto('/#/settings/sessions');
+  const sounds = page.getByRole('group', { name: 'Sound' });
+  await expect(sounds).toBeVisible();
+  expect(await tones()).toEqual([]);
+  await sounds.getByRole('button', { name: 'Knock' }).click();
+  await expect.poll(async () => (await tones()).length).toBe(2); // the preview
+  await reply('2026-01-02T00:00:00.000Z');
+  await expect.poll(async () => (await tones()).length).toBe(4);
+
+  await page.getByLabel('Play a sound').uncheck();
+  await reply('2026-01-03T00:00:00.000Z');
+  await page.waitForTimeout(300);
+  expect((await tones()).length).toBe(4);
+});

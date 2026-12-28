@@ -1,6 +1,7 @@
 // Reactive app state, loaded over HTTP and kept fresh by the /api/events WebSocket.
 import { replacedBy } from '../bots.ts';
 import { cacheNotificationAvatars } from '../notifyAvatars.ts';
+import { newsIn, ring, unlockSound } from '../sound.ts';
 import type {
   Bot,
   BreaksState,
@@ -397,8 +398,17 @@ export async function loadConfig(): Promise<void> {
 }
 export const loadBreaks = async () => (app.breaks = (await guard(api<BreaksState>('breaks'))) ?? app.breaks);
 // An older server (another machine) has no bots: none, silently.
+/** What rang or was there already, per bot; emptied on a reconnect, so what came meanwhile stays quiet. */
+const heard = new Map<string, string>();
 export const loadBots = async () => {
-  app.bots = await api<Bot[]>('bots').catch((err) => (err instanceof ApiError && err.status === 404 ? [] : app.bots));
+  app.bots = await api<Bot[]>('bots').then(
+    (bots) => {
+      const news = newsIn(heard, bots);
+      if (!app.breaks?.lockedUntil) ring(news);
+      return bots;
+    },
+    (err) => (err instanceof ApiError && err.status === 404 ? [] : app.bots),
+  );
   void cacheNotificationAvatars(app.bots);
 };
 
@@ -673,7 +683,10 @@ export function connectEvents(): () => void {
       delay = 1000;
       // Batches missed while away cannot be caught up: the transcript has the reply.
       app.streams = {};
-      if (everOpen) void loadAll();
+      if (everOpen) {
+        heard.clear();
+        void loadAll();
+      }
       everOpen = true;
     };
     sock.onmessage = (msg) => {
@@ -693,6 +706,8 @@ export function connectEvents(): () => void {
     };
   };
   void open();
+  addEventListener('pointerup', unlockSound, true);
+  addEventListener('keydown', unlockSound, true);
   // Back from sleep or offline: drop the (possibly dead) socket and connect now instead of waiting out the backoff.
   const reconnect = () => {
     if (stopped || app.authRequired) return;
@@ -709,6 +724,8 @@ export function connectEvents(): () => void {
   return () => {
     stopped = true;
     reconnectEvents = null;
+    removeEventListener('pointerup', unlockSound, true);
+    removeEventListener('keydown', unlockSound, true);
     off();
     clearTimeout(timer);
     clearTimeout(watchdog);
