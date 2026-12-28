@@ -155,11 +155,14 @@ export function create(
     changed();
   }
 
+  const explain = (title: string) => `Erklär mir den Zettel: "${title}"`;
+
   /** `shub bot tell` text, or the answer to a question or to-do that still stands on the desk. */
   function said(slug: string, body: Told): string {
     if (body.todo !== undefined) {
       const found = readDesk(bot(slug).dir)?.todos.find((t) => t.text === body.todo);
-      if (!found || body.choice !== 'done') throw changedDesk();
+      if (!found || (body.choice !== 'done' && body.choice !== 'explain')) throw changedDesk();
+      if (body.choice === 'explain') return explain(found.text);
       return `Erledigt am Desk: "${found.text}"`;
     }
     if (typeof body.question !== 'string') {
@@ -169,6 +172,7 @@ export function create(
       return `Zuruf: ${text}`;
     }
     const found = readDesk(bot(slug).dir)?.decisions.find((d) => d.question === body.question);
+    if (found && body.choice === 'explain') return explain(found.question);
     if (!found || !found.choices.includes(body.choice as string)) throw changedDesk();
     return `Antwort vom Desk auf "${found.question}": ${body.choice}`;
   }

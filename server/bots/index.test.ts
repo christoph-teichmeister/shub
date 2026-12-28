@@ -229,6 +229,11 @@ test('a new bot gets a plain folder, and the desk talks to its session', async (
   assert.deepEqual(sent, []);
   await post(ROUTES.botTell, 'bo', { todo: 'Upload it', choice: 'done' });
   assert.deepEqual(sent, ['Erledigt am Desk: "Upload it"']);
+  sent.length = 0;
+  await post(ROUTES.botTell, 'bo', { todo: 'Upload it', choice: 'explain' });
+  writeFileSync(join(root, 'bots', 'bo', 'desk.md'), '## Für dich\n- Ship it?\n## Zu tun\n- Upload it\n');
+  await post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'explain' });
+  assert.deepEqual(sent, ['Erklär mir den Zettel: "Upload it"', 'Erklär mir den Zettel: "Ship it?"']);
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { todo: 'Gone', choice: 'done' }), /changed/);
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { todo: 'Gone', choice: 'later' }), /changed/);
 
