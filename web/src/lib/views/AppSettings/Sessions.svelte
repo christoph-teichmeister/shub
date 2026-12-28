@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings area Sessions: the default permission mode, trusted sessions and notifications.
+  // Settings area Sessions: the default permission mode, trusted sessions and notifications and bot chat sounds.
   import { onMount } from 'svelte';
   import type { Config } from '../../../../../shared/api.ts';
   import Button from '../../components/Button/Button.svelte';
@@ -8,6 +8,7 @@
   import Dialog from '../../components/Dialog/Dialog.svelte';
   import Section from '../../components/Section/Section.svelte';
   import TextField from '../../components/TextField/TextField.svelte';
+  import { playSound, saveSoundSettings, SOUNDS, soundSettings, unlockSound } from '../../sound.ts';
   import { api } from '../../stores/api.ts';
   import { PERMISSION_MODES } from '../../permissionModes.ts';
   import { pushEnabled, pushSupported, subscribePush } from '../../stores/push.ts';
@@ -27,6 +28,16 @@
       .catch(toastError)
       .finally(() => (savingRoot = false));
     if (config) app.config = config;
+  }
+
+  const sound = $state(soundSettings());
+  /** Saves; `preview` plays it, also while sounds are off. */
+  function setSound(patch: Partial<typeof sound>, preview = false) {
+    Object.assign(sound, patch);
+    saveSoundSettings(sound);
+    if (!preview) return;
+    unlockSound();
+    playSound(sound);
   }
 
   let push = $state(false);
@@ -238,6 +249,34 @@
   </Section>
 </div>
 
+<div class="card">
+  <Section
+    title="Bot chat sounds"
+    description="When a bot replies or has something new, while shub is open. This device."
+  >
+    <Checkbox label="Play a sound" checked={sound.on} onchange={(e) => setSound({ on: e.currentTarget.checked })} />
+    <div class="row" role="group" aria-label="Sound">
+      {#each SOUNDS as s (s.id)}
+        <ChoiceButton shape="card" pressed={sound.sound === s.id} onclick={() => setSound({ sound: s.id }, true)}>
+          {s.label}
+        </ChoiceButton>
+      {/each}
+    </div>
+    <label class="row">
+      <span>Volume</span>
+      <input
+        class="grow"
+        type="range"
+        min="0.05"
+        max="1"
+        step="0.05"
+        value={sound.volume}
+        onchange={(e) => setSound({ volume: Number(e.currentTarget.value) }, true)}
+      />
+    </label>
+  </Section>
+</div>
+
 {#snippet notify(key: keyof Config['notifications'], label: string)}
   <Checkbox
     {label}
@@ -319,6 +358,10 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2-5);
+  }
+
+  input[type='range'] {
+    accent-color: var(--primary);
   }
 
   .stack {

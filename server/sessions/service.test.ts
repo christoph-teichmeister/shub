@@ -950,3 +950,14 @@ test('nothing types into a session while a dialog is on its screen', async () =>
   assert.ok(!/chat message|compact/.test(pane(s.id)), 'nothing typed');
   svc.sendKeys(s.id, ['1', 'Enter']); // digits and named keys answer it
 });
+
+test('only a bot chat has SHUB_BOT, not the sessions it starts', async () => {
+  const dir = join(ctx.paths.configDir, 'bots', 'bea');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'bot.json'), JSON.stringify({ name: 'Bea', project: 'p1' }));
+  const env = (id: string) => svc.tmux.run(['show-environment', '-t', `=${tmuxName(id)}`]);
+  const bot = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris', true, 'bea');
+  assert.match(env(bot.id), /^SHUB_BOT=bea$/m);
+  const child = await svc.start({ kind: 'claude', projectId: 'p1' }, `session:${bot.id}`);
+  assert.doesNotMatch(env(child.id), /SHUB_BOT/);
+});
