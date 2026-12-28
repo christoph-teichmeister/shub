@@ -42,7 +42,8 @@
   // The list items of a section; plain text counts as one.
   const count = (md: string) => (md ? md.match(/^([-*]|\d+\.)\s/gm)?.length || 1 : 0);
   const todos = $derived(desk?.todos ?? []);
-  const open = $derived((desk?.decisions.length ?? 0) + todos.filter((t) => !t.later).length);
+  const asks = $derived(desk?.asks ?? []);
+  const open = $derived((desk?.decisions.length ?? 0) + asks.length + todos.filter((t) => !t.later).length);
   const trays = $derived([
     { id: 'mine', name: 'Für dich', count: open },
     { id: 'work', name: 'In Arbeit', count: count(desk?.working ?? '') },
@@ -89,6 +90,8 @@
   const explain = (card: { question: string } | { todo: string }) =>
     tell({ ...card, choice: 'explain' }, () => onexplain?.());
   const park = (todo: string, choice: 'later' | 'back') => tell({ todo, choice });
+  const settle = (ask: string) => tell({ ask, choice: 'done' });
+  const explainAsk = (ask: string) => tell({ ask, choice: 'explain' }, () => onexplain?.());
 
   const when = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
 </script>
@@ -144,6 +147,19 @@
 
     {#if tray === 'mine'}
       <section aria-label="Für dich">
+        {#if asks.length}<h2>Fragen aus den Jobs</h2>{/if}
+        {#each asks as a, n (a.key)}
+          <article class="box">
+            <p class="title" id="ask-{n}">{@render text(a.text)}</p>
+            {#if a.url}<a href={a.url} title={a.url} target="_blank" rel="noreferrer noopener">Öffnen</a>{/if}
+            <div class="choices" role="group" aria-labelledby="ask-{n}">
+              {#if a.from === 'run'}
+                <Button size="sm" disabled={sending} onclick={() => settle(a.key)}>Erledigt</Button>
+              {/if}
+              <Button size="sm" variant="ghost" disabled={sending} onclick={() => explainAsk(a.key)}>Erklär mir</Button>
+            </div>
+          </article>
+        {/each}
         {#if desk.decisions.length}<h2>Entscheiden, wenn du Zeit hast</h2>{/if}
         {#each desk.decisions as d, n (n)}
           <article class="box">
@@ -192,7 +208,9 @@
           </article>
         {/each}
         {#if desk.notes}<div class="box"><Preview md={desk.notes} bare /></div>{/if}
-        {#if !desk.decisions.length && !todos.length && !desk.notes}<p class="muted">Nichts für dich.</p>{/if}
+        {#if !desk.decisions.length && !asks.length && !todos.length && !desk.notes}<p class="muted">
+            Nichts für dich.
+          </p>{/if}
       </section>
     {:else if tray === 'work'}
       {@render part(

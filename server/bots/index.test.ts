@@ -10,6 +10,7 @@ import { EventBus, type Context } from '../context.ts';
 import type { Services } from '../services.ts';
 import { readState, writeState } from './heartbeat.ts';
 import { create, HANDOFF_PROMPT } from './index.ts';
+import { readJobsState, writeJobsState } from './jobs.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'shub-bots-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -257,4 +258,20 @@ test('the bot list carries the last message of the chat, either way, and keeps i
   bus.emit({ type: 'session.messages', sessionId: 'chat' });
   sessions.pop();
   assert.deepEqual(await last(), { at: '2026-10-09T10:01:00Z', text: 'thanks', own: true });
+});
+
+test('a question of a job lies on the desk until the user takes it off', async () => {
+  writeJobsState(join(root, 'state'), 'ada', {
+    ...readJobsState(join(root, 'state'), 'ada'),
+    asks: { 'run:k:0': { key: 'run:k:0', text: 'merge it?', from: 'run', at: '2026-01-05T09:00:00Z' } },
+  });
+  const deskNow = async () => ((await call(ROUTES.botDesk)) as unknown as { desk: BotDesk | null }).desk;
+  assert.equal((await deskNow())?.asks?.[0].text, 'merge it?');
+  const tell = router.match('POST', '/api/bots/ada/tell')!;
+  const body = { ask: 'run:k:0', choice: 'done' };
+  await tell.route.handler(
+    { caller: { kind: 'user', id: 'user', rights: [] }, params: tell.params, json: async () => body } as never,
+    undefined as never,
+  );
+  assert.equal((await deskNow())?.asks, undefined);
 });

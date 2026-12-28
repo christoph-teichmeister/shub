@@ -395,11 +395,37 @@ export interface BotTodo {
   later?: boolean;
 }
 
+/** A question a bot's job has for the user. The text may quote strangers. */
+export interface BotAsk {
+  key: string;
+  text: string;
+  url?: string;
+  at: string;
+  /** "run": asked at the end of a run, stays until the user takes it off; "plan": goes when the planner drops it. */
+  from: 'plan' | 'run';
+}
+
+/** `shub bot jobs`: what a bot's jobs.json allows and what goes on. */
+export interface BotJobs {
+  configured: boolean;
+  on: boolean;
+  /** On, but jobs.json, jobs/ or checks/ changed since: nothing starts until switched on again. */
+  changed: boolean;
+  /** jobs.json cannot be read. */
+  error?: string;
+  actions: string[];
+  running: { action: string; lock: string; session: string; held: boolean }[];
+  paused: string[];
+  asks: BotAsk[];
+}
+
 /** A bot's desk.md, taken apart. The strings are Markdown that may quote strangers. */
 export interface BotDesk {
   /** The "Stand:" line. */
   updated?: string;
   decisions: BotDecision[];
+  /** Open questions of the bot's jobs (not from desk.md). */
+  asks?: BotAsk[];
   /** Whatever else stands under "Für dich". */
   notes: string;
   todos: BotTodo[];
@@ -442,6 +468,8 @@ export const DEFAULT_BOT_HOURS: BotHours = { days: ['mon', 'tue', 'wed', 'thu', 
 
 /** What the profile page shows beyond `Bot`. */
 export interface BotProfile {
+  /** Only with a jobs.json. */
+  jobs?: BotJobs;
   /** As written in bot.json. */
   project: string;
   /** Of bot.json. */
@@ -1065,7 +1093,7 @@ export const ROUTES = {
   bots: 'GET /api/bots', // -> Bot[]
   botCreate: 'POST /api/bots', // NewBot, writes the bot folder; user only
   botDesk: 'GET /api/bots/:slug/desk', // -> { desk: BotDesk | null }; user only
-  botTell: 'POST /api/bots/:slug/tell', // { text } (`shub bot tell`), { question, choice } or { todo, choice: 'done' } (choice 'explain' on either asks about the card): typed into the bot's session; { todo, choice: 'later' | 'back' } puts a to-do off or back; user only
+  botTell: 'POST /api/bots/:slug/tell', // { text } (`shub bot tell`), { question, choice }, { ask, choice: 'done' | 'explain' } or { todo, choice: 'done' } (choice 'explain' on either asks about the card): typed into the bot's session; { todo, choice: 'later' | 'back' } puts a to-do off or back; user only
   botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>: opened the chat; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // -> the new Session at once; the old one writes memory/handoff.md, then is closed; user only

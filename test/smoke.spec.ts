@@ -3894,3 +3894,43 @@ test('a new unread of a bot rings once, not the history; Settings picks and mute
   await page.waitForTimeout(300);
   expect((await tones()).length).toBe(6);
 });
+
+test('a question of a bot job lies on its desk, and its jobs are switched in the profile', async ({ page }) => {
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  const ask = { key: 'run:k:0', text: 'Merge it now?', url: 'https://example.org/1', at: '', from: 'run' };
+  const jobs = { configured: true, on: false, changed: false, actions: ['review'], running: [], paused: [], asks: [] };
+  const { calls } = await mockApi(page, {
+    '/api/bots': [{ slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 1 }],
+    '/api/sessions': [awake],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/bots/ada/desk': { desk: { decisions: [], todos: [], notes: '', prepared: '', working: '', asks: [ask] } },
+    '/api/bots/ada/profile': {
+      project: 'ai-portal',
+      version: 'v1',
+      name: 'Ada',
+      role: { path: 'bot.md', text: '', version: 'r1' },
+      memory: [],
+      hours: { days: ['mon'], from: '09:00', to: '17:00' },
+      checks: [],
+      wakesToday: 0,
+      reports: [],
+      jobs,
+    },
+  });
+  await page.goto('/#/p/ai-portal');
+  await openBotChat(page);
+  const desk = page.getByRole('complementary', { name: 'Desk' });
+  await expect(desk).toContainText('Merge it now?');
+  await desk.screenshot({ path: 'test-results/bot-job-desk.png' });
+  await desk.getByRole('button', { name: 'Erledigt' }).click();
+  await expect
+    .poll(() => calls.find((c) => c.path === '/api/bots/ada/tell')?.body)
+    .toEqual({ ask: 'run:k:0', choice: 'done' });
+  await page.getByRole('button', { name: 'Profile of Ada' }).click();
+  await page.getByRole('tab', { name: 'Jobs' }).click();
+  await page
+    .getByRole('complementary', { name: 'About the bot' })
+    .screenshot({ path: 'test-results/bot-jobs-tab.png' });
+  await page.getByRole('checkbox', { name: 'Jobs on' }).click();
+  await expect.poll(() => calls.find((c) => c.path === '/api/bots/ada/jobs')?.body).toEqual({ do: 'on' });
+});

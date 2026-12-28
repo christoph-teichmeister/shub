@@ -2,7 +2,7 @@
 // Fresh start: the new session is there at once; the old one writes its handoff unseen and is closed then.
 import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROUTES, type Bot, type Session, type SessionStatus } from '../../shared/api.ts';
+import { ROUTES, type Bot, type BotJobs, type Session, type SessionStatus } from '../../shared/api.ts';
 import { HttpError, requireRight, requireUser } from '../api/router.ts';
 import type { Context } from '../context.ts';
 import { isSilent } from '../../shared/chat.ts';
@@ -132,12 +132,18 @@ export function create(
     return running;
   }
 
-  type Told = { text?: unknown; question?: unknown; todo?: unknown; choice?: unknown };
+  type Told = { text?: unknown; question?: unknown; todo?: unknown; ask?: unknown; choice?: unknown };
   const changedDesk = () => new HttpError(409, 'the desk changed meanwhile: look again');
 
   /** The desk with the to-dos the user put off marked. */
   function deskOf(slug: string, dir: string) {
-    const desk = readDesk(dir);
+    const asks = Object.values(readJobsState(ctx.paths.stateDir, slug).asks);
+    let desk = readDesk(dir);
+    // Questions of its jobs are on the desk too, also before the bot wrote one.
+    if (asks.length) {
+      desk ??= { decisions: [], todos: [], notes: '', prepared: '', working: '' };
+      desk.asks = asks.map(({ key, text, url, at, from }) => ({ key, text, url, at, from }));
+    }
     const later = new Set(readState(ctx.paths.stateDir, slug).later);
     for (const t of desk?.todos ?? []) if (later.has(t.text)) t.later = true;
     return desk;
@@ -160,6 +166,11 @@ export function create(
 
   /** `shub bot tell` text, or the answer to a question or to-do that still stands on the desk. */
   function said(slug: string, body: Told): string {
+    if (body.ask !== undefined) {
+      const found = readJobsState(ctx.paths.stateDir, slug).asks[body.ask as string];
+      if (!found || body.choice !== 'explain') throw changedDesk();
+      return explain(found.text);
+    }
     if (body.todo !== undefined) {
       const found = readDesk(bot(slug).dir)?.todos.find((t) => t.text === body.todo);
       if (!found || (body.choice !== 'done' && body.choice !== 'explain')) throw changedDesk();
@@ -416,18 +427,26 @@ export function create(
   };
 
   /** What `shub bot jobs|pause|resume|retry` shows and changes. */
-  function jobStatus(slug: string) {
+  function jobStatus(slug: string): BotJobs {
     const found = bot(slug);
     const state = readJobsState(ctx.paths.stateDir, slug);
-    const config = readJobs(found);
+    let actions: string[] | undefined;
+    let error: string | undefined;
+    try {
+      const config = readJobs(found);
+      actions = config ? Object.keys(config.actions) : undefined;
+    } catch (err) {
+      error = (err as Error).message;
+    }
     return {
-      configured: !!config,
+      configured: !!actions || !!error,
       on: !!state.on,
       changed: !!state.on && state.on !== pin(found.dir),
-      actions: Object.keys(config?.actions ?? {}),
+      error,
+      actions: actions ?? [],
       running: state.running.map(({ action, lock, session, held }) => ({ action, lock, session, held: !!held })),
       paused: state.paused,
-      asks: Object.values(state.asks).map(({ key, text, url, at }) => ({ key, text, url, at })),
+      asks: Object.values(state.asks).map(({ key, text, url, at, from }) => ({ key, text, url, at, from })),
     };
   }
 
@@ -440,8 +459,11 @@ export function create(
       state.on = pin(found.dir);
       delete state.pinTold;
       delete state.plannedAt;
-    } else if (body.do === 'off') delete state.on;
-    else if (arg && body.do === 'pause') state.paused = [...new Set([...state.paused, arg])];
+    } else if (body.do === 'off') {
+      delete state.on;
+      // Nobody asks the planner any more: its questions would stay for good.
+      state.asks = Object.fromEntries(Object.entries(state.asks).filter(([, a]) => a.from === 'run'));
+    } else if (arg && body.do === 'pause') state.paused = [...new Set([...state.paused, arg])];
     else if (arg && body.do === 'resume') state.paused = state.paused.filter((l) => l !== arg);
     else if (arg && body.do === 'answered') {
       if (state.asks[arg]?.from !== 'run') throw new HttpError(404, 'no question of a run with that key');
@@ -504,7 +526,8 @@ export function create(
           requireUser(req.caller);
           const { slug } = bot(req.params.slug);
           const body: Told = (await req.json<object | null>()) ?? {};
-          if (body.todo !== undefined && (body.choice === 'later' || body.choice === 'back'))
+          if (body.ask !== undefined && body.choice === 'done') setJobs(slug, { do: 'answered', arg: body.ask });
+          else if (body.todo !== undefined && (body.choice === 'later' || body.choice === 'back'))
             park(slug, body.todo, body.choice === 'later');
           else await tell(slug, req.caller.id, said(slug, body));
           return { ok: true };
@@ -548,7 +571,8 @@ export function create(
         });
         router.add(ROUTES.botProfile, (req) => {
           requireUser(req.caller);
-          return botProfile(bot(req.params.slug), ctx.paths.stateDir);
+          const jobs = jobStatus(req.params.slug);
+          return { ...botProfile(bot(req.params.slug), ctx.paths.stateDir), ...(jobs.configured && { jobs }) };
         });
         // Writes: not GET, so a paired phone needs Control, as for typing into a terminal.
         router.add(ROUTES.botSave, async (req) => {
