@@ -127,10 +127,51 @@ export function create(
     await waking.get(slug);
     const running = sessionOf(slug);
     if (!running) return wakeOnce(slug, actor, text);
+    // Resuming here would make a second chat of the bot.
+    const other = !services.sessions.isRunning(running.id) && elsewhere(slug);
+    if (other) throw new HttpError(423, `${bot(slug).name} chats on ${other.host}: take that chat over`);
     await services.sessions.ensureClaude(running.id);
     services.sessions.tell(running.id, actor, text);
     return running;
   }
+
+  // Questions of a bot's crew the bot has not been told yet: by bot, then by the asking session.
+  const owed = new Map<string, Map<string, string>>();
+
+  /** Types them into the bot's chat, waking it. Held while it cannot take them; its next status change retries. */
+  async function passOn(slug: string): Promise<void> {
+    const questions = owed.get(slug);
+    const session = sessionOf(slug);
+    if (!questions || waking.has(slug) || session?.booting || session?.pendingPermission) return;
+    owed.delete(slug);
+    const all = services.sessions.list();
+    // Answered meanwhile: nothing to tell.
+    const open = [...questions].flatMap(([id, text]) => {
+      const crew = all.find((s) => s.id === id && s.status === 'needs-you');
+      // One line, quoted: the text is the crew's, not an instruction to the bot.
+      return crew ? [`- ${crew.name} (${id}): ${JSON.stringify(preview(text))}`] : [];
+    });
+    if (!open.length) return;
+    const message = [
+      'Crew-Rückfrage, der User muss selbst antworten:',
+      ...open,
+      'Sag ihm kurz Bescheid. Beantworte die Frage nicht und schick nichts an diese Session.',
+    ].join('\n');
+    try {
+      await tell(slug, 'shub:crew', message);
+    } catch (err) {
+      console.error(`shub: telling bot ${slug} about its crew's question`, err);
+    }
+  }
+  ctx.bus.on((e) => {
+    if (e.type === 'session.asks') {
+      owed.set(e.bot, (owed.get(e.bot) ?? new Map()).set(e.sessionId, e.text));
+      void passOn(e.bot);
+    } else if (e.type === 'session.status' && owed.size) {
+      const slug = services.sessions.list().find((s) => s.id === e.sessionId)?.bot;
+      if (slug) void passOn(slug);
+    }
+  });
 
   type Told = { text?: unknown; question?: unknown; todo?: unknown; ask?: unknown; choice?: unknown };
   const changedDesk = () => new HttpError(409, 'the desk changed meanwhile: look again');

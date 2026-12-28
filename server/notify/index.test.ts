@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -88,6 +88,48 @@ test('phone push is skipped while the desktop UI is active, unless the setting i
   notifications.noPushWhileDesktopFocused = false;
   notify.needsYou(session, 'x');
   assert.equal(pushes.length, 2);
+  rmSync(stateDir, { recursive: true, force: true });
+});
+
+test("a crew's question is one push in the bot's name, to the bot's chat, and the bot is told", () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'shub-notify-'));
+  mkdirSync(join(stateDir, 'bots', 'ada'), { recursive: true });
+  writeFileSync(join(stateDir, 'bots', 'ada', 'bot.json'), JSON.stringify({ name: 'Ada', project: 'demo' }));
+  const bus = new EventBus();
+  const asked: unknown[] = [];
+  bus.on((e) => e.type === 'session.asks' && asked.push(e));
+  const db = new DatabaseSync(':memory:');
+  const all = [
+    { id: 'b', bot: 'ada', startedBy: 'user' },
+    { id: 'c', name: 'Crew', startedBy: 'session:b', pendingPermission: { tool: 'Bash' } },
+    { id: 'g', name: 'Grandchild', startedBy: 'session:c' },
+  ] as unknown as Session[];
+  const services = {
+    state: { db, migrate: (_: string, s: string[]) => s.forEach((x) => db.exec(x)) },
+    config: { get: () => ({ notifications: { pushNeedsYou: true, pushYourTurn: true }, projects: [] }) },
+    sessions: { list: () => all, get: (id: string) => all.find((s) => s.id === id) },
+  } as unknown as Services;
+  const ctx = { paths: { stateDir, configDir: stateDir }, bus } as unknown as Context;
+  const notify = new NotifyService(ctx, services);
+  const pushes: { title: string; url: string; bot?: string }[] = [];
+  notify.push = async (p) => void pushes.push(p);
+
+  notify.needsYou(all[1], 'Merge?');
+  notify.needsYou(all[2], 'Run: x');
+  notify.needsYou(all[0], 'own');
+  assert.deepEqual(
+    pushes.map((p) => [p.title, p.url, p.bot]),
+    [
+      ['Ada: Crew', '/?bot=ada', 'ada'],
+      ['Ada: Grandchild', '/?session=g', 'ada'],
+      [undefined, '/?session=b', 'ada'],
+    ],
+  );
+  assert.equal(asked.length, 2);
+  // The bot passing the question on is no second push.
+  all[1].status = 'needs-you';
+  notify.yourTurn(all[0]);
+  assert.equal(pushes.length, 3);
   rmSync(stateDir, { recursive: true, force: true });
 });
 
