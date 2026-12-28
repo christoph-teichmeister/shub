@@ -78,7 +78,7 @@ export function parseDesk(text: string): BotDesk {
 
 /** What the badges count: decisions, and to-dos the user did not put off. */
 export const openCount = (desk: BotDesk | null): number =>
-  desk ? desk.decisions.length + desk.todos.filter((t) => !t.later).length : 0;
+  desk ? desk.decisions.length + desk.todos.filter((t) => !t.later).length + (desk.asks?.length ?? 0) : 0;
 
 /** null when there is no desk yet; a symlink or a huge file counts as none. */
 export function readDesk(dir: string): BotDesk | null {

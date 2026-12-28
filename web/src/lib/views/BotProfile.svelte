@@ -52,7 +52,10 @@
     ['hours', 'Working hours'],
     ['checks', 'Heartbeat checks'],
     ['reports', 'Recent reports'],
+    ['jobs', 'Jobs'],
   ] as const;
+  // Only a bot with a jobs.json has the last one.
+  const tabs = $derived(TABS.filter(([key]) => key !== 'jobs' || profile?.jobs));
   let tab = $state<(typeof TABS)[number][0]>('role');
   // The tabs with a text editor: it takes the height that is left.
   const fill = $derived(tab === 'role' || tab === 'memory');
@@ -214,6 +217,9 @@
     }
     await Promise.all([load(), loadBots()]);
   }
+
+  const setJobs = (action: 'on' | 'off' | 'resume', arg?: string) =>
+    void change(() => call('botJobsSet', { body: { do: action, arg } }));
 
   const remove = (path: string) =>
     (confirm = {
@@ -399,7 +405,7 @@
         <p class="muted pane">{failed || 'Loading…'}</p>
       {:else}
         <div class="tabs" role="tablist" tabindex="-1" aria-label="Profile" onkeydown={tabKeys}>
-          {#each TABS as [key, label] (key)}
+          {#each tabs as [key, label] (key)}
             <button
               type="button"
               role="tab"
@@ -516,6 +522,37 @@
               {@render note(checksField)}
             </div>
             {#if profile.checks.length}<p class="muted">Woken today: {profile.wakesToday}×</p>{/if}
+          {:else if tab === 'jobs' && profile.jobs}
+            {@const jobs = profile.jobs}
+            <p class="warn">
+              With jobs on, this bot runs the actions in jobs.json by itself in its working hours, without asking.
+            </p>
+            {#if jobs.error}<p class="warn" role="alert">{jobs.error}</p>{/if}
+            <Checkbox
+              label="Jobs on"
+              checked={jobs.on}
+              onchange={(e) => setJobs(e.currentTarget.checked ? 'on' : 'off')}
+            />
+            {#if jobs.changed}
+              <p class="warn" role="alert">
+                jobs.json, jobs/ or checks/ changed: nothing starts until you agree again.
+              </p>
+              <div class="row"><Button size="sm" onclick={() => setJobs('on')}>Switch on again</Button></div>
+            {/if}
+            <p class="muted">Actions: {jobs.actions.join(', ') || 'none'}</p>
+            <div class="list">
+              {#each jobs.running as run (run.lock)}
+                <p>{run.held ? 'Held' : 'Running'}: <span class="mono">{run.action} {run.lock}</span></p>
+              {:else}
+                <p class="muted">Nothing running.</p>
+              {/each}
+              {#each jobs.paused as lock (lock)}
+                <div class="row">
+                  <span>Paused: <span class="mono">{lock}</span></span>
+                  <Button size="sm" variant="ghost" onclick={() => setJobs('resume', lock)}>Resume</Button>
+                </div>
+              {/each}
+            </div>
           {:else}
             <div class="list">
               {#each profile.reports as report (report.at)}
