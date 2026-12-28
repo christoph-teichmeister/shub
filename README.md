@@ -145,9 +145,11 @@ themselves (check commands once you leave the field); a file the bot changed mea
 
 Every ten minutes shub runs each command in the bot folder (no tokens spent). A line it did not print the time before
 is news; the first run is the baseline, a non-zero exit is a failed check. Print one stable line per item (an id and
-its title, not "3 minutes ago"). Only on news does Claude run, unattended: it triages, keeps the bot's `desk.md`,
+its title, not "3 minutes ago"). Where a line also carries text that changes without being news, print
+`<key><TAB><text>`: it is news only when the key is. Only on news does Claude run, unattended: it triages, keeps the bot's `desk.md`,
 `journal/`, `work/` and `memory/` (it can write nothing else and run nothing; helpers likewise, see
-[SECURITY.md](docs/SECURITY.md)) and reports above the bot's chat; you get a notification. `wakesPerDay` is optional.
+[SECURITY.md](docs/SECURITY.md)) and reports above the bot's chat; you get a notification. `wakesPerDay` is optional
+(default 6); once they are used up and news still waits, you hear that once.
 
 The unattended run reads the project and the bot folder. `readFolders` in `bot.json` names more folders it may read,
 never write (say a task board or project notes): `"readFolders": ["~/notes/tasks"]`. Each is absolute or starts with

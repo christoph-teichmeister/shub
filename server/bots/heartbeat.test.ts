@@ -71,7 +71,9 @@ test('news queues outside working hours; the first run of the shift briefs; the 
 
   lines = ['one', 'three'];
   await heartbeat.beat(bot, monday); // budget of two used up
+  await heartbeat.beat(bot, monday);
   assert.equal(prompts.length, 2);
+  assert.deepEqual(told.splice(1), ['No unattended runs left today, news is waiting']); // once
   answer = '**NOTHING.**';
   await heartbeat.beat(bot, new Date(2026, 9, 13, 12)); // next day
   assert.equal(prompts.length, 3);
@@ -157,4 +159,22 @@ test('every bot tidies its desk once a working day, news or not, without telling
   assert.equal(prompts.length, 2);
   assert.deepEqual(told, []);
   assert.equal(readState(join(root, 'tidy-state'), 'quiet').unread, undefined);
+});
+
+test('a line is news only when its key is: the text after a tab may change', async () => {
+  const stateDir = join(root, 'keys');
+  let lines = ['mail:1\tpreview'];
+  const prompts: string[] = [];
+  const heartbeat = new Heartbeat(
+    { stateDir, projectPath: () => root, changed: () => {} },
+    async (prompt) => (prompts.push(prompt), 'NOTHING'),
+    async () => lines,
+  );
+  await heartbeat.beat(bot, noon);
+  lines = ['mail:1\tother words'];
+  await heartbeat.beat(bot, noon);
+  assert.equal(prompts.length, 0);
+  lines = ['mail:1\tother words', 'mail:2\tpreview'];
+  await heartbeat.beat(bot, noon);
+  assert.match(prompts[0], /^mail:2\tpreview$/m);
 });
