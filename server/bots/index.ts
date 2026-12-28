@@ -397,7 +397,6 @@ export function create(
       return (await services.sessions.start(request, 'shub:jobs', false, undefined, run)).id;
     },
     sessions: {
-      isRunning: (id) => services.sessions.isRunning(id),
       exists: (id) => !!services.sessions.get(id) && services.sessions.get(id)!.status !== 'exited',
       close: (id) => services.sessions.close(id, 'shub:jobs'),
       rename: (id, name) => void services.sessions.rename(id, name, 'shub:jobs'),
@@ -444,10 +443,14 @@ export function create(
     } else if (body.do === 'off') delete state.on;
     else if (arg && body.do === 'pause') state.paused = [...new Set([...state.paused, arg])];
     else if (arg && body.do === 'resume') state.paused = state.paused.filter((l) => l !== arg);
-    else if (arg && body.do === 'retry') {
+    else if (arg && body.do === 'answered') {
+      if (state.asks[arg]?.from !== 'run') throw new HttpError(404, 'no question of a run with that key');
+      delete state.asks[arg];
+    } else if (arg && body.do === 'retry') {
       if (!state.handled.includes(arg)) throw new HttpError(404, 'no run with that key');
       state.handled = state.handled.filter((k) => k !== arg);
-    } else throw new HttpError(400, 'do: on, off, or pause, resume, retry with arg');
+      for (const key of Object.keys(state.asks)) if (key.startsWith(`run:${arg}:`)) delete state.asks[key];
+    } else throw new HttpError(400, 'do: on, off, or pause, resume, retry, answered with arg');
     writeJobsState(ctx.paths.stateDir, slug, state);
     changed();
   }

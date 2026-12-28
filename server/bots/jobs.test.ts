@@ -37,7 +37,6 @@ function makeBot(slug: string, lines: string[] = []): BotFolder {
 
 function harness() {
   const started: { name: string; argv: string[] }[] = [];
-  const running = new Set<string>();
   const exists = new Set<string>();
   const notices: string[] = [];
   const renamed: string[] = [];
@@ -47,20 +46,20 @@ function harness() {
     projectPath: () => root,
     async start(_bot, name, argv) {
       const id = `s${started.push({ name, argv })}`;
-      running.add(id);
       exists.add(id);
+      // Stands in for the runner: alive as long as this process is.
+      writeFileSync(`${argv[2].slice(0, -5)}.runner`, `${process.pid} ${id}`);
       return id;
     },
     sessions: {
-      isRunning: (id) => running.has(id),
       exists: (id) => exists.has(id),
-      close: (id) => void (exists.delete(id), running.delete(id)),
+      close: (id) => void exists.delete(id),
       rename: (_id, name) => void renamed.push(name),
       hold: () => {},
     },
     notify: (_bot, message) => notices.push(message),
   };
-  return { jobs: new Jobs(host), started, running, exists, notices, renamed };
+  return { jobs: new Jobs(host), started, exists, notices, renamed };
 }
 
 const switchOn = (bot: BotFolder) =>
@@ -115,6 +114,9 @@ test('a run starts in default mode, with what jobs.json allows and never without
   for (const rule of ['Bash(sudo *)', 'Bash(git push*--force*)', 'Edit(//bots/**)', 'Edit(//state/**)', 'Bash(rm *)'])
     assert.ok(after('--disallowedTools').includes(rule), rule);
   assert.deepEqual(read.actions.fix.allow, ['Read', 'Glob', 'Grep']);
+  // No allowed tool: the flag goes too, or it would swallow the next one.
+  const none = jobSpec(planned, { ...read.actions.review, allow: [] }, at, []).flags;
+  assert.ok(!none.includes('--allowedTools') && none.includes('--disallowedTools'));
 });
 
 test('unattended runs cannot write what decides about jobs', () => {
@@ -170,6 +172,7 @@ test('the runner: before may call it off, claude gets the job environment, after
   assert.equal((await runJob({ ...spec, before: 'exit 1' }, 'uuid', env)).outcome, 'failed');
   assert.ok(!existsSync(join(root, 'seen')));
   assert.equal((await runJob({ ...spec, after: `exit ${SKIP}` }, 'uuid', env)).outcome, 'skip');
+  assert.equal((await runJob({ ...spec, after: 'exit 1' }, 'uuid', env)).outcome, 'ok');
 });
 
 test('off by default; switched on it starts three at once, one per lock, never the same state twice', async () => {
@@ -251,15 +254,34 @@ test('a question is told once, goes when the planner drops it, and a run questio
   clear(bot);
 });
 
-test('a session that vanished without a result failed', async () => {
+test('a runner that died without a result failed, also with its session gone', async () => {
   const bot = makeBot('gone', [job(1)]);
   const h = harness();
   switchOn(bot);
   await h.jobs.tick([bot], at(0));
-  h.running.clear();
   await h.jobs.tick([bot], at(2));
+  assert.equal(readJobsState(stateDir, bot.slug).running.length, 1);
+  writeFileSync(`${readJobsState(stateDir, bot.slug).running[0].base}.runner`, '999999999 s1');
+  h.exists.clear();
+  await h.jobs.tick([bot], at(4));
   assert.deepEqual(h.notices, ['Job review !1 failed']);
   assert.equal(readJobsState(stateDir, bot.slug).running.length, 0);
+  clear(bot);
+});
+
+test('a called off run does not count for the day; a changed config runs nothing, its gate neither', async () => {
+  const bot = makeBot('count', [job(1, 'fix')]);
+  const h = harness();
+  switchOn(bot);
+  await h.jobs.tick([bot], at(0));
+  finish(bot, 0, 'skip');
+  await h.jobs.tick([bot], at(20));
+  assert.equal(h.started.length, 2);
+  finish(bot, 0, 'ok');
+  writeFileSync(join(bot.dir, 'jobs.json'), JSON.stringify({ ...config, gate: 'touch ran' }));
+  await h.jobs.tick([bot], at(40));
+  assert.ok(!existsSync(join(bot.dir, 'ran')));
+  clear(bot);
 });
 
 test('a dry run says what would start and writes nothing', async () => {

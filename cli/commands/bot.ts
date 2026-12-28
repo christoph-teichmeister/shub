@@ -9,6 +9,8 @@ shub bot pause|resume <bot> <lock>
                 (no more jobs on one thing, and back)
 shub bot retry <bot> <key>
                 (run a job again that already ran for this state)
+shub bot answered <bot> <key>
+                (a run's question is settled: take it off the list)
 All need the access token, so they do not work from inside a shub session.`;
 
 export async function run(args: string[], opts: { json: boolean }): Promise<void> {
@@ -33,7 +35,7 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
         ].join('\n') || 'Nothing to do.',
     );
   }
-  const change = ['pause', 'resume', 'retry'].includes(sub);
+  const change = ['pause', 'resume', 'retry', 'answered'].includes(sub);
   if (change ? !text : sub !== 'jobs' || !['', 'on', 'off'].includes(text)) throw bad();
   const status: any =
     change || text
@@ -45,7 +47,7 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
       `jobs ${status.on ? 'on' : 'off'}${status.changed ? ', stopped: config changed, switch on again' : ''}`,
       ...status.running.map((r: any) => `running ${r.action} ${r.lock} (${r.session})${r.held ? ' held' : ''}`),
       ...status.paused.map((l: string) => `paused ${l}`),
-      ...status.asks.map((a: any) => `? ${a.text}${a.url ? ` ${a.url}` : ''}`),
+      ...status.asks.map((a: any) => `? ${a.text}${a.url ? ` ${a.url}` : ''}  [${a.key}]`),
     ].join('\n');
   });
 }

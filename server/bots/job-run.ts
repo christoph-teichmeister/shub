@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline';
 export const SKIP = 75;
 
 export interface JobSpec {
-  /** Prefix of the run's files: .log, .pid, .exit. */
+  /** Prefix of the run's files: .runner, .log, .pid, .exit. */
   base: string;
   botDir: string;
   stateDir: string;
@@ -66,6 +66,17 @@ export function judge(exit: number, event: any, fail?: string): JobResult & { cl
   };
 }
 
+/** Stopped by the usage gate right now. */
+function stopped(pid: number): boolean {
+  try {
+    return execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })
+      .trim()
+      .startsWith('T');
+  } catch {
+    return false;
+  }
+}
+
 /** The process and everything it started. */
 export function tree(pid: number): number[] {
   const rows = execFileSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid='], { encoding: 'utf8' })
@@ -102,6 +113,8 @@ export async function runJob(spec: JobSpec, claudeSessionId: string, env = proce
     questions: [],
   });
 
+  // Says who runs this: shub takes a run whose runner is gone without a result for dead.
+  write(`${spec.base}.runner`, `${process.pid} ${env.SHUB_SESSION_ID ?? ''}`);
   if (spec.before) {
     const r = step(spec.before);
     if (r.status !== 0) return off(r.status, `${r.stdout}${r.stderr}`);
@@ -118,6 +131,8 @@ export async function runJob(spec: JobSpec, claudeSessionId: string, env = proce
   });
   if (child.pid) write(`${spec.base}.pid`, String(child.pid));
   const log = createWriteStream(`${spec.base}.log`, { mode: 0o600 });
+  // A full disk must not end the runner before it can say what happened.
+  log.on('error', (err) => console.error(err.message));
   child.stderr.pipe(log, { end: false });
   let last: unknown;
   createInterface({ input: child.stdout }).on('line', (line) => {
@@ -132,22 +147,29 @@ export async function runJob(spec: JobSpec, claudeSessionId: string, env = proce
       // not an event
     }
   });
-  // SIGCONT first: the usage gate may have stopped it.
-  const cap = setTimeout(() => {
-    signal(child.pid!, 'SIGCONT');
+  // The cap counts the time it ran, not the time the usage gate held it.
+  const stepMs = Math.min(60_000, spec.timeoutMs);
+  let used = 0;
+  const cap = setInterval(() => {
+    if (stopped(child.pid!) || (used += stepMs) < spec.timeoutMs) return;
     signal(child.pid!, 'SIGKILL');
-  }, spec.timeoutMs);
+  }, stepMs);
   const exit = await new Promise<number>((resolve) => {
     child.on('error', () => resolve(127));
     child.on('close', (code) => resolve(code ?? 1));
   });
-  clearTimeout(cap);
+  clearInterval(cap);
   log.end();
 
   const { clean, ...result } = judge(exit, last, spec.fail);
   if (clean && spec.after) {
     const r = step(spec.after);
-    if (r.status !== 0) return { ...off(r.status, `${r.stdout}${r.stderr}`), questions: result.questions };
+    if (r.status !== 0) {
+      const failed = off(r.status, `${r.stdout}${r.stderr}`);
+      // With a question for the user it stays a run that asked, not a failed one.
+      if (failed.outcome === 'failed' && result.questions.length) return result;
+      return { ...failed, questions: result.questions };
+    }
   }
   return result;
 }

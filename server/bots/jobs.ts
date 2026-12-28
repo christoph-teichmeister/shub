@@ -6,7 +6,17 @@
 // checks/; a change to any of them stops the jobs until the user switches them on again.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { uptime } from 'node:os';
 import { join, resolve } from 'node:path';
 import { signal, type JobResult, type JobSpec } from './job-run.ts';
 import { inHours, type BotFolder } from './files.ts';
@@ -79,6 +89,9 @@ interface Running {
   lock: string;
   session: string;
   base: string;
+  at: number;
+  /** The approved gate command of this run: jobs.json may change or vanish while it runs. */
+  gate?: string;
   held?: boolean;
 }
 
@@ -117,7 +130,9 @@ export function writeJobsState(stateDir: string, slug: string, state: JobsState)
   renameSync(`${file}.tmp`, file);
 }
 
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s) => typeof s === 'string' && !!s) : []);
+/** Tool rules and folders; nothing that claude would read as a flag. */
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((s) => typeof s === 'string' && !!s && !s.startsWith('-')) : [];
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined);
 
 /** null when the bot has no jobs; throws on a jobs.json that cannot be read as one. */
@@ -205,6 +220,12 @@ export function parsePlan(out: string, config: JobsConfig): { jobs: Job[]; asks:
   return { jobs, asks: [...asks.values()] };
 }
 
+/** A run that never did anything: free to be tried again, and not counted. */
+function forget(state: JobsState, run: Running): void {
+  state.handled = state.handled.filter((k) => k !== run.key);
+  state.starts = state.starts.filter((s) => s.action !== run.action || s.lock !== run.lock || s.at !== run.at);
+}
+
 /** Why a planned job does not start now; null when it may. */
 export function blocked(
   job: Job,
@@ -238,8 +259,8 @@ export function jobSpec(
       // Never the user's default mode, which may skip prompts: what is not allowed here is refused.
       '--permission-mode',
       'default',
-      '--allowedTools',
-      ...action.allow,
+      // Without a value the flag would take the next one, and the deny list would turn into the allow list.
+      ...(action.allow.length ? ['--allowedTools', ...action.allow] : []),
       '--disallowedTools',
       ...floorDeny(denied),
       ...action.deny,
@@ -262,13 +283,29 @@ export interface JobsHost {
   /** A shub session that runs `argv` (plus the claude session id); its id. */
   start(bot: BotFolder, name: string, argv: string[]): Promise<string>;
   sessions: {
-    isRunning(id: string): boolean;
     exists(id: string): boolean;
     close(id: string): void;
     rename(id: string, name: string): void;
     hold(id: string): void;
   };
   notify(bot: BotFolder, message: string): void;
+}
+
+/** A runner that never wrote its pid by then did not start. */
+const START_MS = 2 * 60_000;
+
+/** The pid and session a run's runner wrote, and whether it still runs. */
+function runner(run: { base: string; at: number }, now: number): { session: string; alive: boolean } {
+  try {
+    const file = `${run.base}.runner`;
+    const [pid, session = ''] = readFileSync(file, 'utf8').trim().split(' ');
+    // From before the last boot the pid means someone else.
+    if (statSync(file).mtimeMs < Date.now() - uptime() * 1000) return { session, alive: false };
+    process.kill(Number(pid), 0);
+    return { session, alive: true };
+  } catch {
+    return { session: '', alive: !existsSync(`${run.base}.runner`) && now - run.at < START_MS };
+  }
 }
 
 const RUNNER = join(import.meta.dirname, 'job-run.ts');
@@ -315,19 +352,18 @@ export class Jobs {
     const open = inHours(bot.hours, now);
     let state = readJobsState(stateDir, bot.slug);
     if (open) this.#tell(bot, state);
-    if (!state.on && !state.running.length) return;
-    const config = readJobs(bot);
-    if (!config) return;
-    const gate = !config.gate || (await command(config.gate, bot.dir)) !== null;
-    this.#hold(bot, !gate);
-    const cwd = this.#host.projectPath(bot);
+    await this.#brake(bot);
     state = readJobsState(stateDir, bot.slug);
+    const cwd = this.#host.projectPath(bot);
     if (!open || !cwd || !state.on) return;
+    // Before anything of jobs.json runs: only what the user switched on.
     if (state.on !== pin(bot.dir)) {
       if (state.pinTold) return;
       writeJobsState(stateDir, bot.slug, { ...state, pinTold: true });
       return this.#host.notify(bot, 'Jobs stopped: jobs.json, jobs/ or checks/ changed. Switch them on again.');
     }
+    const config = readJobs(bot);
+    if (!config) return;
     if (now.getTime() - (state.plannedAt ?? 0) < PLAN_EVERY_MS) return;
     const out = await command(config.plan, bot.dir);
     // No await between a read and its write: the user may switch off at any await.
@@ -354,7 +390,8 @@ export class Jobs {
     ]);
     writeJobsState(stateDir, bot.slug, state);
     this.#tell(bot, state);
-    if (gate) for (const job of plan.jobs) await this.#start(bot, bots, config, job, cwd, now);
+    if (!plan.jobs.length || (config.gate && (await command(config.gate, bot.dir)) === null)) return;
+    for (const job of plan.jobs) await this.#start(bot, bots, config, job, cwd, now);
   }
 
   async #start(bot: BotFolder, bots: BotFolder[], config: JobsConfig, job: Job, cwd: string, now: Date): Promise<void> {
@@ -370,7 +407,9 @@ export class Jobs {
     const denied = [...new Set([botsDir, realpathSync(botsDir), stateDir])];
     const spec = jobSpec(job, config.actions[job.action], { base, botDir: bot.dir, stateDir, cwd }, denied);
     writeFileSync(`${base}.json`, JSON.stringify(spec), { mode: 0o600 });
-    const run: Running = { action: job.action, key: job.key, lock: job.lock, session: '', base };
+    const at = now.getTime();
+    const { action, key, lock } = job;
+    const run: Running = { action, key, lock, session: '', base, at, gate: config.gate };
     state.running.push(run);
     state.handled = [...state.handled, job.key].slice(-HANDLED_MAX);
     state.starts = [
@@ -395,7 +434,7 @@ export class Jobs {
     else {
       // Never started: free to be tried again.
       after.running = after.running.filter((r) => r !== found);
-      after.handled = after.handled.filter((k) => k !== job.key);
+      forget(after, found);
     }
     writeJobsState(stateDir, bot.slug, after);
   }
@@ -407,12 +446,20 @@ export class Jobs {
     if (!state.running.length && !state.failed.length) return;
     const stale = state.failed.filter((f) => now.getTime() - f.at >= DAY_MS);
     for (const run of [...state.running]) {
-      let result: JobResult;
-      try {
-        result = JSON.parse(readFileSync(`${run.base}.exit`, 'utf8'));
-      } catch {
-        if (run.session && sessions.isRunning(run.session)) continue;
-        result = { outcome: 'failed', summary: 'ended without a result', questions: [] };
+      const exit = (): JobResult | null => {
+        try {
+          return JSON.parse(readFileSync(`${run.base}.exit`, 'utf8'));
+        } catch {
+          return null;
+        }
+      };
+      let result = exit();
+      if (!result) {
+        const { session, alive } = runner(run, now.getTime());
+        run.session ||= session;
+        if (alive) continue;
+        // Read again: it may have written and ended in between.
+        result = exit() ?? { outcome: 'failed', summary: 'ended without a result', questions: [] };
       }
       state.running.splice(state.running.indexOf(run), 1);
       const there = !!run.session && sessions.exists(run.session);
@@ -420,12 +467,13 @@ export class Jobs {
         const key = `run:${run.key}:${i}`;
         state.asks[key] = { key, text: said.slice(0, TEXT_MAX), from: 'run', at: now.toISOString() };
       });
-      if (result.outcome === 'skip') state.handled = state.handled.filter((k) => k !== run.key);
+      if (result.outcome === 'skip') forget(state, run);
       if (result.outcome === 'failed') {
-        // Closed by the user: they know.
-        if (!there) continue;
-        state.failed.push({ lock: run.lock, session: run.session, at: now.getTime() });
-        sessions.rename(run.session, `⚠ failed: Job ${run.action} ${run.lock}`);
+        // Also when the session is gone: a crash of its terminal looks no different.
+        if (there) {
+          state.failed.push({ lock: run.lock, session: run.session, at: now.getTime() });
+          sessions.rename(run.session, `⚠ failed: Job ${run.action} ${run.lock}`);
+        }
         this.#host.notify(bot, `Job ${run.action} ${run.lock} failed`);
       } else {
         stale.push(...state.failed.filter((f) => f.lock === run.lock));
@@ -447,10 +495,16 @@ export class Jobs {
     this.#host.notify(bot, fresh.length === 1 ? 'A job has a question for you' : `Jobs have ${fresh.length} questions`);
   }
 
-  #hold(bot: BotFolder, hold: boolean): void {
-    const state = readJobsState(this.#host.stateDir, bot.slug);
+  /** Holds the running jobs whose gate says no, and lets them go on once it says yes. */
+  async #brake(bot: BotFolder): Promise<void> {
+    const { stateDir, sessions } = this.#host;
+    const gates = new Set(readJobsState(stateDir, bot.slug).running.flatMap((r) => r.gate ?? []));
+    const shut = new Set<string>();
+    for (const gate of gates) if ((await command(gate, bot.dir)) === null) shut.add(gate);
+    const state = readJobsState(stateDir, bot.slug);
     let changed = false;
     for (const run of state.running) {
+      const hold = !!run.gate && shut.has(run.gate);
       if (!!run.held === hold) continue;
       try {
         signal(Number(readFileSync(`${run.base}.pid`, 'utf8')), hold ? 'SIGSTOP' : 'SIGCONT');
@@ -460,9 +514,9 @@ export class Jobs {
       }
       run.held = hold;
       changed = true;
-      if (hold) this.#host.sessions.hold(run.session);
+      if (hold && run.session) sessions.hold(run.session);
     }
-    if (changed) writeJobsState(this.#host.stateDir, bot.slug, state);
+    if (changed) writeJobsState(stateDir, bot.slug, state);
   }
 
   /** What the planner would start now and why the rest would not; writes nothing. */
