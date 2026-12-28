@@ -23,6 +23,7 @@ import {
   writeNote,
 } from './files.ts';
 import { openCount, readDesk } from './desk.ts';
+import { Jobs, JOBS_EVERY_MS, pin, readJobs, readJobsState, writeJobsState } from './jobs.ts';
 import { botProfile, createBot, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
 import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } from './heartbeat.ts';
 
@@ -385,6 +386,71 @@ export function create(
       console.error('shub: heartbeat', err);
     }
   };
+  const jobs = new Jobs({
+    stateDir: ctx.paths.stateDir,
+    botsDir: dir,
+    projectPath: (b) => botProject(b, services.config.get().projects)?.path ?? null,
+    async start(b, name, run) {
+      const project = botProject(b, services.config.get().projects)!;
+      // Not a session of the bot: that one is its chat.
+      const request = { projectId: project.id, kind: 'claude', name, automated: true } as const;
+      return (await services.sessions.start(request, 'shub:jobs', false, undefined, run)).id;
+    },
+    sessions: {
+      isRunning: (id) => services.sessions.isRunning(id),
+      exists: (id) => !!services.sessions.get(id) && services.sessions.get(id)!.status !== 'exited',
+      close: (id) => services.sessions.close(id, 'shub:jobs'),
+      rename: (id, name) => void services.sessions.rename(id, name, 'shub:jobs'),
+      hold: (id) => services.sessions.setStatus(id, 'waiting'),
+    },
+    notify(b, message) {
+      changed();
+      services.notify.info(b.name, message, `/?bot=${b.slug}`, `bot-jobs-${b.slug}`, b.slug);
+    },
+  });
+  const work = () => {
+    try {
+      jobs.tick(listBots(dir())).catch((err) => console.error('shub: bot jobs', err));
+    } catch (err) {
+      console.error('shub: bot jobs', err);
+    }
+  };
+
+  /** What `shub bot jobs|pause|resume|retry` shows and changes. */
+  function jobStatus(slug: string) {
+    const found = bot(slug);
+    const state = readJobsState(ctx.paths.stateDir, slug);
+    const config = readJobs(found);
+    return {
+      configured: !!config,
+      on: !!state.on,
+      changed: !!state.on && state.on !== pin(found.dir),
+      actions: Object.keys(config?.actions ?? {}),
+      running: state.running.map(({ action, lock, session, held }) => ({ action, lock, session, held: !!held })),
+      paused: state.paused,
+      asks: Object.values(state.asks).map(({ key, text, url, at }) => ({ key, text, url, at })),
+    };
+  }
+
+  function setJobs(slug: string, body: { do?: unknown; arg?: unknown }): void {
+    const found = bot(slug);
+    const state = readJobsState(ctx.paths.stateDir, slug);
+    const arg = typeof body.arg === 'string' ? body.arg.trim() : '';
+    if (body.do === 'on') {
+      if (!readJobs(found)) throw new HttpError(409, `${found.name} has no jobs.json`);
+      state.on = pin(found.dir);
+      delete state.pinTold;
+      delete state.plannedAt;
+    } else if (body.do === 'off') delete state.on;
+    else if (arg && body.do === 'pause') state.paused = [...new Set([...state.paused, arg])];
+    else if (arg && body.do === 'resume') state.paused = state.paused.filter((l) => l !== arg);
+    else if (arg && body.do === 'retry') {
+      if (!state.handled.includes(arg)) throw new HttpError(404, 'no run with that key');
+      state.handled = state.handled.filter((k) => k !== arg);
+    } else throw new HttpError(400, 'do: on, off, or pause, resume, retry with arg');
+    writeJobsState(ctx.paths.stateDir, slug, state);
+    changed();
+  }
   let timers: NodeJS.Timeout[] = [];
 
   return {
@@ -392,7 +458,12 @@ export function create(
       name: 'bots',
       start() {
         // The first beat soon after start, not only ten minutes later.
-        timers = [setTimeout(beat, 30_000), setInterval(beat, HEARTBEAT_EVERY_MS)];
+        timers = [
+          setTimeout(beat, 30_000),
+          setInterval(beat, HEARTBEAT_EVERY_MS),
+          setTimeout(work, 60_000),
+          setInterval(work, JOBS_EVERY_MS),
+        ];
         for (const t of timers) t.unref();
       },
       stop: () => timers.forEach((t) => clearTimeout(t)),
@@ -455,6 +526,22 @@ export function create(
             changed();
           }
           return { ok: true };
+        });
+        // The user only, reading too: asks may quote what others wrote.
+        router.add(ROUTES.botJobs, async (req) => {
+          requireUser(req.caller);
+          if (!req.query.has('dryRun')) return jobStatus(req.params.slug);
+          try {
+            return await jobs.dryRun(bot(req.params.slug), listBots(dir()));
+          } catch (err) {
+            if (err instanceof HttpError) throw err;
+            throw new HttpError(409, (err as Error).message);
+          }
+        });
+        router.add(ROUTES.botJobsSet, async (req) => {
+          requireUser(req.caller);
+          setJobs(req.params.slug, (await req.json<object | null>()) ?? {});
+          return jobStatus(req.params.slug);
         });
         router.add(ROUTES.botProfile, (req) => {
           requireUser(req.caller);

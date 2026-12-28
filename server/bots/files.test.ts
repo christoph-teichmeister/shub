@@ -109,6 +109,8 @@ test('the prompt carries role, memory and delegation; memory is writable without
     'Read(//secret)',
     `Edit(/${dir}/ada/bot.json)`,
     `Edit(/${dir}/ada/bot.md)`,
+    `Edit(/${dir}/ada/jobs.json)`,
+    `Edit(/${dir}/ada/jobs/**)`,
     `Edit(/${dir}/ada/checks/**)`,
     `Edit(/${dir}/ada/a.svg)`,
     `Edit(/${dir}/ada/run.sh)`,

@@ -293,8 +293,15 @@ export class SessionsService implements Sessions {
     await this.#checkClaude();
   }
 
-  /** `bot`: the slug of the bot this session is; only the bots module passes it. */
-  async start(request: StartSessionRequest, startedBy: string, byUser = false, bot?: string): Promise<Session> {
+  /** `bot`: the slug of the bot this session is; `run`: what the terminal runs instead of Claude, with the Claude
+   *  session id appended (a bot's job). Only the bots module passes either. */
+  async start(
+    request: StartSessionRequest,
+    startedBy: string,
+    byUser = false,
+    bot?: string,
+    run?: string[],
+  ): Promise<Session> {
     if (request.kind !== 'shell') await this.#checkClaude();
     if (request.kind === 'global') {
       const existing = this.get(GLOBAL_ID);
@@ -381,7 +388,7 @@ export class SessionsService implements Sessions {
         projectId ?? null,
         name.slice(0, 200),
         cwd,
-        prompt ? 'working' : request.kind === 'shell' || resumed ? 'your-turn' : 'new',
+        prompt || run ? 'working' : request.kind === 'shell' || resumed ? 'your-turn' : 'new',
         request.kind === 'shell' ? null : (resumeId ?? randomUUID()),
         request.kind === 'shell'
           ? 'default'
@@ -403,7 +410,7 @@ export class SessionsService implements Sessions {
         bot ?? null,
       );
     try {
-      this.#launch(this.#row(id)!, { prompt, resume: !!resumeId, fork: fork });
+      this.#launch(this.#row(id)!, { prompt, resume: !!resumeId, fork: fork, run });
     } catch (err) {
       const token = this.#row(id)?.token;
       if (token) this.#services.auth.revokeClientToken(token);
@@ -412,7 +419,7 @@ export class SessionsService implements Sessions {
     }
     if (resumeId && fork) this.#forking.add(id);
     if (resumeId && remote && !fork) claimSession(this.#services.group, resumeId, hostname());
-    if (request.kind !== 'shell') this.#boot(id);
+    if (request.kind !== 'shell' && !run) this.#boot(id);
     const session = this.get(id)!;
     this.#ctx.bus.emit({ type: 'session.started', session, from: request.from });
     this.#services.permissions.log({ actor: startedBy, action: 'session.start', detail: `${id}: ${session.name}` });
@@ -475,7 +482,10 @@ export class SessionsService implements Sessions {
       : undefined;
   }
 
-  #launch(row: Row, opts: { prompt?: string; resume: boolean; fork?: boolean; respawn?: boolean }): void {
+  #launch(
+    row: Row,
+    opts: { prompt?: string; resume: boolean; fork?: boolean; respawn?: boolean; run?: string[] },
+  ): void {
     const env: Record<string, string> = {
       SHUB_URL: `http://127.0.0.1:${this.#ctx.port}`,
       // Shells get it too (no token: the CLI there signs in as you), so `shub claude` knows its terminal.
@@ -527,18 +537,21 @@ export class SessionsService implements Sessions {
       tokenFile = join(settingsFile, '..', 'token');
       writeFileSync(tokenFile, token, { mode: 0o600 });
     }
-    let argv = this.#launcher({
-      kind: row.kind,
-      claudeSessionId: row.claude_session_id,
-      settingsFile,
-      shellRc: this.#shellRc,
-      permissionMode: row.permission_mode,
-      prompt: opts.prompt,
-      resume: opts.resume,
-      fork: opts.fork,
-      boss,
-      botPromptFile,
-    });
+    let argv = opts.run
+      ? // Like Claude's own launch: a shell stays when it is over.
+        ['sh', '-c', '"$@"; exec "${SHELL:-/bin/bash}" -l', 'sh', ...opts.run, row.claude_session_id!]
+      : this.#launcher({
+          kind: row.kind,
+          claudeSessionId: row.claude_session_id,
+          settingsFile,
+          shellRc: this.#shellRc,
+          permissionMode: row.permission_mode,
+          prompt: opts.prompt,
+          resume: opts.resume,
+          fork: opts.fork,
+          boss,
+          botPromptFile,
+        });
     // The token goes through a file, never tmux's argv (visible to other local users in `ps`).
     if (tokenFile) argv = withToken(argv, tokenFile);
     this.#tmux.newSession(tmuxName(row.id), row.cwd, env, argv, opts.respawn);
