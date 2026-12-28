@@ -1198,6 +1198,8 @@ export type ServerEvent =
   | { type: 'session.closed'; sessionId: string }
   /** The turn about to end said nothing (a bot's "." to a reaction): not unread, no push. */
   | { type: 'session.silent'; sessionId: string }
+  // A session in a bot's crew waits on the user: its bot is told.
+  | { type: 'session.asks'; sessionId: string; bot: string; text: string }
   /** The transcript has new lines: refetch GET /api/sessions/:id/messages. */
   | { type: 'session.messages'; sessionId: string }
   /** A bot's reply while Claude writes it: the next lines of message `messageId`, until the transcript has it. */

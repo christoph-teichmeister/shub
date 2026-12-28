@@ -194,13 +194,32 @@ export class NotifyService implements Notify {
     );
   }
 
+  /** The bot whose crew a session is, however deep: none for a bot's own session. */
+  #crewOf(session: Session): string | undefined {
+    const seen = new Set<string>();
+    let s: Session | undefined = session.bot ? undefined : session;
+    while (s && !seen.has(s.id)) {
+      seen.add(s.id);
+      const up = s.parentId ?? /^session:(.+)$/.exec(s.startedBy ?? '')?.[1];
+      s = up ? this.#services.sessions.get(up) : undefined;
+      if (s?.bot) return s.bot;
+    }
+  }
+
   needsYou(session: Session, text: string): void {
+    // One notification for a crew's question, in the bot's name; the bot itself is told and says so in its chat.
+    const crew = this.#crewOf(session);
+    if (crew) this.#ctx.bus.emit({ type: 'session.asks', sessionId: session.id, bot: crew, text });
     if (this.#services.breaks?.locked()) return;
     const settings = this.#services.config.get().notifications;
-    const title = session.name;
-    if (settings.desktopNeedsYou) this.#desktop(title, text, session.bot);
+    const folder = crew && readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), crew);
+    const title = folder ? `${folder.name}: ${session.name}` : session.name;
+    const bot = crew ?? session.bot;
+    // The bot's chat has the card for a dialog only; handed-over commands are in the session itself.
+    const url = crew && session.pendingPermission ? `/?bot=${crew}` : sessionUrl(session);
+    if (settings.desktopNeedsYou) this.#desktop(title, text, bot);
     if (settings.pushNeedsYou && !this.#phoneQuiet())
-      void this.push({ title, body: text, url: sessionUrl(session), tag: `session-${session.id}`, bot: session.bot });
+      void this.push({ title, body: text, url, tag: `session-${session.id}`, bot });
   }
 
   yourTurn(session: Session): void {
@@ -211,6 +230,8 @@ export class NotifyService implements Notify {
     const all = this.#services.sessions.list();
     // A bot's replaced session finishing its handoff is nothing for the user.
     if (session.bot && all.filter((s) => s.bot === session.bot).at(-1)?.id !== session.id) return;
+    // A bot passing on its crew's question: the question was pushed already.
+    if (session.bot && all.some((s) => s.startedBy === `session:${session.id}` && s.status === 'needs-you')) return;
     const notYours =
       !session.todos?.length &&
       (!!session.board ||

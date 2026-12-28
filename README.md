@@ -99,6 +99,8 @@ follows your permission mode. A bot's context takes care of itself: from 150k to
 shub types `/compact` once the bot has been idle for two minutes. "Fresh start" opens a new session at once; the old one writes `memory/handoff.md` out of sight, the new one gets it with
 your next message, and the old one is closed. Without a handoff (interrupted, a permission question, five minutes) the
 old chat is kept as a session of the project. Code work it hands to crew sessions.
+When one of them needs you, you get that session's notification in the bot's name (a permission dialog or question opens
+the bot's chat), and the bot is told, woken if it sleeps, so it can say so. It never answers for you.
 After a shub update or an edit of `bot.json` or `bot.md`, a running bot restarts on the same conversation once it is
 idle, so it picks the change up by itself.
 
