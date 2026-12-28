@@ -34,6 +34,7 @@
         {@attach longPress((at) => onmenu?.(bot, at))}
         aria-current={bot.slug === selected ? 'page' : undefined}
       >
+        {#if bot.unread}<span class="dot" role="img" aria-label="Unread messages"></span>{/if}
         {#if bot.avatar}<img src={avatarSrc(bot.avatar, look ?? '')} alt="" />{:else}<span class="fallback"
             ><Icon name="sparkle" /></span
           >{/if}
@@ -48,7 +49,6 @@
                   .text}{:else}{project}{/if}</span
             >
             {#if bot.decisions}<span class="decisions">{bot.decisions} open</span>{/if}
-            {#if bot.unread}<span class="dot" role="img" aria-label="Unread messages"></span>{/if}
             <span class="state" class:visually-hidden={state === 'asleep' || state === 'awake'}
               >{BOT_STATE_LABEL[state]}</span
             >
@@ -70,19 +70,22 @@
   }
 
   .section {
-    padding: var(--space-3) var(--space-2-5) var(--space-1);
+    padding: var(--space-3) var(--space-2-5) var(--space-1) var(--space-4);
     color: var(--muted);
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
   }
 
   .bot {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-2-5);
     width: 100%;
     min-height: var(--size-touch);
-    padding: var(--space-1) var(--space-2-5);
+
+    /* The left padding holds the unread dot, so rows line up with and without one. */
+    padding: var(--space-1) var(--space-2-5) var(--space-1) var(--space-4);
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -191,7 +194,8 @@
   }
 
   .dot {
-    flex: none;
+    position: absolute;
+    left: var(--space-1);
     width: var(--space-2);
     height: var(--space-2);
     border-radius: var(--radius-round);

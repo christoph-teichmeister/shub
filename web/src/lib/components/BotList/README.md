@@ -11,4 +11,4 @@ All bots as a messenger chat list: avatar, name, last message ("You: " for the u
 
 Sleeping bots sit at the end under "Asleep"; a woken one moves back up.
 
-States: asleep (an SVG avatar sleeps in one of three looks, any other picture is dimmed), awake, working, needs you, unread (dot, bold name), open decisions (pill); without an avatar a sparkle tile.
+States: asleep (an SVG avatar sleeps in one of three looks, any other picture is dimmed), awake, working, needs you, unread (dot in front of the avatar, bold name), open decisions (pill); without an avatar a sparkle tile.
