@@ -23,7 +23,7 @@ import {
   writeNote,
 } from './files.ts';
 import { openCount, readDesk } from './desk.ts';
-import { Jobs, JOBS_EVERY_MS, pin, readJobs, readJobsState, writeJobsState } from './jobs.ts';
+import { otherMachine, Jobs, JOBS_EVERY_MS, pin, readJobs, readJobsState, writeJobsState } from './jobs.ts';
 import { botProfile, createBot, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
 import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } from './heartbeat.ts';
 
@@ -435,6 +435,7 @@ export function create(
     try {
       const config = readJobs(found);
       actions = config ? Object.keys(config.actions) : undefined;
+      if (config && otherMachine(config)) error = `jobs.json: these jobs run on ${config.host} only`;
     } catch (err) {
       error = (err as Error).message;
     }

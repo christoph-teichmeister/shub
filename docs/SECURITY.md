@@ -91,6 +91,8 @@ and values of a strict character set (no spaces) reach a prompt; anything else i
 `--permission-mode default` and exactly the listed tools, **plus your own Claude Code allow rules and hooks**; on top,
 whatever `jobs.json` says, it may not `sudo`, push `develop` or `main`, force-push, call `shub`, or edit the bots folder
 or shub's state with Claude's file tools. A job with `Bash` runs as your user: those rules stop mistakes, not an attack.
+The bots folder may be synced between machines, the switch and what already ran are per machine: `"host"` in
+`jobs.json` (the machine's hostname) makes the jobs run there only.
 Switching on pins `jobs.json`, `jobs/` and `checks/`: after any change to them no job starts until you switch on again.
 Jobs start in the bot's working hours only, at most three at once and one per thing; one that already runs finishes.
 

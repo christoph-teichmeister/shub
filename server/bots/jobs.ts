@@ -16,7 +16,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { uptime } from 'node:os';
+import { uptime, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { signal, type JobResult, type JobSpec } from './job-run.ts';
 import { inHours, type BotFolder } from './files.ts';
@@ -62,6 +62,8 @@ export interface JobAction {
 
 export interface JobsConfig {
   plan: string;
+  /** The one machine that runs them: the bots folder may be synced, what already ran is known per machine. */
+  host?: string;
   /** Exit code other than 0: no new jobs, running ones are held. */
   gate?: string;
   actions: Record<string, JobAction>;
@@ -164,8 +166,10 @@ export function readJobs(bot: BotFolder): JobsConfig | null {
       ...(Number.isInteger(a.maxPerDay) && a.maxPerDay >= 0 && { maxPerDay: a.maxPerDay }),
     };
   }
-  return { plan: raw.plan, gate: text(raw.gate), actions };
+  return { plan: raw.plan, host: text(raw.host), gate: text(raw.gate), actions };
 }
+
+export const otherMachine = (c: JobsConfig): boolean => !!c.host && c.host !== hostname();
 
 /** What switching on agrees to: jobs.json and everything under jobs/ and checks/. */
 export function pin(botDir: string): string {
@@ -363,7 +367,7 @@ export class Jobs {
       return this.#host.notify(bot, 'Jobs stopped: jobs.json, jobs/ or checks/ changed. Switch them on again.');
     }
     const config = readJobs(bot);
-    if (!config) return;
+    if (!config || otherMachine(config)) return;
     if (now.getTime() - (state.plannedAt ?? 0) < PLAN_EVERY_MS) return;
     const out = await command(config.plan, bot.dir);
     // No await between a read and its write: the user may switch off at any await.
