@@ -3,6 +3,18 @@
 // Bump API_VERSION on any breaking change and note it in docs/API.md.
 
 export const API_VERSION = 1;
+/** Uploaded bot chat sounds: largest file, and the audio types by extension. */
+export const SOUND_MAX = 2 * 1024 * 1024;
+export const SOUND_TYPES: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  opus: 'audio/ogg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  flac: 'audio/flac',
+  webm: 'audio/webm',
+};
 /** From this many context tokens on, a session is offered /compact; idle ones (waiting, paused) get it automatically. */
 export const COMPACT_AT = 160_000;
 /** Orchestrators (they started sessions) are compacted from here on, after every turn: each report wakes them. */
@@ -1025,6 +1037,10 @@ export const ROUTES = {
   groupContinue: 'POST /api/group/continue', // { claudeSessionId } -> Session, user only
   groupTranscripts: 'GET /api/group/transcripts', // -> TranscriptProgress, user only
 
+  sounds: 'GET /api/sounds', // names of the uploaded bot chat sounds (string[])
+  soundUpload: 'POST /api/sounds', // the file as body, its name in x-filename, at most SOUND_MAX
+  soundFile: 'GET /api/sounds/:name',
+  soundDelete: 'DELETE /api/sounds/:name',
   config: 'GET /api/config',
   projects: 'GET /api/projects',
   projectCreate: 'POST /api/projects',

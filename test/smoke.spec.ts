@@ -56,6 +56,7 @@ const config = {
 
 const API: Record<string, unknown> = {
   '/api/bots': [],
+  '/api/sounds': [],
   '/api/health': { ok: true, version: '2026.10.0', apiVersion: 1, machine: 'laptop' },
   '/api/breaks': {
     lockedUntil: null,
@@ -3882,8 +3883,14 @@ test('a new unread of a bot rings once, not the history; Settings picks and mute
   await reply('2026-01-02T00:00:00.000Z');
   await expect.poll(async () => (await tones()).length).toBe(4);
 
-  await page.getByLabel('Play a sound').uncheck();
+  // A chosen upload that is gone: the first built-in sound rings instead.
+  await page.route('**/api/sounds/gone.wav', (r) => r.fulfill({ status: 404, json: { error: 'no such sound' } }));
+  await page.evaluate(() => localStorage.setItem('shub.sound', '{"sound":"file:gone.wav"}'));
   await reply('2026-01-03T00:00:00.000Z');
+  await expect.poll(async () => (await tones()).length).toBe(6);
+
+  await page.getByLabel('Play a sound').uncheck();
+  await reply('2026-01-04T00:00:00.000Z');
   await page.waitForTimeout(300);
-  expect((await tones()).length).toBe(4);
+  expect((await tones()).length).toBe(6);
 });
