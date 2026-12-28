@@ -1069,6 +1069,8 @@ export const ROUTES = {
   botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>: opened the chat; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // -> the new Session at once; the old one writes memory/handoff.md, then is closed; user only
+  botJobs: 'GET /api/bots/:slug/jobs', // -> { configured, on, changed, actions, running, paused, asks }; ?dryRun=1 -> { jobs, asks } the planner says now; user only
+  botJobsSet: 'POST /api/bots/:slug/jobs', // { do: 'on' | 'off' } or { do: 'pause' | 'resume' | 'retry' | 'answered', arg }; user only
   botProfile: 'GET /api/bots/:slug/profile', // -> BotProfile; user only, as are the writes below
   botSave: 'PATCH /api/bots/:slug', // { base: BotProfile.version, name?, color?, hours?, checks? } writes bot.json
   botFileSave: 'PUT /api/bots/:slug/file', // { path: 'bot.md' | 'memory/…', text, base: BotFile.version | null }

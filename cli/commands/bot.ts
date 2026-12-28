@@ -1,14 +1,53 @@
 import { api, CliError, output } from './lib/client.ts';
 
-export const summary = 'Call something in to a bot.';
+export const summary = 'Call something in to a bot, run its jobs.';
 export const usage = `shub bot tell <bot> <text>...
-                (typed into the bot's session as a call-in; a sleeping bot starts with it.
-                 Needs the access token, so it does not work from inside a shub session.)`;
+                (typed into the bot's session as a call-in; a sleeping bot starts with it)
+shub bot jobs <bot> [on|off|--dry-run]
+                (its jobs from jobs.json: state and open questions; --dry-run: what would start now)
+shub bot pause|resume <bot> <lock>
+                (no more jobs on one thing, and back)
+shub bot retry <bot> <key>
+                (run a job again that already ran for this state)
+shub bot answered <bot> <key>
+                (a run's question is settled: take it off the list)
+All need the access token, so they do not work from inside a shub session.`;
 
 export async function run(args: string[], opts: { json: boolean }): Promise<void> {
   const [sub, slug, ...words] = args;
   const text = words.join(' ').trim();
-  if (sub !== 'tell' || !slug || !text) throw new CliError(`usage:\n${usage}`);
-  const result = await api('POST', `/api/bots/${encodeURIComponent(slug)}/tell`, { text });
-  output(result, opts.json, () => `Told ${slug}.`);
+  const bad = () => new CliError(`usage:\n${usage}`);
+  if (!slug) throw bad();
+  const bot = `/api/bots/${encodeURIComponent(slug)}`;
+  if (sub === 'tell') {
+    if (!text) throw bad();
+    return output(await api('POST', `${bot}/tell`, { text }), opts.json, () => `Told ${slug}.`);
+  }
+  if (sub === 'jobs' && text === '--dry-run') {
+    const plan = await api<any>('GET', `${bot}/jobs?dryRun=1`);
+    return output(
+      plan,
+      opts.json,
+      () =>
+        [
+          ...plan.jobs.map((j: any) => `${j.blocked ? `- (${j.blocked})` : '+'} ${j.action} ${j.lock}  ${j.key}`),
+          ...plan.asks.map((a: any) => `? ${a.text}${a.url ? ` ${a.url}` : ''}`),
+        ].join('\n') || 'Nothing to do.',
+    );
+  }
+  const change = ['pause', 'resume', 'retry', 'answered'].includes(sub);
+  if (change ? !text : sub !== 'jobs' || !['', 'on', 'off'].includes(text)) throw bad();
+  const status: any =
+    change || text
+      ? await api('POST', `${bot}/jobs`, { do: change ? sub : text, arg: change ? text : undefined })
+      : await api('GET', `${bot}/jobs`);
+  output(status, opts.json, () => {
+    if (!status.configured) return `${slug} has no jobs.json.`;
+    return [
+      `jobs ${status.on ? 'on' : 'off'}${status.changed ? ', stopped: config changed, switch on again' : ''}`,
+      ...status.running.map((r: any) => `running ${r.action} ${r.lock} (${r.session})${r.held ? ' held' : ''}`),
+      ...status.paused.map((l: string) => `paused ${l}`),
+      ...status.asks.map((a: any) => `? ${a.text}${a.url ? ` ${a.url}` : ''}  [${a.key}]`),
+    ].join('\n');
+  });
 }

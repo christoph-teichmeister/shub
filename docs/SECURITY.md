@@ -74,7 +74,7 @@ names (absolute or `~/`; after resolving links an existing folder below the home
 files in `journal/`, `work/` and `memory/` of its own bot folder, nothing else: the permission rules say so, and a
 hook (`server/bots/guard-hook.ts`) checks every tool call again, those of its helpers (subagents) too. It refuses paths
 with `..`, symlinks, hard links, dot files, `CLAUDE.md` and every other tool, and helpers in a worktree, in the cloud,
-in the background or on another model. Never `bot.json`, `bot.md` or `checks/`: those run commands or define the role.
+in the background or on another model. Never `bot.json`, `bot.md`, `jobs.json`, `jobs/` or `checks/`: those run commands or define the role.
 
 What stays possible: injected text can end up in the desk, the report (shown as plain text, saved in
 `<stateDir>/bot-reports/<slug>/`) and in `memory/`, which is part of the bot's system prompt. The bot's own session is
@@ -83,6 +83,16 @@ The push names the checks only, not what they found.
 The run reads the whole project and the `readFolders` and writes into the bot folder, so injected text could have their
 content copied there; reads of `.env*`, keys and credential files are denied, other secrets in the project are not. If the bots folder
 is synced or versioned, that goes along.
+
+**Jobs** (`jobs.json` in the bot folder) are unattended runs that may act, so they are **off** until you switch them on,
+and only you can. `jobs.json` names a planner command, an optional gate command and the actions: prompt, model, budget,
+allowed and denied tools, `before` / `after` commands. The planner reads text strangers wrote, so only listed actions
+and values of a strict character set (no spaces) reach a prompt; anything else is dropped. A job is `claude -p` with
+`--permission-mode default` and exactly the listed tools, **plus your own Claude Code allow rules and hooks**; on top,
+whatever `jobs.json` says, it may not `sudo`, push `develop` or `main`, force-push, call `shub`, or edit the bots folder
+or shub's state with Claude's file tools. A job with `Bash` runs as your user: those rules stop mistakes, not an attack.
+Switching on pins `jobs.json`, `jobs/` and `checks/`: after any change to them no job starts until you switch on again.
+Jobs start in the bot's working hours only, at most three at once and one per thing; one that already runs finishes.
 
 ## Device levels
 

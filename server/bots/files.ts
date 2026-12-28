@@ -278,7 +278,17 @@ export function withBotAccess<T extends { permissions: { deny: string[] }; hooks
   const others = (existsSync(bot.dir) ? readdirSync(bot.dir, { withFileTypes: true }) : [])
     .filter((e) => !desk.includes(e.name))
     .map((e) => (e.isDirectory() ? `${e.name}/**` : e.name));
-  const identity = [...new Set(['bot.json', 'bot.md', 'checks/**', ...(bot.avatar ? [bot.avatar] : []), ...others])];
+  const identity = [
+    ...new Set([
+      'bot.json',
+      'bot.md',
+      'jobs.json',
+      'jobs/**',
+      'checks/**',
+      ...(bot.avatar ? [bot.avatar] : []),
+      ...others,
+    ]),
+  ];
   // What a UserPromptSubmit hook prints goes into the context: the note reaches the bot without anything being
   // typed into its terminal. Claimed by a rename first, so a newer note is never removed unread.
   const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;

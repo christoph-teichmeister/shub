@@ -94,7 +94,14 @@ export interface Sessions {
   closedClaudeIds(): Set<string>;
   /** Permission checks happen before; this just starts. */
   /** byUser: the user (web or CLI) asked, so the app's default permission mode applies. */
-  start(request: StartSessionRequest, startedBy: string, byUser?: boolean, bot?: string): Promise<Session>;
+  /** `run`: a command the terminal runs instead of Claude (a bot's job), the Claude session id appended. */
+  start(
+    request: StartSessionRequest,
+    startedBy: string,
+    byUser?: boolean,
+    bot?: string,
+    run?: string[],
+  ): Promise<Session>;
   /** `background`: the turn ended with background work still running; after this many ms without a hook
    *  the session is handed back (see SHELL_FALLBACK_MS / AGENT_FALLBACK_MS).
    *  `shells`: background shells still running after the turn (shown next to the status). */
