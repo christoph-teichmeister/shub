@@ -107,6 +107,9 @@ idle, so it picks the change up by itself.
 A bot's chat looks like a messenger: its avatar, messages flying in, typing dots while it works, and the reply
 appearing while Claude writes it (Claude Code's `MessageDisplay` hook, so line by line, not token by token; older
 Claude Code versions show each reply when it is complete).
+Turns you do not see (messages and reports from its crews, harness notices) are internal: the bot is told to answer
+them with nothing when there is no news (a lone ".", which shows nothing and notifies nobody), and otherwise with a
+reply that stands on its own.
 
 **The bot page** has two columns, the chat and the desk; the header (picture and name) opens the bot's profile page. On
 a phone or in a narrow window the chat stands alone and "Desk" opens on demand. The terminal button in the header
