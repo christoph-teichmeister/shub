@@ -64,8 +64,11 @@
   let first = $state('');
   // The shell open inside the chat, and all this chat's shells (hidden ones keep running).
   let shellShown = $state<string | null>(null);
+  // A closing one is gone at once, so the next toggle starts a fresh shell.
   const shells = $derived(
-    app.sessions.filter((s) => s.parentId === session?.id && s.kind === 'shell' && s.status !== 'exited'),
+    app.sessions.filter(
+      (s) => s.parentId === session?.id && s.kind === 'shell' && s.status !== 'exited' && !app.closing[s.id],
+    ),
   );
   const shellOpen = $derived(shells.some((s) => s.id === shellShown));
   const hasChat = $derived(!!session && !session.movedTo && !bot?.elsewhere);
@@ -77,7 +80,7 @@
     if (shell) shellShown = shell.id;
     return shell?.id;
   }
-  /** Hides the shell on screen, else shows the newest hidden one, else starts one. */
+  /** Minimizes the shell on screen, else shows the newest hidden one, else starts one. */
   async function toggleShell() {
     if (shellOpen) shellShown = null;
     else if (shells.length) shellShown = shells.at(-1)!.id;
