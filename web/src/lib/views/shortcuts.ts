@@ -1,4 +1,4 @@
-/** The Alt shortcuts, grouped as shown in the shortcut dialog (Alt ?). Handled in Main.svelte, Overview.svelte, Game.svelte. */
+/** The Alt shortcuts, grouped as shown in the shortcut dialog (Alt ?). Handled in Main.svelte, Overview.svelte, Game.svelte, BotPage.svelte. */
 export const SHORTCUT_GROUPS: { title: string; items: [string, string[]][] }[] = [
   {
     title: 'Navigation',
@@ -19,7 +19,7 @@ export const SHORTCUT_GROUPS: { title: string; items: [string, string[]][] }[] =
       ['New session in this project (overview: pick a project, opens as a pane)', ['Alt N']],
       ['Rename session', ['Alt R']],
       ['Close session (overview: the focused pane)', ['Alt W']],
-      ['Terminal pane in this session', ['Alt T']],
+      ['Terminal pane in this session (bot chat: show / hide)', ['Alt T']],
       ['Separate terminal tab in this project', ['Alt Shift T']],
       ['In a terminal: jump a word back / forward', ['Ctrl ←', 'Ctrl →']],
       ['In search: new session / pin the project', ['Alt Enter', 'Alt P']],

@@ -1,6 +1,6 @@
 <!-- A bot's page (#/bot/<slug>): the chat with it under a header (its picture and name, which lead to its profile
      page) and its desk. Where the two do not fit (phone, narrow window) the chat stands alone and the desk opens on
-     demand. No terminal of its own session here (the Sessions view has it); a shell for a handed command opens inline. -->
+     demand. No terminal of its own session here (the Sessions view has it); a shell (header toggle, Alt T, a handed command) opens inline. -->
 <script module lang="ts">
   // What the columns of another bot show first: read before the switch, so none of them collapses.
   botSwitch.prepare = (slug) => {
@@ -67,6 +67,32 @@
   const shells = $derived(
     app.sessions.filter((s) => s.parentId === session?.id && s.kind === 'shell' && s.status !== 'exited'),
   );
+  const shellOpen = $derived(shells.some((s) => s.id === shellShown));
+  const hasChat = $derived(!!session && !session.movedTo && !bot?.elsewhere);
+  let starting = false;
+  /** A new shell below the chat, in `cwd` or the bot's folder; its session id. */
+  async function openShell(cwd?: string) {
+    if (!session) return;
+    const shell = await startSession({ projectId: session.projectId, kind: 'shell', parentId: session.id, cwd });
+    if (shell) shellShown = shell.id;
+    return shell?.id;
+  }
+  /** Hides the shell on screen, else shows the newest hidden one, else starts one. */
+  async function toggleShell() {
+    if (shellOpen) shellShown = null;
+    else if (shells.length) shellShown = shells.at(-1)!.id;
+    else if (!starting) {
+      starting = true;
+      await openShell();
+      starting = false;
+    }
+  }
+  function onkeydown(e: KeyboardEvent) {
+    if (!hasChat || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'KeyT') return;
+    e.preventDefault();
+    e.stopPropagation();
+    void toggleShell();
+  }
   // Which view comes back with the sidebar's "Bots".
   $effect(() => {
     if (bot) store('shub.bot.last', slug);
@@ -123,6 +149,8 @@
   }
 </script>
 
+<svelte:window onkeydowncapture={onkeydown} />
+
 {#snippet desk()}{#key slug}<BotDesk {slug} onexplain={() => (deskOpen = false)} />{/key}{/snippet}
 
 <div class="bot-page nav-page" class:columns={!narrow} bind:clientWidth={width}>
@@ -140,6 +168,16 @@
         <Button size="sm" variant={open ? 'primary' : 'ghost'} onclick={() => (deskOpen = true)}
           >Desk{open ? ` · ${open}` : ''}</Button
         >
+      {/if}
+      {#if hasChat}
+        <IconButton
+          label={ui.phone ? 'Terminal' : 'Terminal (Alt T)'}
+          icon="terminal"
+          tone="muted"
+          size={ui.phone ? 'lg' : 'sm'}
+          pressed={shellOpen}
+          onclick={toggleShell}
+        />
       {/if}
       {#if bot}
         <IconButton
@@ -190,20 +228,7 @@
                 </p>
               {/if}
               <ChoiceChip {session} phone={ui.phone} />
-              <CommandChip
-                {session}
-                phone={ui.phone}
-                onterminal={async (cwd) => {
-                  const shell = await startSession({
-                    projectId: session.projectId,
-                    kind: 'shell',
-                    parentId: session.id,
-                    cwd,
-                  });
-                  if (shell) shellShown = shell.id;
-                  return shell?.id;
-                }}
-              />
+              <CommandChip {session} phone={ui.phone} onterminal={openShell} />
               <InlineTerminal
                 {shells}
                 bind:shown={shellShown}
