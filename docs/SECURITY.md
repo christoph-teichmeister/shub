@@ -48,7 +48,13 @@ Not covered: anything a process does with your Unix user's rights outside shub. 
 
 A bot's `bot.md` and `memory/` are part of its system prompt: whoever can write the bots folder (a synced folder, for
 instance) steers the bot. Its session may read the bot folder and edit its desk (`desk.md`, `journal/`, `work/`) and `memory/` without asking; nothing else is
-widened, and only the user wakes or replaces a bot.
+widened, and only the user wakes or replaces a bot, with one exception: `shub bot tell` from a bot's chat.
+
+**Bot to bot.** The session token of a bot's chat (not of its jobs, its crew or any other session) may send `{text}`
+to another bot, which wakes it. It opens nothing else (no desk answers, no pause, resume, retry or jobs). shub writes
+the label with the sender's name, breaks the sender's closing tags and drops control characters, so the receiver reads
+it as a bot's message and not as yours or as an approval; it still is text a model wrote, possibly from what strangers
+wrote. After 5 such messages with none from you in between, a chat takes no more.
 
 **The profile page** edits the bot folder: only the user (never a session, plugin or bot), and a paired phone only at
 Control, the level that may type into a terminal, because a saved check is a command shub runs. It writes `bot.json`,

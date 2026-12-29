@@ -3,9 +3,9 @@
 import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROUTES, type Bot, type BotJobs, type Session, type SessionStatus } from '../../shared/api.ts';
-import { HttpError, requireRight, requireUser } from '../api/router.ts';
+import { HttpError, isUser, requireRight, requireUser } from '../api/router.ts';
 import type { Context } from '../context.ts';
-import { isSilent } from '../../shared/chat.ts';
+import { botMessage, isSilent } from '../../shared/chat.ts';
 import { chatSince, lastSaid } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
 import { botElsewhere, saidAt } from '../group/transcripts.ts';
@@ -41,6 +41,9 @@ const idle = (s: Session): boolean =>
 
 export const HANDOFF_PROMPT =
   'Fresh start: your session will be replaced. Save what you learned into memory/ now, and write memory/handoff.md (rewrite it): where we stand, what is open, what comes next. Say nothing else afterwards.';
+
+/** So many messages from bots a chat takes until the user writes there again: two bots cannot go on for ever. */
+const BOT_MESSAGES_MAX = 5;
 
 const PREVIEW_MAX = 160;
 
@@ -133,6 +136,32 @@ export function create(
     await services.sessions.ensureClaude(running.id);
     services.sessions.tell(running.id, actor, text);
     return running;
+  }
+
+  /** How many messages from bots the chat got since the user last wrote into it. */
+  function unanswered(session: Session | undefined): number {
+    const found = session?.claudeSessionId ? findTranscript(session.claudeSessionId, session.cwd) : null;
+    if (!found) return 0;
+    const said = chatSince(found.file, undefined, false).messages.filter((m) => m.role === 'user');
+    return said.length - 1 - said.findLastIndex((m) => !m.from);
+  }
+
+  /** `shub bot tell` from inside a session: only a bot's chat may, not its jobs, its crew or any other session. */
+  async function fromBot(callerId: string, slug: string, body: Told): Promise<void> {
+    const id = /^session:(.+)$/.exec(callerId)?.[1];
+    const sender = id ? services.sessions.get(id)?.bot : undefined;
+    if (!sender) throw new HttpError(403, 'only the user and the chat of a bot may do this');
+    if (sender === slug) throw new HttpError(400, 'that is you');
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (Object.keys(body).length !== 1 || !text || text.length > 4000)
+      throw new HttpError(400, 'a bot sends only { text } of 1 to 4000 characters');
+    if (unanswered(sessionOf(slug)) >= BOT_MESSAGES_MAX)
+      throw new HttpError(
+        429,
+        `${bot(slug).name} got ${BOT_MESSAGES_MAX} messages from bots and none from the user since: stop here and tell the user`,
+      );
+    // Not "session:…" as actor: the woken chat would count as that session's crew.
+    await tell(slug, `shub:bot:${sender}`, botMessage(bot(sender).name, text));
   }
 
   // Questions of a bot's crew the bot has not been told yet: by bot, then by the asking session.
@@ -581,9 +610,12 @@ export function create(
           return { desk: deskOf(slug, dir) };
         });
         router.add(ROUTES.botTell, async (req) => {
-          requireUser(req.caller);
           const { slug } = bot(req.params.slug);
           const body: Told = (await req.json<object | null>()) ?? {};
+          if (!isUser(req.caller)) {
+            await fromBot(req.caller.id, slug, body);
+            return { ok: true };
+          }
           if (body.ask !== undefined && body.choice === 'done') setJobs(slug, { do: 'answered', arg: body.ask });
           else if (body.todo !== undefined && (body.choice === 'later' || body.choice === 'back'))
             park(slug, body.todo, body.choice === 'later');

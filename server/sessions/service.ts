@@ -999,7 +999,9 @@ export class SessionsService implements Sessions {
   #newChat(session: Session, transcript: string): void {
     const said = chatSince(transcript, undefined, false)
       .messages.flatMap((m) =>
-        m.role === 'user' || m.role === 'assistant' ? [`${m.role === 'user' ? 'User' : 'You'}: ${m.text}`] : [],
+        m.role === 'user' || m.role === 'assistant'
+          ? [`${m.role === 'assistant' ? 'You' : m.from ? `Bot ${m.from}` : 'User'}: ${m.text}`]
+          : [],
       )
       .join('\n\n')
       .slice(-WAKE_TAIL);

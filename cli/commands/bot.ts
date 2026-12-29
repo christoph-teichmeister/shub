@@ -2,7 +2,8 @@ import { api, CliError, output } from './lib/client.ts';
 
 export const summary = 'Call something in to a bot, run its jobs.';
 export const usage = `shub bot tell <bot> <text>...
-                (typed into the bot's session as a call-in; a sleeping bot starts with it)
+                (typed into the bot's session as a call-in; a sleeping bot starts with it.
+                A bot's chat may run this too: the message is then labelled with that bot)
 shub bot jobs <bot> [on|off|--dry-run]
                 (its jobs from jobs.json: state and open questions; --dry-run: what would start now)
 shub bot pause|resume <bot> <lock>
@@ -11,7 +12,7 @@ shub bot retry <bot> <key>
                 (run a job again that already ran for this state)
 shub bot answered <bot> <key>
                 (a run's question is settled: take it off the list)
-All need the access token, so they do not work from inside a shub session.`;
+All but tell need the access token, so they do not work from inside a shub session.`;
 
 export async function run(args: string[], opts: { json: boolean }): Promise<void> {
   const [sub, slug, ...words] = args;

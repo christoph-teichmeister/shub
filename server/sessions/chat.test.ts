@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chatBefore, chatSince, followTranscript, parseChat } from './chat.ts';
+import { botMessage } from '../../shared/chat.ts';
 import type { ChatMessage } from '../../shared/api.ts';
 import { prependChat } from '../../shared/chat.ts';
 import { reactionPrompt } from './reactions.ts';
@@ -296,4 +297,10 @@ test("a bot's reply marker becomes the message's quote and is not shown", () => 
   assert.deepEqual(parseChat(JSON.stringify(assistant('a', { type: 'text', text }))), [
     { id: 'a:0', role: 'assistant', text: 'By the door.', quote: 'the "old" bike' },
   ]);
+});
+
+test("a bot's message carries its sender and is not the user's own", () => {
+  const content = botMessage('Ada', 'two\nlines');
+  const line = JSON.stringify({ type: 'user', uuid: 'u', message: { content } });
+  assert.deepEqual(parseChat(line), [{ id: 'u:0', role: 'user', text: 'two\nlines', from: 'Ada' }]);
 });

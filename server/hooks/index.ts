@@ -266,8 +266,8 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
           }
           // A session started without a prompt is "Session N" until its first prompt names it.
           const typed = typeof payload.prompt === 'string' ? unwrapPaste(payload.prompt).trim() : '';
-          // A reaction quotes a message: neither a name nor a link of this session.
-          const prompt = typed.startsWith('<shub-reaction>') ? '' : typed;
+          // A reaction quotes a message, a bot's message is not the user's: neither a name nor a link of this session.
+          const prompt = /^<shub-(reaction>|bot )/.test(typed) ? '' : typed;
           const fromUser = payload.source === undefined || payload.source === 'user';
           if (req.params.event === 'UserPromptSubmit' && fromUser && prompt && /^Session \d+$/.test(session.name)) {
             services.sessions.nameFromPrompt(session.id, prompt);

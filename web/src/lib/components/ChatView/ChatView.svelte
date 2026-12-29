@@ -647,6 +647,7 @@
           {@const body = unquoted(m.text)}
           <div
             class="user"
+            class:from={!!m.from}
             class:fresh={arrived.has(m.id)}
             class:paged={paged.has(m.id)}
             class:flash={flash === m.id}
@@ -655,6 +656,7 @@
             {@attach swipe(body)}
             {@attach hold(m.id)}
           >
+            {#if m.from}<span class="sender">{m.from}</span>{/if}
             {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
             {#each splitQuotes(m.text) as b, n (n)}
               {#if b.quote}
@@ -1262,6 +1264,19 @@
   .messenger .user {
     background: var(--own, var(--primary));
     color: var(--own-fg, var(--primary-fg));
+  }
+
+  /* Another bot's message: not yours, so on the other side and not in your colour. */
+  .list .user.from {
+    align-self: flex-start;
+    background: var(--raised);
+    color: inherit;
+    border-radius: var(--radius-xs) var(--radius-xl) var(--radius-xl) var(--radius-xl);
+  }
+
+  .sender {
+    font-size: var(--text-sm);
+    font-weight: 600;
   }
 
   .row {
