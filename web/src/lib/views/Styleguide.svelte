@@ -316,16 +316,14 @@
           }))}
           onopen={() => {}}
         />
-        <BotBar onfresh={() => {}} onview={() => {}} />
-        <BotBar busy onfresh={() => {}} />
-        <BotBar onfresh={() => {}} onview={() => {}} terminal />
+        <BotBar onview={() => {}} />
+        <BotBar onview={() => {}} terminal />
         <BotBar
           report={{
             at: '2026-10-09T09:30:00Z',
             text: 'Two new comments on !12. Draft answer: "Fixed in the next push."',
           }}
           onread={() => {}}
-          onfresh={() => {}}
         />
       </div>
     </section>

@@ -1,10 +1,10 @@
 <script lang="ts">
-  // A bot's right-click menu in the chat list (sidebar, and the Bots page on the phone).
+  // A bot's menu: right click in the chat list (sidebar, and the Bots page on the phone), "…" on its page.
   import type { Bot } from '../../../../shared/api.ts';
   import Menu, { type MenuItem } from '../components/Menu/Menu.svelte';
   import { api } from '../stores/api.ts';
   import { go } from '../stores/router.svelte.ts';
-  import { app, openBot, openedChat } from '../stores/state.svelte.ts';
+  import { app, freshStart, openBot, openedChat } from '../stores/state.svelte.ts';
   import { toastError } from '../stores/toasts.svelte.ts';
 
   interface Props {
@@ -25,6 +25,15 @@
           awake
             ? { id: 'sleep', label: 'Put to sleep' }
             : { id: 'wake', label: 'Wake', disabled: !app.projects.some((p) => p.id === bot.projectId) },
+          ...(awake
+            ? [
+                {
+                  id: 'fresh',
+                  label: 'Fresh start',
+                  disabled: session!.status === 'working' || !!session!.pendingPermission,
+                },
+              ]
+            : []),
           { id: 'profile', label: 'Open profile' },
           ...(bot.unread ? [{ id: 'read', label: 'Mark as read' }] : []),
         ]
@@ -35,6 +44,7 @@
     if (!bot) return;
     if (id === 'wake') void openBot(bot);
     else if (id === 'sleep') void api('sessionPause', { params: { id: session!.id } }).catch(toastError);
+    else if (id === 'fresh') void freshStart(session!);
     else if (id === 'profile') go('bot', bot.slug, 'profile');
     else if (id === 'read') void openedChat(bot.slug, bot.unread!);
   }

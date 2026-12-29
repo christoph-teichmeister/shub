@@ -47,9 +47,9 @@
   const asks = $derived(desk?.asks ?? []);
   const open = $derived((desk?.decisions.length ?? 0) + asks.length + todos.filter((t) => !t.later).length);
   const trays = $derived([
-    { id: 'mine', name: 'Für dich', count: open },
-    { id: 'work', name: 'In Arbeit', count: count(desk?.working ?? '') },
-    { id: 'ready', name: 'Fertig', count: count(desk?.prepared ?? '') },
+    { id: 'mine', name: 'For you', count: open },
+    { id: 'work', name: 'Doing', count: count(desk?.working ?? '') },
+    { id: 'ready', name: 'Ready', count: count(desk?.prepared ?? '') },
   ] as const);
 
   async function load() {
@@ -136,8 +136,8 @@
   {:else}
     <div class="stage">
       <BotAvatar {bot} />
-      <p class="bubble">{open ? 'Nichts blockiert. Die Zettel haben Zeit.' : 'Alles abgelegt. Nichts wartet.'}</p>
-      <div class="table" role="group" aria-label="Ablagen">
+      <p class="bubble">{open ? 'Nothing is blocked. The slips can wait.' : 'All filed. Nothing is waiting.'}</p>
+      <div class="table" role="group" aria-label="Trays">
         {#each trays as t (t.id)}
           <button type="button" class="tray" aria-pressed={tray === t.id} onclick={() => (tray = t.id)}>
             <span class="stack" aria-hidden="true">
@@ -150,21 +150,21 @@
     </div>
 
     {#if tray === 'mine'}
-      <section aria-label="Für dich">
-        {#if asks.length}<h2>Fragen aus den Jobs</h2>{/if}
+      <section aria-label="For you">
+        {#if asks.length}<h2>Questions from jobs</h2>{/if}
         {#each asks as a, n (a.key)}
           <article class="box">
             <p class="title" id="ask-{n}">{@render text(a.text)}</p>
-            {#if a.url}<a href={a.url} title={a.url} target="_blank" rel="noreferrer noopener">Öffnen</a>{/if}
+            {#if a.url}<a href={a.url} title={a.url} target="_blank" rel="noreferrer noopener">Open</a>{/if}
             <div class="choices" role="group" aria-labelledby="ask-{n}">
               {#if a.from === 'run'}
-                <Button size="sm" disabled={sending} onclick={() => settle(a.key)}>Erledigt</Button>
+                <Button size="sm" disabled={sending} onclick={() => settle(a.key)}>Done</Button>
               {/if}
-              <Button size="sm" variant="ghost" disabled={sending} onclick={() => explainAsk(a.key)}>Erklär mir</Button>
+              <Button size="sm" variant="ghost" disabled={sending} onclick={() => explainAsk(a.key)}>Explain</Button>
             </div>
           </article>
         {/each}
-        {#if desk.decisions.length}<h2>Entscheiden, wenn du Zeit hast</h2>{/if}
+        {#if desk.decisions.length}<h2>Decide when you have time</h2>{/if}
         {#each desk.decisions as d, n (n)}
           <article class="box">
             <!-- The bot may quote strangers: only http and mailto links, rendered as elements, target in the tooltip. -->
@@ -180,7 +180,7 @@
                 >
               {/each}
               <Button size="sm" variant="ghost" disabled={sending} onclick={() => explain({ question: d.question })}>
-                Erklär mir
+                Explain
               </Button>
             </div>
             {#if !(d.question in answered)}
@@ -197,46 +197,46 @@
             {/if}
           </article>
         {/each}
-        {#if todos.length}<h2>Für dich zu erledigen</h2>{/if}
+        {#if todos.length}<h2>For you to do</h2>{/if}
         {#each todos as t, n (n)}
           <article class="box" class:later={t.later}>
             <p class="title" id="todo-{n}">{@render text(t.text)}</p>
             {#if t.note}<Preview md={t.note} bare />{/if}
             <div class="choices" role="group" aria-labelledby="todo-{n}">
               {#if t.later}
-                <span class="muted">Für später zurückgelegt</span>
+                <span class="muted">Put off</span>
                 <Button size="sm" variant="ghost" disabled={sending} onclick={() => park(t.text, 'back')}>
-                  Zurückholen
+                  Bring back
                 </Button>
               {:else}
-                <Button size="sm" disabled={sending || done[t.text]} onclick={() => finish(t.text)}>Erledigt</Button>
+                <Button size="sm" disabled={sending || done[t.text]} onclick={() => finish(t.text)}>Done</Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   disabled={sending || done[t.text]}
-                  onclick={() => park(t.text, 'later')}>Später</Button
+                  onclick={() => park(t.text, 'later')}>Later</Button
                 >
               {/if}
               <Button size="sm" variant="ghost" disabled={sending} onclick={() => explain({ todo: t.text })}>
-                Erklär mir
+                Explain
               </Button>
             </div>
           </article>
         {/each}
         {#if desk.notes}<div class="box"><Preview md={desk.notes} bare /></div>{/if}
         {#if !desk.decisions.length && !asks.length && !todos.length && !desk.notes}<p class="muted">
-            Nichts für dich.
+            Nothing for you.
           </p>{/if}
       </section>
     {:else if tray === 'work'}
       {@render part(
-        'In Arbeit',
-        `Daran arbeitet ${bot?.name ?? 'der Bot'}. Du musst nichts tun.`,
+        'In progress',
+        `${bot?.name ?? 'The bot'} is working on this. Nothing for you to do.`,
         desk.working,
-        'Gerade nichts in Arbeit.',
+        'Nothing in progress.',
       )}
     {:else}
-      {@render part('Vorbereitet', 'Vorbereitet, zum Ansehen', desk.prepared, 'Noch nichts vorbereitet.')}
+      {@render part('Prepared', 'Prepared for you to look at', desk.prepared, 'Nothing prepared yet.')}
     {/if}
   {/if}
 
@@ -250,7 +250,7 @@
       </div>
     </section>
   {/if}
-  {#if desk?.updated}<span class="muted">Stand: {desk.updated}</span>{/if}
+  {#if desk?.updated}<span class="muted">Updated: {desk.updated}</span>{/if}
 </div>
 
 <style>

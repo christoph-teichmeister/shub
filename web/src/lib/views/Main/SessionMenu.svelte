@@ -6,7 +6,7 @@
   import Menu, { type MenuItem } from '../../components/Menu/Menu.svelte';
   import { canCompact, contextFill } from '../../status.ts';
   import { api } from '../../stores/api.ts';
-  import { app, compact, pinSession, resumeSession, unpinSession } from '../../stores/state.svelte.ts';
+  import { app, compact, freshStart, pinSession, resumeSession, unpinSession } from '../../stores/state.svelte.ts';
   import { toast, toastError } from '../../stores/toasts.svelte.ts';
 
   interface Props {
@@ -51,6 +51,9 @@
     // Groups, divided by separators: organise the row, steer the session, plugin actions, buttons, close.
     return [
       { id: 'rename', label: 'Rename' },
+      ...(s.bot && s.status !== 'paused'
+        ? [{ id: 'fresh', label: 'Fresh start', disabled: s.status === 'working' || !!s.pendingPermission }]
+        : []),
       ...(onsplit && s.projectId === project?.id
         ? [{ id: 'split', label: inSplit?.(s) ? 'Remove from split view' : 'Split view' }]
         : []),
@@ -103,6 +106,7 @@
 
   function onMenu(s: Session, id: string) {
     if (id === 'rename') onrename(s);
+    else if (id === 'fresh') void freshStart(s);
     else if (id === 'copy-id')
       void navigator.clipboard.writeText(s.id).then(() => toast('Session ID copied'), toastError);
     else if (id === 'split') onsplit?.(s);
