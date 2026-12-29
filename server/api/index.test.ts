@@ -722,13 +722,13 @@ test('a Prompts phone sends named keys and single digits only; a session token d
 
 test('a chat message with submit is pasted and submitted in one call', async () => {
   const calls: string[] = [];
-  const { submitText } = sessionsService;
-  sessionsService.submitText = (id, text) => void calls.push(`${id}:${text}`);
+  const { tell } = sessionsService;
+  sessionsService.tell = (id, _actor, text) => void calls.push(`${id}:${text}`);
   try {
     assert.equal((await asUser('POST', '/api/sessions/s1/paste', { text: 'hi', submit: true })).status, 200);
     assert.deepEqual(calls, ['s1:hi']);
   } finally {
-    sessionsService.submitText = submitText;
+    sessionsService.tell = tell;
   }
 });
 

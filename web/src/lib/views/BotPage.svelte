@@ -135,9 +135,6 @@
     waking = false;
   }
 
-  /** A message to a sleeping bot: the server wakes it and types the message once it is up. */
-  const sendAsleep = (message: string) => api('botTell', { params: { slug }, body: { message } });
-
   let running = $state(false);
   /** One of the two fixed requests into the chat; the server wakes a sleeping bot for it. */
   async function run(which: DeskRun) {
@@ -158,7 +155,8 @@
     if (!message || waking) return;
     waking = true;
     try {
-      await sendAsleep(message);
+      // The server wakes the bot and types the message once it is up.
+      await api('botTell', { params: { slug }, body: { message } });
       first = '';
       await loadBots();
     } catch (err) {
@@ -232,7 +230,6 @@
           <Button variant="primary" disabled={waking || !bot.projectId} onclick={takeChat}>Take over</Button>
         </EmptyState>
       {:else if session && !session.movedTo}
-        {@const asleep = session.status === 'paused'}
         {#if session.otherChat}
           {@const other = session.otherChat}
           <p class="other-chat">
@@ -246,13 +243,7 @@
         {/if}
         <div class="chat">
           {#key session.id}
-            <ChatView {session} bot={chatBot(session, app.bots)} onsend={asleep ? sendAsleep : undefined}>
-              {#if asleep}
-                <p class="other-chat">
-                  {bot.name} is asleep. A message wakes it.
-                  <Button size="sm" variant="ghost" disabled={waking} onclick={wake}>Wake {bot.name}</Button>
-                </p>
-              {/if}
+            <ChatView {session} bot={chatBot(session, app.bots)}>
               <ChoiceChip {session} phone={ui.phone} />
               <CommandChip {session} phone={ui.phone} onterminal={openShell} />
               <InlineTerminal

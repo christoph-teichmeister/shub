@@ -126,7 +126,7 @@ export class SessionsService implements Sessions {
   #forking = new Set<string>();
   #startedGapMs: number;
   /** Commands to type once their resumed session's Claude is up (SessionStart). */
-  #afterStart = new Map<string, { type: () => void; at: number }>();
+  #afterStart = new Map<string, { type: () => void }>();
   /** Sessions being compacted before they park -> whether they pause once the fill drops. */
   #compacting = new Map<string, boolean>();
   /** Sessions whose question dialog is being answered from the chat right now. */
@@ -1171,22 +1171,56 @@ export class SessionsService implements Sessions {
     const offered = this.get(id)?.pendingChoices?.[index];
     if (offered === undefined) throw new HttpError(404, 'no such choice waiting');
     if (offered !== choice) throw new HttpError(409, 'Claude asked something else meanwhile: look again');
-    this.#requireRunning(id);
-    this.pasteText(id, offered);
-    this.sendKeys(id, ['Enter']);
-    this.setStatus(id, 'working');
+    const running = this.#tmux.has(tmuxName(id));
+    this.tell(id, 'shub:choice', offered);
+    // A woken session keeps the status its resume set until the prompt hook reports.
+    if (running) this.setStatus(id, 'working');
   }
 
-  /** Types into the session now, or resumes it first and types once Claude is up. */
+  /** Types into the session now, or once its Claude is up: a sleeping one is resumed first. */
   #typeInto(id: string, actor: string, type: () => void): void {
-    if (this.#tmux.has(tmuxName(id))) type();
-    else if (this.get(id)?.status === 'starting') throw new HttpError(409, 'that session is still starting');
-    else {
+    const running = this.#tmux.has(tmuxName(id));
+    const waiting = this.#afterStart.get(id);
+    // Keys sent to a Claude that still boots are lost.
+    if (running && !waiting && !this.#booting.has(id)) return type();
+    const { kind, status } = this.require(id);
+    // A shell has no SessionStart hook: type once its shell is up.
+    if (kind === 'shell') {
+      if (running) return type();
+      if (status === 'starting') throw new HttpError(409, 'that session is still starting');
       this.resume(id, actor);
-      // A shell has no SessionStart hook: type once its shell is up.
-      if (this.get(id)?.kind === 'shell') this.#typeLater(id, type);
-      else this.#afterStart.set(id, { type, at: Date.now() });
+      return this.#typeLater(id, type);
     }
+    // `starting` without a terminal: the restore queue brings it up.
+    if (!running && status !== 'starting') this.resume(id, actor);
+    if (!waiting) return this.#queue(id, type);
+    const first = waiting.type;
+    waiting.type = () => {
+      first();
+      this.#typeLater(id, type);
+    };
+  }
+
+  #queue(id: string, type: () => void): void {
+    const entry = { type };
+    this.#afterStart.set(id, entry);
+    // What waits for a start that never comes must not run into a much later one.
+    setTimeout(() => {
+      if (this.#afterStart.get(id) !== entry) return;
+      this.#afterStart.delete(id);
+      this.#undelivered(id, 'Claude did not start');
+    }, AFTER_START_TTL_MS).unref();
+  }
+
+  /** The sender was told it went through: say that it did not. */
+  #undelivered(id: string, why: string): void {
+    const name = this.get(id)?.name ?? id;
+    this.#services.notify.info(
+      `Not delivered: ${name}`,
+      why,
+      `/?session=${encodeURIComponent(id)}`,
+      `undelivered-${id}`,
+    );
   }
 
   // ponytail: fixed pause for the input box after SessionStart; wait for the prompt if keys get lost
@@ -1196,6 +1230,7 @@ export class SessionsService implements Sessions {
         type();
       } catch (err) {
         console.error(`shub: command for ${id}`, err);
+        this.#undelivered(id, (err as Error).message);
       }
     }, this.#startedGapMs).unref();
   }
@@ -1222,9 +1257,12 @@ export class SessionsService implements Sessions {
     this.#unboot(id);
     const entry = this.#afterStart.get(id);
     if (!entry) return;
-    this.#afterStart.delete(id);
-    // A command for an earlier start that never came must not run into a much later one.
-    if (Date.now() - entry.at <= AFTER_START_TTL_MS) this.#typeLater(id, entry.type);
+    // Stays queued until it is typed, so what is sent meanwhile lines up behind it.
+    this.#typeLater(id, () => {
+      if (this.#afterStart.get(id) !== entry) return;
+      this.#afterStart.delete(id);
+      entry.type();
+    });
   }
 
   /** Where a running session's shell is now; for "Start Claude here" in a terminal. */

@@ -617,7 +617,7 @@
             {/snippet}
           </SplitView>
           {#if active?.bot}{@render botBar(active)}{/if}
-        {:else if active?.status === 'paused'}
+        {:else if active?.status === 'paused' && !(active.bot && !active.movedTo && !botTerminals[active.id])}
           <PausedPanel session={active} />
         {:else if active?.bot && !botTerminals[active.id]}
           <div class="chat-column">

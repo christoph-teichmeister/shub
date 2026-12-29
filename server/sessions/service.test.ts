@@ -515,6 +515,7 @@ test('a wait check runs at once, keeps waiting on NOT YET and hands back on DONE
 
 test('a wait check with a follow-up types it into the session instead of notifying', async () => {
   const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  svc.started(s.id);
   svc.setStatus(s.id, 'your-turn');
   svc.wait(s.id, 'Kai', 'chris', { prompt: 'Kai?', onDone: '  echo wait-over-{summary}  ' });
   assert.equal(svc.get(s.id)?.waitCheck?.onDone, 'echo wait-over-{summary}');
@@ -539,7 +540,9 @@ test('the third failed wait check in a row notifies once, an answer resets the c
 
 test('a handed-over command runs in the session it names, resuming it first', async () => {
   const writer = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  svc.started(writer.id);
   const target = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  svc.started(target.id);
   svc.setStatus(writer.id, 'needs-you', null, [
     { command: 'echo routed-1', session: target.id },
     { command: 'echo nowhere', session: 'nope' },
@@ -559,6 +562,20 @@ test('a handed-over command runs in the session it names, resuming it first', as
   assert.ok(svc.tmux.has(tmuxName(target.id)), 'the closed target is resumed');
   svc.started(target.id);
   await waitFor(() => pane(target.id).includes('echo routed-2'), 'command once the target is up');
+});
+
+test('messages to a waking session wait for Claude and arrive in order', async () => {
+  const session = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  svc.pause(session.id, 'chris');
+  svc.tell(session.id, 'chris', 'echo first-wakes');
+  assert.ok(svc.tmux.has(tmuxName(session.id)), 'the sleeping session is resumed');
+  // A second message while Claude boots must not be typed into nothing.
+  svc.tell(session.id, 'chris', 'echo second-waits');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(!pane(session.id).includes('echo'), 'nothing is typed before SessionStart');
+  svc.started(session.id);
+  await waitFor(() => pane(session.id).includes('second-waits'), 'both messages');
+  assert.ok(pane(session.id).indexOf('first-wakes') < pane(session.id).indexOf('second-waits'));
 });
 
 test('a handed-over command for a down shell is typed once the shell is up, without a SessionStart', async () => {

@@ -1137,7 +1137,7 @@ export const ROUTES = {
   sessionKeys: 'POST /api/sessions/:id/keys', // { keys: "1" | "Escape" | ... } phone quick keys
   sessionPermission: 'GET /api/sessions/:id/permission', // { dialog: PermissionDialog | null } read off the terminal
   sessionPermissionAnswer: 'POST /api/sessions/:id/permission', // { key, text }; 409 when the dialog no longer reads `text`
-  sessionPaste: 'POST /api/sessions/:id/paste', // text (with `submit: true`: pressed Enter, once more if a hook dropped it) or multipart image -> path inserted
+  sessionPaste: 'POST /api/sessions/:id/paste', // text (with `submit: true`: pressed Enter, once more if a hook dropped it; wakes a paused session first) or multipart image -> path inserted
   pasteSave: 'POST /api/pastes', // a file body (X-Filename) -> { path }: saved like a session paste, nothing typed (new-session dialog)
   sessionMessages: 'GET /api/sessions/:id/messages', // -> ChatMessage[]: the last messages of the Claude transcript (phone chat view); with ?after=<offset> (empty: first call) -> ChatDelta; with ?before=<start> the page of older messages -> ChatDelta
   sessionReact: 'POST /api/sessions/:id/reactions', // { message, emoji (null removes), quote, own } a bot chat; a new reaction is a turn for the bot
