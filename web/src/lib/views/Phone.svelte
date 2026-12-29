@@ -159,7 +159,8 @@
 
   // Claude sessions open as a chat, the live terminal stays one tap away (and is the only view of a shell).
   let terminalIds = $state<Record<string, boolean>>({});
-  const chat = $derived(!!open && open.kind !== 'shell' && open.status !== 'paused' && !terminalIds[open.id]);
+  // A paused one keeps its chat (a message wakes it), unless it moved to another host.
+  const chat = $derived(!!open && open.kind !== 'shell' && !open.movedTo && !terminalIds[open.id]);
 
   let picking = $state(false);
   let showServices = $state(false);
@@ -168,7 +169,7 @@
   const menuItems = $derived<MenuItem[]>(
     open
       ? [
-          ...(open.status !== 'paused' ? [{ id: 'view', label: chat ? 'Show terminal' : 'Show chat' }] : []),
+          ...(!open.movedTo ? [{ id: 'view', label: chat ? 'Show terminal' : 'Show chat' }] : []),
           ...(open.bot && open.status !== 'paused'
             ? [{ id: 'fresh', label: 'Fresh start', disabled: open.status === 'working' || !!open.pendingPermission }]
             : []),
@@ -390,7 +391,7 @@
     {/if}
 
     {#key open.id}
-      {#if open.status === 'paused'}
+      {#if open.status === 'paused' && !chat}
         <PausedPanel session={open} />
       {:else if !chat}
         <TerminalView sessionId={open.id} accent={p?.accent} label={open.name} compact follow />

@@ -953,6 +953,24 @@ test('phone answers a single-select question with one tap', async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
+test('phone: a message to a paused session goes through the server, which wakes it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { errors, calls } = await mockApi(page, {
+    '/api/sessions': [{ ...session, status: 'paused' }],
+    '/api/sessions/s1/messages': [{ id: 'm1', role: 'assistant', text: 'Done for today.' }],
+  });
+  await page.goto('/#/p/ai-portal/s1');
+  await expect(page.getByText('This session is paused. A message wakes it.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  await page.getByLabel('Message to Claude').fill('Good morning');
+  await page.screenshot({ path: 'test-results/wake-phone.png' });
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect
+    .poll(() => calls.find((c) => c.path === '/api/sessions/s1/paste')?.body)
+    .toEqual({ text: 'Good morning', submit: true });
+  expect(errors).toEqual([]);
+});
+
 for (const [view, width] of [
   ['phone overview', 390],
   ['phone chat', 390],
@@ -3845,6 +3863,7 @@ test('a bot is put to sleep from its profile and woken again', async ({ page }) 
   await expect(page.getByText('Mira is asleep. A message wakes it.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Profile of Mira' })).toContainText('asleep');
   await expect(page.getByRole('button', { name: 'Wake Mira' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/wake-bot-desktop.png' });
   // The old chat stays, and the first message goes through the server, which wakes the bot.
   await page.getByLabel('Message to Mira').fill('Good morning');
   await page.getByRole('button', { name: 'Send' }).click();

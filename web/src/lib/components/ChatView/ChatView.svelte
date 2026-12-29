@@ -20,8 +20,9 @@
   import { countWords, readingMs } from '../../typing.ts';
   import { parseDraft } from '../../draft.ts';
   import Typed from './Typed.svelte';
-  import { app, sendKeys } from '../../stores/state.svelte.ts';
+  import { app, resumeSession, sendKeys } from '../../stores/state.svelte.ts';
   import { toastError } from '../../stores/toasts.svelte.ts';
+  import Button from '../Button/Button.svelte';
   import Icon from '../Icon/Icon.svelte';
   import ImageViewer from '../ImageViewer/ImageViewer.svelte';
   import Preview from '../NotesPanel/Preview.svelte';
@@ -39,10 +40,10 @@
     children?: Snippet;
     /** A bot's chat looks like a messenger: its avatar beside its messages, typing dots while it works. */
     bot?: { name: string; avatar?: string | null; color?: string; projectId?: string | null };
-    /** The session sleeps: a message goes here (which wakes it) instead of into its terminal. Text only. */
-    onsend?: (message: string) => Promise<unknown>;
   }
-  let { session, children, bot, onsend }: Props = $props();
+  let { session, children, bot }: Props = $props();
+  // Paused: a message wakes it. Until then it takes text only.
+  const asleep = $derived(session.status === 'paused');
 
   // The user's bubbles in a bot's chat are in the bot's colour.
   let sampled = $state<string>();
@@ -109,7 +110,7 @@
   }
   function take(e: Event, data: DataTransfer | null) {
     // Copied cells or office text come with a picture of themselves: the text is what was meant.
-    if (!canType || asking || onsend || !data?.files.length || (e.type === 'paste' && data.getData('text/plain')))
+    if (!canType || asking || asleep || !data?.files.length || (e.type === 'paste' && data.getData('text/plain')))
       return;
     e.preventDefault();
     void attach([...data.files]);
@@ -441,15 +442,19 @@
     };
   };
 
+  // A bot has its own wake: it knows of a newer chat on another host.
+  function wake() {
+    if (!session.bot) return void resumeSession(session);
+    void api('botWake', { params: { slug: session.bot } }).catch(toastError);
+  }
+
   // Only Control types text (paste); a Prompts phone answers questions with the buttons.
   const canType = $derived(!app.me?.caller?.level || app.me.caller.level === 'control');
   let sending = $state(false);
-  // A bot just woken has no prompt yet: what is pasted now would be lost.
-  const booting = $derived(!!bot && !!session.booting);
   // The server holds a bot's background /compact back while its chat box is being typed in.
   let typedAt = 0;
   function ontyping() {
-    if (!bot || onsend || Date.now() - typedAt < 30_000) return;
+    if (!bot || asleep || Date.now() - typedAt < 30_000) return;
     typedAt = Date.now();
     void api('sessionTyping', { params: { id: session.id } }).catch(() => {});
   }
@@ -460,7 +465,7 @@
   async function send(e: SubmitEvent) {
     e.preventDefault();
     const body = text.trim();
-    if ((!body && !answered && (!shots.length || asking)) || sending || attaching || booting) return;
+    if ((!body && !answered && (!shots.length || asking)) || sending || attaching) return;
     sending = true;
     const key = ++sent;
     const command = /^(\/[\w:-]+(\s|$)|!)/.test(body);
@@ -489,9 +494,10 @@
       // Pasted (bracketed), so newlines stay in the message, and submitted by the server in one call.
       // Only pictures: they are in the prompt already, a space and Enter send them.
       // A bare Enter would confirm a dialog; the paste is what the server refuses while one is open.
-      if (onsend) {
+      // A bot wakes into a new chat, and only its own route knows of a newer one on another host.
+      if (asleep && session.bot) {
         waking = true;
-        await onsend(prompt || ' ');
+        await api('botTell', { params: { slug: session.bot }, body: { message: prompt } });
       } else await api('sessionPaste', { params: { id: session.id }, body: { text: prompt || ' ', submit: true } });
     } catch (err) {
       pending = pending.filter((p) => p.key !== key);
@@ -597,7 +603,7 @@
   {#if canType || at}
     <div class="acts">
       {#if at && own}{@render time(at)}{/if}
-      {#if canType && bot && !onsend}
+      {#if canType && bot && !asleep}
         <button type="button" class="react" aria-label="React" title="React" onclick={() => pick(id)}
           ><Icon name="smile" size="sm" /></button
         >
@@ -621,7 +627,7 @@
     >
       <!-- With a finger there is no hover: the long press shows when it was said. -->
       {#if at}{@render time(at)}{/if}
-      {#if bot && !onsend}
+      {#if bot && !asleep}
         {#each QUICK as emoji (emoji)}
           <button type="button" aria-pressed={reactions[id] === emoji} onclick={() => react(id, emoji, body, own)}
             >{emoji}</button
@@ -857,6 +863,14 @@
     >
   {/if}
 
+  {#if asleep}
+    <p class="asleep">
+      {bot ? `${bot.name} is asleep.` : 'This session is paused.'}
+      {canType ? 'A message wakes it.' : ''}
+      <Button size="sm" variant="ghost" onclick={wake}>{bot ? `Wake ${bot.name}` : 'Resume'}</Button>
+    </p>
+  {/if}
+
   {@render children?.()}
 
   {#if canType}
@@ -902,7 +916,7 @@
             type="button"
             class="composer-action"
             aria-label="Attach a picture"
-            disabled={!!attaching || asking || !!onsend}
+            disabled={!!attaching || asking || asleep}
             onclick={() => picker?.click()}><Icon name="paperclip" /></button
           >
           <input
@@ -941,7 +955,7 @@
               type="submit"
               class="composer-action round"
               aria-label="Send"
-              disabled={sending || !!attaching || booting || (!text.trim() && !answered && (!shots.length || asking))}
+              disabled={sending || !!attaching || (!text.trim() && !answered && (!shots.length || asking))}
               ><Icon name="send" /></button
             >
           {/if}
@@ -952,6 +966,18 @@
 </div>
 
 <style>
+  .asleep {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+
   .chat {
     flex: 1 1 auto;
     min-height: 0;

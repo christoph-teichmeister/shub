@@ -232,6 +232,7 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     const { index, choice } = await req.json<{ index?: unknown; choice?: unknown }>();
     if (typeof index !== 'number' || typeof choice !== 'string')
       throw new HttpError(400, 'index: number, choice: string');
+    await sessions.ensureClaude(req.params.id);
     sessions.answerChoice(req.params.id, index, choice);
     return { ok: true };
   });
@@ -294,8 +295,11 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     if (type.startsWith('application/json')) {
       const { text, submit } = await req.json<{ text?: unknown; submit?: unknown }>();
       if (typeof text !== 'string') throw new HttpError(400, 'text: string');
-      if (submit === true) sessions.submitText(req.params.id, text);
-      else sessions.pasteText(req.params.id, text);
+      // A sent message wakes a sleeping session; a mere paste needs a running one.
+      if (submit === true) {
+        await sessions.ensureClaude(req.params.id);
+        sessions.tell(req.params.id, req.caller.id, text);
+      } else sessions.pasteText(req.params.id, text);
       return { ok: true };
     }
     if (type.startsWith('text/plain')) {
