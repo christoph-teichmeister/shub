@@ -213,11 +213,13 @@ test('a new bot gets a plain folder, and the desk talks to its session', async (
   await post(ROUTES.botTell, 'bo', { message: 'hello' });
   await post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'Yes' });
   await post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'No' });
+  await post(ROUTES.botTell, 'bo', { question: 'Ship it?', answer: ' After lunch ' });
   assert.deepEqual(sent, [
     'Zuruf: /loux-check',
     'hello',
     'Antwort vom Desk auf "Ship it?": Yes',
     'Antwort vom Desk auf "Ship it?": No',
+    'Antwort vom Desk auf "Ship it?": After lunch',
   ]);
   writeFileSync(join(root, 'bots', 'bo', 'desk.md'), '## Zu tun\n- Upload it\n');
   const todos = async () => {

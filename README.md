@@ -125,7 +125,7 @@ new pick each sleep; they use the classes `breathe`, `head` and `lids` on a 64x6
 `- <question>? (<choice> / <choice>)` with a recommendation indented below, shown with buttons), `## In Arbeit`,
 `## Vorbereitet`, with a `Stand:` line from under the title. "Crew" lists the sessions the bot started,
 each a link to that session. A button types your answer into the bot's session, starting or
-resuming it. "Erklär mir" on a card asks the bot in the chat to explain it in plain words; the card stays. The desk's Markdown is rendered as text and http(s)/mailto links, never as HTML.
+resuming it; a question also takes an answer in your own words. "Erklär mir" on a card asks the bot in the chat to explain it in plain words; the card stays. The desk's Markdown is rendered as text and http(s)/mailto links, never as HTML.
 
 **Profile.** The left column: picture and name on a stage in the colour of the picture, then one tab each for the role,
 the memory files, working hours, heartbeat checks with their last

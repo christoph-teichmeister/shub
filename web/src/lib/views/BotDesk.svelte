@@ -37,6 +37,8 @@
   // Answered here; the buttons stay off until the bot takes the entry off its desk.
   let answered = $state<Record<string, string>>({});
   let done = $state<Record<string, boolean>>({});
+  // What is being typed under a question, by question: a reload of the desk keeps it.
+  let drafts = $state<Record<string, string>>({});
   let tray = $state<'mine' | 'work' | 'ready'>('mine');
 
   // The list items of a section; plain text counts as one.
@@ -86,6 +88,11 @@
     }
   }
   const answer = (question: string, choice: string) => tell({ question, choice }, () => (answered[question] = choice));
+  function answerOwn(e: SubmitEvent, question: string) {
+    e.preventDefault();
+    const own = drafts[question]?.trim();
+    if (own && !sending) void tell({ question, answer: own }, () => (answered[question] = own));
+  }
   const finish = (todo: string) => tell({ todo, choice: 'done' }, () => (done[todo] = true));
   const explain = (card: { question: string } | { todo: string }) =>
     tell({ ...card, choice: 'explain' }, () => onexplain?.());
@@ -176,6 +183,18 @@
                 Erklär mir
               </Button>
             </div>
+            {#if !(d.question in answered)}
+              <form class="own" onsubmit={(e) => answerOwn(e, d.question)}>
+                <input
+                  aria-label="Your own answer to: {d.question}"
+                  placeholder="Your own answer…"
+                  maxlength="4000"
+                  autocomplete="off"
+                  bind:value={drafts[d.question]}
+                />
+                <Button type="submit" size="sm" disabled={sending || !drafts[d.question]?.trim()}>Send</Button>
+              </form>
+            {/if}
           </article>
         {/each}
         {#if todos.length}<h2>Für dich zu erledigen</h2>{/if}
@@ -262,6 +281,29 @@
     border-radius: 0;
     white-space: normal;
     text-align: left;
+  }
+
+  .own {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  /* Square like the buttons. */
+  .own input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: var(--size-touch);
+    padding: 0 var(--space-2);
+    border: var(--hairline) solid var(--line-strong);
+    border-radius: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-size: var(--text-base);
+  }
+
+  .own :global(button) {
+    height: auto;
+    border-radius: 0;
   }
 
   h2,
