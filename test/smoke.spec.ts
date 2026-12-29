@@ -2460,6 +2460,10 @@ test('a bot opens as a chat in the bot view, its terminal in the sessions view',
   await expect(page.getByRole('button', { name: 'New session' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Desk' })).toBeVisible();
+  // The two fixed requests, one click each.
+  await page.getByRole('button', { name: 'Desk aufräumen' }).click();
+  await expect.poll(() => calls.find((c) => c.path === '/api/bots/ada/tell')?.body).toEqual({ run: 'tidy' });
+  await expect(page.getByRole('button', { name: 'Executive TLDR Summary' })).toBeEnabled();
   const columns = [page.getByRole('region', { name: 'Chat', exact: true })];
   // The chat fills its column, however wide the window is.
   await page.setViewportSize({ width: 3200, height: 800 });

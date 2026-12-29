@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { ROUTES, type Bot, type BotJobs, type Session, type SessionStatus } from '../../shared/api.ts';
 import { HttpError, isUser, requireRight, requireUser } from '../api/router.ts';
 import type { Context } from '../context.ts';
-import { botMessage, isSilent } from '../../shared/chat.ts';
+import { botMessage, DESK_RUNS, isSilent, type DeskRun } from '../../shared/chat.ts';
 import { chatSince, lastSaid } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
 import { botElsewhere, saidAt } from '../group/transcripts.ts';
@@ -182,6 +182,7 @@ export function create(
     todo?: unknown;
     ask?: unknown;
     choice?: unknown;
+    run?: unknown;
   };
   const changedDesk = () => new HttpError(409, 'the desk changed meanwhile: look again');
 
@@ -226,6 +227,10 @@ export function create(
     if (body.message !== undefined) {
       if (typeof body.message !== 'string' || !body.message.trim()) throw new HttpError(400, 'message: text');
       return body.message;
+    }
+    if (body.run !== undefined) {
+      if (!Object.hasOwn(DESK_RUNS, body.run as string)) throw new HttpError(400, 'run: summary or tidy');
+      return DESK_RUNS[body.run as DeskRun].prompt;
     }
     if (body.ask !== undefined) {
       const found = readJobsState(ctx.paths.stateDir, slug).asks[body.ask as string];
