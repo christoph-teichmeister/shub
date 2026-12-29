@@ -108,9 +108,9 @@ A bot's chat looks like a messenger: its avatar, messages flying in, typing dots
 appearing while Claude writes it (Claude Code's `MessageDisplay` hook, so line by line, not token by token; older
 Claude Code versions show each reply when it is complete).
 
-**The bot page** has three columns: the profile, the chat and the desk. On a phone or in a narrow window the chat
-stands alone and "Profile" and "Desk" open on demand. It has no terminal: in the sessions view a bot's session is
-listed in its project like any other, marked with the bot's avatar, with terminal and tabs. "Open session" on the bot
+**The bot page** has two columns, the chat and the desk; the header (picture and name) opens the bot's profile page. On
+a phone or in a narrow window the chat stands alone and "Desk" opens on demand. It has no terminal: in the sessions view a bot's session is
+listed in its project like any other, marked with the bot's avatar, with terminal and tabs. "Open session" on the profile
 page leads there. A bot that is asleep shows its last chat; sending a message (or the Wake button) wakes it, and the
 bot list keeps the sleeping ones at its end, under "Asleep". It wakes into a new chat, however it was woken: it has its memory and desk, reads how the old chat ended
 with your first message, and the sessions it started still report to it. The old conversation stays on disk.
@@ -127,9 +127,9 @@ new pick each sleep; they use the classes `breathe`, `head` and `lids` on a 64x6
 each a link to that session. A button types your answer into the bot's session, starting or
 resuming it; a question also takes an answer in your own words. "Erklär mir" on a card asks the bot in the chat to explain it in plain words; the card stays. The desk's Markdown is rendered as text and http(s)/mailto links, never as HTML.
 
-**Profile.** The left column: picture and name on a stage in the colour of the picture, then one tab each for the role,
+**Profile.** Its own page: picture and name on a stage in the colour of the picture, then one tab each for the role,
 the memory files, working hours, heartbeat checks with their last
-output, and recent reports. All but the reports are edited in place, there or on a full page ("Full profile"), and save
+output, and recent reports. All but the reports are edited in place, and save
 themselves (check commands once you leave the field); a file the bot changed meanwhile is not overwritten unasked. A new name shows on the session after "Fresh start".
 
 ![A bot's chat: avatar, bubbles and typing dots](docs/screenshots/bot-chat-typing.png)
