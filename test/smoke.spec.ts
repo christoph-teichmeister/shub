@@ -2683,7 +2683,7 @@ for (const [device, size] of [
     // In one column the desk opens on demand.
     if (device === 'phone') {
       await expect(page.getByRole('complementary')).toHaveCount(0);
-      await page.getByRole('button', { name: /^Desk/ }).click();
+      await page.getByRole('button', { name: /^Desk( ·|$)/ }).click();
     }
     await expect(page.getByRole('heading', { name: 'For you to do' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'the draft' })).toHaveAttribute('href', 'https://example.com/draft');
