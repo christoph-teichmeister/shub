@@ -7,6 +7,7 @@ import { refusal } from './guard.ts';
 import { judge, questions, runJob, SKIP, type JobSpec } from './job-run.ts';
 import {
   floorDeny,
+  jobProblems,
   jobSpec,
   Jobs,
   parsePlan,
@@ -338,4 +339,32 @@ test('a dry run says what would start and writes nothing', async () => {
   const plan = await h.jobs.dryRun(bot, [bot], DAY);
   assert.deepEqual([plan.jobs[0].action, plan.jobs[0].blocked, plan.asks.length], ['review', undefined, 1]);
   assert.ok(!existsSync(join(stateDir, 'bot-jobs', 'dry.json')));
+});
+
+test('what is wrong is named until it is fixed; switched off is no problem', async () => {
+  const bot = makeBot('health', [job(1)]);
+  const h = harness();
+  const problems = () => jobProblems(bot, readJobsState(stateDir, bot.slug), true).map((p) => p.text);
+  switchOn(bot);
+  await h.jobs.tick([bot], at(0));
+  finish(bot, 0, 'failed');
+  await h.jobs.tick([bot], at(20));
+  assert.match(problems().join(), /fehlgeschlagen/);
+  // Gone once the planner no longer lists it.
+  writeFileSync(join(bot.dir, 'plan.jsonl'), '');
+  await h.jobs.tick([bot], at(40));
+  assert.deepEqual(problems(), []);
+  // Ran fine, and the work is still there.
+  writeFileSync(join(bot.dir, 'plan.jsonl'), job(2));
+  await h.jobs.tick([bot], at(60));
+  finish(bot, 0, 'ok');
+  await h.jobs.tick([bot], at(80));
+  assert.match(problems().join(), /startet nicht/);
+  writeFileSync(join(bot.dir, 'jobs.json'), '{');
+  assert.match(problems().join(), /kaputt/);
+  writeFileSync(join(bot.dir, 'jobs.json'), JSON.stringify({ ...config, host: undefined, extra: 1 }));
+  assert.match(problems().join(), /geändert/);
+  writeJobsState(stateDir, bot.slug, { ...readJobsState(stateDir, bot.slug), on: undefined });
+  assert.deepEqual(problems(), []);
+  clear(bot);
 });

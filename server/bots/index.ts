@@ -21,9 +21,19 @@ import {
   noteFile,
   readBot,
   writeNote,
+  type BotFolder,
 } from './files.ts';
 import { openCount, readDesk } from './desk.ts';
-import { otherMachine, Jobs, JOBS_EVERY_MS, pin, readJobs, readJobsState, writeJobsState } from './jobs.ts';
+import {
+  jobProblems,
+  otherMachine,
+  Jobs,
+  JOBS_EVERY_MS,
+  pin,
+  readJobs,
+  readJobsState,
+  writeJobsState,
+} from './jobs.ts';
 import { botProfile, createBot, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
 import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } from './heartbeat.ts';
 
@@ -214,9 +224,16 @@ export function create(
   const changedDesk = () => new HttpError(409, 'the desk changed meanwhile: look again');
 
   /** The desk with the to-dos the user put off marked. */
-  function deskOf(slug: string, dir: string) {
-    const asks = Object.values(readJobsState(ctx.paths.stateDir, slug).asks);
+  function deskOf(found: BotFolder) {
+    const { slug, dir } = found;
+    const state = readJobsState(ctx.paths.stateDir, slug);
+    const asks = Object.values(state.asks);
+    const health = jobProblems(found, state, !!botProject(found, services.config.get().projects));
     let desk = readDesk(dir);
+    if (health.length) {
+      desk ??= { decisions: [], todos: [], notes: '', prepared: '', working: '' };
+      desk.health = health;
+    }
     // Questions of its jobs are on the desk too, also before the bot wrote one.
     if (asks.length) {
       desk ??= { decisions: [], todos: [], notes: '', prepared: '', working: '' };
@@ -229,7 +246,7 @@ export function create(
 
   /** "Später" and back again: the bot is not woken for it, the to-do stays on its desk. */
   function park(slug: string, todo: unknown, later: boolean): void {
-    const todos = deskOf(slug, bot(slug).dir)?.todos ?? [];
+    const todos = deskOf(bot(slug))?.todos ?? [];
     const found = todos.find((t) => t.text === todo);
     if (!found) throw changedDesk();
     found.later = later;
@@ -458,6 +475,7 @@ export function create(
     {
       stateDir: ctx.paths.stateDir,
       projectPath: (b) => botProject(b, services.config.get().projects)?.path ?? null,
+      jobs: (b) => jobReport(b.slug),
       changed: (b, message, failed) => {
         changed();
         // A run can end after the shift did: no push then, the report waits above the chat. Failures are only
@@ -502,6 +520,7 @@ export function create(
       changed();
       services.notify.info(b.name, message, `/?bot=${b.slug}`, `bot-jobs-${b.slug}`, b.slug);
     },
+    changed,
   });
   const work = () => {
     try {
@@ -533,7 +552,22 @@ export function create(
       running: state.running.map(({ action, lock, session, held }) => ({ action, lock, session, held: !!held })),
       paused: state.paused,
       asks: Object.values(state.asks).map(({ key, text, url, at, from }) => ({ key, text, url, at, from })),
+      last: Object.entries(state.last ?? {}).map(([action, { lock, outcome, at }]) => ({ action, lock, outcome, at })),
+      problems: jobProblems(found, state, !!botProject(found, services.config.get().projects)).map((p) => p.text),
     };
+  }
+
+  /** The job state as an unattended run reads it: it has no Bash to ask with. */
+  function jobReport(slug: string): string {
+    const s = jobStatus(slug);
+    if (!s.configured) return '';
+    return [
+      `Jobs: ${!s.on ? 'off (only the user switches them on)' : s.changed ? 'stopped (jobs.json, jobs/ or checks/ changed)' : 'on'}`,
+      ...(s.error ? [s.error] : []),
+      ...(s.last ?? []).map((r) => `Last run of ${r.action}: ${r.outcome}, ${r.lock}, ${r.at}`),
+      ...(s.problems ?? []).map((p) => `Problem: ${p}`),
+      `Open questions of runs or the planner: ${s.asks.length}`,
+    ].join('\n');
   }
 
   function setJobs(slug: string, body: { do?: unknown; arg?: unknown }): void {
@@ -545,6 +579,7 @@ export function create(
       state.on = pin(found.dir);
       delete state.pinTold;
       delete state.plannedAt;
+      delete state.stuck;
     } else if (body.do === 'off') {
       delete state.on;
       // Nobody asks the planner any more: its questions would stay for good.
@@ -557,6 +592,8 @@ export function create(
     } else if (arg && body.do === 'retry') {
       if (!state.handled.includes(arg)) throw new HttpError(404, 'no run with that key');
       state.handled = state.handled.filter((k) => k !== arg);
+      state.stuck = state.stuck?.filter((s) => s.key !== arg);
+      for (const run of Object.values(state.last ?? {})) if (run.key === arg) run.gone = true;
       for (const key of Object.keys(state.asks)) if (key.startsWith(`run:${arg}:`)) delete state.asks[key];
     } else throw new HttpError(400, 'do: on, off, or pause, resume, retry, answered with arg');
     writeJobsState(ctx.paths.stateDir, slug, state);
@@ -592,7 +629,7 @@ export function create(
             unread: readState(ctx.paths.stateDir, b.slug).unread,
             marked: readState(ctx.paths.stateDir, b.slug).marked,
             last: lastOf(b.slug),
-            decisions: openCount(deskOf(b.slug, b.dir)),
+            decisions: openCount(deskOf(b)),
             sessionIds: services.sessions.idsOfBot(b.slug),
             elsewhere: elsewhere(b.slug),
           }));
@@ -606,8 +643,7 @@ export function create(
         });
         router.add(ROUTES.botDesk, (req) => {
           requireUser(req.caller);
-          const { slug, dir } = bot(req.params.slug);
-          return { desk: deskOf(slug, dir) };
+          return { desk: deskOf(bot(req.params.slug)) };
         });
         router.add(ROUTES.botTell, async (req) => {
           const { slug } = bot(req.params.slug);
@@ -653,9 +689,11 @@ export function create(
           changed();
           return { ok: true };
         });
-        // The user only, reading too: asks may quote what others wrote.
+        // The user, and the bot's own chat reading (never a dry run, which runs the planner).
         router.add(ROUTES.botJobs, async (req) => {
-          requireUser(req.caller);
+          const id = /^session:(.+)$/.exec(req.caller.id)?.[1];
+          const own = !!id && services.sessions.get(id)?.bot === req.params.slug && !req.query.has('dryRun');
+          if (!own) requireUser(req.caller);
           if (!req.query.has('dryRun')) return jobStatus(req.params.slug);
           try {
             return await jobs.dryRun(bot(req.params.slug), listBots(dir()));

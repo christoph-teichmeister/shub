@@ -45,7 +45,10 @@
   const count = (md: string) => (md ? md.match(/^([-*]|\d+\.)\s/gm)?.length || 1 : 0);
   const todos = $derived(desk?.todos ?? []);
   const asks = $derived(desk?.asks ?? []);
-  const open = $derived((desk?.decisions.length ?? 0) + asks.length + todos.filter((t) => !t.later).length);
+  const health = $derived(desk?.health ?? []);
+  const open = $derived(
+    (desk?.decisions.length ?? 0) + asks.length + health.length + todos.filter((t) => !t.later).length,
+  );
   const trays = $derived([
     { id: 'mine', name: 'For you', count: open },
     { id: 'work', name: 'Doing', count: count(desk?.working ?? '') },
@@ -197,6 +200,13 @@
             {/if}
           </article>
         {/each}
+        {#if health.length}<h2 lang="de">Zu tun</h2>{/if}
+        {#each health as h (h.text)}
+          <article class="box" lang="de">
+            <p class="title">{h.text}</p>
+            <p>{h.note}</p>
+          </article>
+        {/each}
         {#if todos.length}<h2>For you to do</h2>{/if}
         {#each todos as t, n (n)}
           <article class="box" class:later={t.later}>
@@ -224,7 +234,7 @@
           </article>
         {/each}
         {#if desk.notes}<div class="box"><Preview md={desk.notes} bare /></div>{/if}
-        {#if !desk.decisions.length && !asks.length && !todos.length && !desk.notes}<p class="muted">
+        {#if !desk.decisions.length && !asks.length && !health.length && !todos.length && !desk.notes}<p class="muted">
             Nothing for you.
           </p>{/if}
       </section>

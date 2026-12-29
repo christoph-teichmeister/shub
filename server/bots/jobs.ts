@@ -113,6 +113,10 @@ export interface JobsState {
   /** Open questions by key: from the planner while it keeps saying them, from a run until answered. */
   asks: Record<string, Ask & { from: 'plan' | 'run'; at: string; told?: boolean }>;
   failed: { lock: string; session: string; at: number }[];
+  /** Per action, its newest run that was not called off. `gone`: the planner no longer lists a failed one. */
+  last?: Record<string, { key: string; lock: string; outcome: 'ok' | 'failed'; at: string; gone?: boolean }>;
+  /** Planned, not running, yet never to start again: it ran for this state already. */
+  stuck?: { action: string; lock: string; key: string }[];
   plannedAt?: number;
   planFails?: number;
   planTold?: boolean;
@@ -229,6 +233,57 @@ export function parsePlan(out: string, config: JobsConfig): { jobs: Job[]; asks:
   return { jobs, asks: [...asks.values()] };
 }
 
+/**
+ * What is wrong with a bot's jobs, in German for its desk; gone by itself once fixed. Jobs the user switched off
+ * are no problem.
+ */
+export function jobProblems(bot: BotFolder, state: JobsState, hasProject: boolean): { text: string; note: string }[] {
+  if (!state.on) return [];
+  let config: JobsConfig | null;
+  try {
+    config = readJobs(bot);
+  } catch (err) {
+    const note = `Bis die Datei wieder lesbar ist, startet nichts. Fehler: ${(err as Error).message}`;
+    return [{ text: 'Die Job-Einstellungen (jobs.json) sind kaputt.', note }];
+  }
+  if (!config || otherMachine(config)) return [];
+  const found: { text: string; note: string }[] = [];
+  let pinned = '';
+  try {
+    pinned = pin(bot.dir);
+  } catch {
+    // A file that cannot be read is not what was agreed to either: the bot list must still load.
+  }
+  if (state.on !== pinned)
+    found.push({
+      text: 'Die Jobs stehen still, weil sich ihre Dateien geändert haben.',
+      note: 'jobs.json, jobs/ oder checks/ ist anders als beim Einschalten. Prüfe die Änderung und schalte die Jobs im Profil des Bots (Reiter Jobs) wieder ein.',
+    });
+  if (!hasProject)
+    found.push({
+      text: 'Die Jobs sind an, aber das Projekt des Bots fehlt auf diesem Rechner.',
+      note: 'Ohne Projektordner startet hier kein Job.',
+    });
+  if ((state.planFails ?? 0) >= FAILS_NOTIFY)
+    found.push({
+      text: 'Die Jobs finden keine neue Arbeit, weil die Planung fehlschlägt.',
+      note: `Der Befehl "plan" aus jobs.json ist ${state.planFails}-mal in Folge abgebrochen. Die Ursache steht im Log von shub.`,
+    });
+  // ponytail: a planner that stops listing what a failed run had claimed takes the card along.
+  for (const [action, run] of Object.entries(state.last ?? {}))
+    if (run.outcome === 'failed' && !run.gone)
+      found.push({
+        text: `Der letzte Lauf des Jobs "${action}" für ${run.lock} ist fehlgeschlagen.`,
+        note: `shub versucht denselben Stand nicht von selbst erneut. Sieh dir die Session "⚠ failed" an oder starte neu mit: shub bot retry ${bot.slug} ${run.key}`,
+      });
+  for (const { action, lock, key } of (state.stuck ?? []).filter((s) => !state.paused.includes(s.lock)))
+    found.push({
+      text: `Für ${lock} gibt es noch etwas zu tun, aber der Job "${action}" startet nicht.`,
+      note: `Er lief für genau diesen Stand schon einmal, ohne dass die Arbeit verschwunden ist. Erneut starten: shub bot retry ${bot.slug} ${key}`,
+    });
+  return found;
+}
+
 /** A run that never did anything: free to be tried again, and not counted. */
 function forget(state: JobsState, run: Running): void {
   state.handled = state.handled.filter((k) => k !== run.key);
@@ -298,6 +353,8 @@ export interface JobsHost {
     hold(id: string): void;
   };
   notify(bot: BotFolder, message: string): void;
+  /** What the desk shows may differ now. */
+  changed?(): void;
 }
 
 /** A runner that never wrote its pid by then did not start. */
@@ -397,8 +454,21 @@ export class Jobs {
         { ...a, from: 'plan', at: state.asks[a.key]?.at ?? now.toISOString(), told: state.asks[a.key]?.told },
       ]),
     ]);
+    const planned = new Set(plan.jobs.map((j) => j.key));
+    for (const run of Object.values(state.last ?? {})) run.gone = !planned.has(run.key);
+    // A run that asked a question, or failed, is on the desk already.
+    const said = new Set([
+      ...state.running.map((r) => r.lock),
+      ...state.paused,
+      ...Object.values(state.last ?? {}).flatMap((r) => (r.outcome === 'failed' ? [r.lock] : [])),
+    ]);
+    state.stuck = plan.jobs
+      .filter((j) => state.handled.includes(j.key) && !said.has(j.lock))
+      .filter((j) => !Object.keys(state.asks).some((k) => k.startsWith(`run:${j.key}:`)))
+      .map(({ action, lock, key }) => ({ action, lock, key }));
     writeJobsState(stateDir, bot.slug, state);
     this.#tell(bot, state);
+    this.#host.changed?.();
     if (!plan.jobs.length || (config.gate && (await command(config.gate, bot.dir)) === null)) return;
     for (const job of plan.jobs) await this.#start(bot, bots, config, job, cwd, now);
   }
@@ -444,6 +514,7 @@ export class Jobs {
       // Never started: free to be tried again.
       after.running = after.running.filter((r) => r !== found);
       forget(after, found);
+      after.last = { ...after.last, [action]: { key, lock, outcome: 'failed', at: new Date(at).toISOString() } };
     }
     writeJobsState(stateDir, bot.slug, after);
   }
@@ -477,6 +548,10 @@ export class Jobs {
         state.asks[key] = { key, text: said.slice(0, TEXT_MAX), from: 'run', at: now.toISOString() };
       });
       if (result.outcome === 'skip') forget(state, run);
+      else {
+        const { key, lock } = run;
+        state.last = { ...state.last, [run.action]: { key, lock, outcome: result.outcome, at: now.toISOString() } };
+      }
       if (result.outcome === 'failed') {
         // Also when the session is gone: a crash of its terminal looks no different.
         if (there) {
@@ -492,6 +567,7 @@ export class Jobs {
     for (const f of new Set(stale)) if (sessions.exists(f.session)) sessions.close(f.session);
     state.failed = state.failed.filter((f) => !stale.includes(f));
     writeJobsState(stateDir, bot.slug, state);
+    this.#host.changed?.();
     if (inHours(bot.hours, now)) this.#tell(bot, state);
   }
 
