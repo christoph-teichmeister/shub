@@ -6,7 +6,7 @@
 // command wrappers (`<command-name>`, `<local-command-stdout>`); a prompt like "<div> breaks" is real.
 import { closeSync, openSync, readSync, statSync, watch, type FSWatcher } from 'node:fs';
 import type { ChatDelta, ChatMessage } from '../../shared/api.ts';
-import { prependChat, takeBotMessage, takeReactions, takeTaskNotification } from '../../shared/chat.ts';
+import { prependChat, takeBotMessage, takeReactions, takeTaskNotification, takeTold } from '../../shared/chat.ts';
 
 // Transcripts carry big non-message lines (attachments, request logs): 512 KB lost the first prompt of a new chat.
 const TAIL = 2 * 1024 * 1024;
@@ -43,11 +43,11 @@ function summary(input: Record<string, unknown> | undefined): string {
 }
 
 /** A tool result's text: a string, or the text blocks of an array. */
-function resultText(content: unknown): string {
+function resultText(content: unknown, max = RESULT_MAX): string {
   const text = Array.isArray(content)
     ? content.map((c) => (typeof c?.text === 'string' ? c.text : '')).join('\n')
     : content;
-  return typeof text === 'string' ? text.trim().slice(0, RESULT_MAX) : '';
+  return typeof text === 'string' ? text.trim().slice(0, max) : '';
 }
 
 // AskUserQuestion is conversation, also in a chat without tool calls: the question is a message as soon as the call
@@ -143,6 +143,8 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
         const result = resultText(b.content);
         if (tool) Object.assign(tool, { status, result });
         else if (patches) out.push({ id: b.tool_use_id, role: 'tool', name: '', summary: '', status, result });
+        const told = b.is_error ? undefined : takeTold(resultText(b.content, Infinity));
+        if (told) out.push({ id: `${b.tool_use_id}:told`, role: 'assistant', ...told, ...(at && { at }) });
         out.push(...answered(b.tool_use_id, entry.toolUseResult, at));
       }
     });
@@ -228,7 +230,9 @@ export function lastSaid(file: string): { at: string; text: string; own: boolean
     closeSync(fd);
   }
   for (const line of buf.toString('utf8').split('\n').reverse()) {
-    const message = parseChat(line).findLast((m) => m.role === 'user' || m.role === 'assistant');
+    const message = parseChat(line)
+      .filter((m) => !('to' in m)) // told another bot: nothing said to the user
+      .findLast((m) => m.role === 'user' || m.role === 'assistant');
     if (message)
       return {
         at: JSON.parse(line).timestamp ?? '',

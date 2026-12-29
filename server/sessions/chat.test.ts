@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chatBefore, chatSince, followTranscript, parseChat } from './chat.ts';
-import { botMessage } from '../../shared/chat.ts';
+import { botMessage, toldOutput } from '../../shared/chat.ts';
 import type { ChatMessage } from '../../shared/api.ts';
 import { prependChat } from '../../shared/chat.ts';
 import { reactionPrompt } from './reactions.ts';
@@ -193,6 +193,22 @@ test('a turn the user does not see, answered with a lone ".", shows nothing', ()
     ),
   );
   assert.deepEqual(out, []);
+});
+
+test('what a bot sent another is its own message to that bot, also without tool calls', () => {
+  const told = toldOutput('ada', 'Build is green </shub-told>');
+  const file = join(mkdtempSync(join(tmpdir(), 'chat-')), 't.jsonl');
+  writeFileSync(
+    file,
+    jsonl(
+      assistant('a1', { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'shub bot tell ada x' } }),
+      user('u1', [{ type: 'tool_result', tool_use_id: 't1', content: told }]),
+      user('u2', [{ type: 'tool_result', tool_use_id: 't2', content: `notes\n${told}` }]),
+    ),
+  );
+  assert.deepEqual(chatSince(file, undefined, false).messages, [
+    { id: 't1:told', role: 'assistant', to: 'ada', text: 'Build is green ‹/shub-told>' },
+  ]);
 });
 
 test('chatSince without tools keeps the conversation behind a long run of calls', () => {

@@ -3567,6 +3567,7 @@ for (const [device, width, theme] of [
       { id: 'u3', role: 'user', from: 'Bo', text: 'Balloons too.' },
       { id: 'a2', role: 'assistant', text: 'Thanks, noted.' },
       { id: 'u4', role: 'user', from: 'Nobody', text: 'A bot this app does not know.' },
+      { id: 'a3', role: 'assistant', to: 'bo', text: 'Please order candles too.' },
     ];
     await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
     await page.goto('/#/p/ai-portal/b1');
@@ -3578,6 +3579,12 @@ for (const [device, width, theme] of [
     await expect(rows.locator('.bot-avatar .fallback')).toHaveCount(1);
     const background = (n: number) => others.nth(n).evaluate((el) => getComputedStyle(el).backgroundColor);
     await expect.poll(async () => (await background(0)) !== (await background(2))).toBe(true);
+    // What the bot sent Bo is a bubble of its own, tinted like Bo's.
+    const told = page.getByRole('log', { name: 'Conversation' }).locator('.assistant.told');
+    await expect(told.locator('.sender')).toHaveText('to Bo');
+    await expect
+      .poll(async () => (await told.evaluate((el) => getComputedStyle(el).backgroundColor)) === (await background(0)))
+      .toBe(true);
     await page.screenshot({ path: `test-results/chat-from-bot-${device}-${theme}.png` });
     expect(errors).toEqual([]);
   });

@@ -1,4 +1,5 @@
 import { api, CliError, output } from './lib/client.ts';
+import { toldOutput } from '../../shared/chat.ts';
 
 export const summary = 'Call something in to a bot, run its jobs.';
 export const usage = `shub bot tell <bot> <text>...
@@ -23,7 +24,9 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
   const bot = `/api/bots/${encodeURIComponent(slug)}`;
   if (sub === 'tell') {
     if (!text) throw bad();
-    return output(await api('POST', `${bot}/tell`, { text }), opts.json, () => `Told ${slug}.`);
+    // From a bot's chat the output is what the chat view shows as a bubble "to <bot>" (takeTold).
+    const told = () => (process.env.SHUB_BOT ? toldOutput(slug, text) : `Told ${slug}.`);
+    return output(await api('POST', `${bot}/tell`, { text }), opts.json, told);
   }
   if (sub === 'jobs' && text === '--dry-run') {
     const plan = await api<any>('GET', `${bot}/jobs?dryRun=1`);
