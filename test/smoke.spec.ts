@@ -3523,6 +3523,54 @@ for (const [device, width] of [
     expect(errors).toEqual([]);
   });
 
+for (const [device, width, theme] of [
+  ['desktop', 1280, 'dark'],
+  ['desktop', 1280, 'light'],
+  ['phone', 390, 'dark'],
+  ['phone', 390, 'light'],
+] as const)
+  test(`${device} ${theme} bot chat shows another bot's message with its avatar and colour`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    // No built-in light theme: a custom one.
+    const tokens = { bg: '#ffffff', panel: '#f4f4f5', raised: '#ececef', line: '#e4e4e7', fg: '#18181b' };
+    const face = (fill: string) =>
+      `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="${fill}"/><circle cx="8" cy="10" r="4" fill="#fff"/></svg>`).toString('base64')}`;
+    const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0, color: '#2563eb' };
+    const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+    const { errors } = await mockApi(page, {
+      '/api/bots': [
+        { ...bot, avatar: face('#2563eb') },
+        { slug: 'bo', name: 'Bo', projectId: 'ai-portal', decisions: 0, avatar: face('#15803d') },
+      ],
+      '/api/sessions': [awake],
+      '/api/sessions/b1/services': [],
+      'POST /api/bots/ada/wake': { status: 200, json: awake },
+      ...(theme === 'light' && {
+        '/api/config': { ...config, themes: [{ id: 'paper', name: 'Paper', tokens }], activeTheme: 'paper' },
+      }),
+    });
+    const messages = [
+      { id: 'u1', role: 'user', text: 'Plan the demo party.' },
+      { id: 'a1', role: 'assistant', text: 'On it.' },
+      { id: 'u2', role: 'user', from: 'Bo', text: 'The demo cake is ordered.' },
+      { id: 'u3', role: 'user', from: 'Bo', text: 'Balloons too.' },
+      { id: 'a2', role: 'assistant', text: 'Thanks, noted.' },
+      { id: 'u4', role: 'user', from: 'Nobody', text: 'A bot this app does not know.' },
+    ];
+    await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
+    await page.goto('/#/p/ai-portal/b1');
+    const others = page.getByRole('log', { name: 'Conversation' }).locator('.user.from');
+    await expect(others).toHaveCount(3);
+    // One avatar per run of the same sender; the unknown one gets the stand-in.
+    const rows = page.getByRole('log', { name: 'Conversation' }).locator('.row:has(.from)');
+    await expect(rows.locator('.bot-avatar')).toHaveCount(2);
+    await expect(rows.locator('.bot-avatar .fallback')).toHaveCount(1);
+    const background = (n: number) => others.nth(n).evaluate((el) => getComputedStyle(el).backgroundColor);
+    await expect.poll(async () => (await background(0)) !== (await background(2))).toBe(true);
+    await page.screenshot({ path: `test-results/chat-from-bot-${device}-${theme}.png` });
+    expect(errors).toEqual([]);
+  });
+
 test('phone view switches slide in from the side they head to', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
