@@ -1,4 +1,5 @@
 import type { BotDesk } from '../../shared/api.ts';
+import { DESK_RUNS, deskRunLabel } from '../../shared/chat.ts';
 import { botMessage, takeBotMessage } from '../../shared/chat.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -242,6 +243,11 @@ test('a new bot gets a plain folder, and the desk talks to its session', async (
     'Antwort vom Desk auf "Ship it?": No',
     'Antwort vom Desk auf "Ship it?": After lunch',
   ]);
+  sent.length = 0;
+  await post(ROUTES.botTell, 'bo', { run: 'tidy' });
+  assert.deepEqual(sent, [DESK_RUNS.tidy.prompt]);
+  assert.equal(deskRunLabel(sent[0]!), 'Desk aufräumen');
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { run: 'toString' }), /summary or tidy/);
   writeFileSync(join(root, 'bots', 'bo', 'desk.md'), '## Zu tun\n- Upload it\n');
   const todos = async () => {
     const found = router.match('GET', '/api/bots/bo/desk')!;

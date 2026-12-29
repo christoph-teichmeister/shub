@@ -102,3 +102,21 @@ export function takeTold(output: string): { to: string; text: string } | undefin
   const found = /^<shub-told to="([a-z0-9][a-z0-9-]*)">\n([\s\S]*?)\n<\/shub-told>/.exec(output);
   return found ? { to: found[1], text: found[2] } : undefined;
 }
+
+/** The fixed messages of the buttons on a bot's page: typed into its chat in full, shown there as their label. */
+export const DESK_RUNS = {
+  summary: {
+    label: 'Executive TLDR Summary',
+    prompt:
+      'Executive TLDR Summary: Gib mir im Chat einen Überblick auf einen Blick, kurz und in einfachem Deutsch, in genau diesen Abschnitten: **Passiert** (was seit meinem letzten Stand geschehen ist), **Du musst** (was ich selbst tun muss), **Entscheiden** (was meine Entscheidung braucht), **Läuft** (was in Arbeit ist). Stichpunkte, je eine Zeile, höchstens fünf pro Abschnitt; ein leerer Abschnitt bekommt „nichts“. Stände, die sich geändert haben können, prüfst du vorher live.',
+  },
+  tidy: {
+    label: 'Desk aufräumen',
+    prompt:
+      'Desk aufräumen: Prüfe jeden Eintrag in jedem Abschnitt deines Desks gegen die Wirklichkeit von jetzt (PRs, Sitzungen, Dateien, Termine: live nachsehen, nicht aus alten Notizen oder dem Gedächtnis). Entferne, was erledigt, beantwortet oder überholt ist. Was ich selbst hinzugefügt habe, entfernst du nur, wenn es nachweislich erledigt ist. Was du nicht prüfen kannst, bleibt stehen. Aktualisiere die „Stand“-Zeile und sag mir im Chat kurz, was du entfernt hast, oder dass nichts wegkonnte.',
+  },
+} as const;
+export type DeskRun = keyof typeof DESK_RUNS;
+
+export const deskRunLabel = (text: string): string | undefined =>
+  Object.values(DESK_RUNS).find((r) => r.prompt === text)?.label;

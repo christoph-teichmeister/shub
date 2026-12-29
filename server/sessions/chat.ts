@@ -6,7 +6,14 @@
 // command wrappers (`<command-name>`, `<local-command-stdout>`); a prompt like "<div> breaks" is real.
 import { closeSync, openSync, readSync, statSync, watch, type FSWatcher } from 'node:fs';
 import type { ChatDelta, ChatMessage } from '../../shared/api.ts';
-import { prependChat, takeBotMessage, takeReactions, takeTaskNotification, takeTold } from '../../shared/chat.ts';
+import {
+  deskRunLabel,
+  prependChat,
+  takeBotMessage,
+  takeReactions,
+  takeTaskNotification,
+  takeTold,
+} from '../../shared/chat.ts';
 
 // Transcripts carry big non-message lines (attachments, request logs): 512 KB lost the first prompt of a new chat.
 const TAIL = 2 * 1024 * 1024;
@@ -113,7 +120,11 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
         const { text, reactions, quote } =
           entry.type === 'assistant'
             ? takeReactions(raw)
-            : { text: bot?.text ?? raw.replace(BASH_INPUT, '!$1'), reactions: [], quote: undefined };
+            : {
+                text: bot?.text ?? deskRunLabel(raw) ?? raw.replace(BASH_INPUT, '!$1'),
+                reactions: [],
+                quote: undefined,
+              };
         if (text && !(entry.type === 'user' && WRAPPER.test(text)))
           out.push({
             id,

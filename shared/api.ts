@@ -1110,7 +1110,7 @@ export const ROUTES = {
   bots: 'GET /api/bots', // -> Bot[]
   botCreate: 'POST /api/bots', // NewBot, writes the bot folder; user only
   botDesk: 'GET /api/bots/:slug/desk', // -> { desk: BotDesk | null }; user only
-  botTell: 'POST /api/bots/:slug/tell', // { message } (chat box of a sleeping bot, typed as is), { text } (`shub bot tell`), { question, choice } or { question, answer } (free text), { ask, choice: 'done' | 'explain' } or { todo, choice: 'done' } (choice 'explain' on either asks about the card): typed into the bot's session; { todo, choice: 'later' | 'back' } puts a to-do off or back; user only, except { text } from another bot's chat session (typed in labelled with that bot)
+  botTell: 'POST /api/bots/:slug/tell', // { message } (chat box of a sleeping bot, typed as is), { text } (`shub bot tell`), { run: 'summary' | 'tidy' } (a button of the bot page: a fixed message), { question, choice } or { question, answer } (free text), { ask, choice: 'done' | 'explain' } or { todo, choice: 'done' } (choice 'explain' on either asks about the card): typed into the bot's session; { todo, choice: 'later' | 'back' } puts a to-do off or back; user only, except { text } from another bot's chat session (typed in labelled with that bot)
   botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>&marked=<Bot.marked>: opened the chat; user only
   botUnread: 'POST /api/bots/:slug/unread', // the user marks the chat as unread: sets Bot.marked, no sound, no push; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
