@@ -173,7 +173,14 @@ export function create(
     }
   });
 
-  type Told = { text?: unknown; question?: unknown; todo?: unknown; ask?: unknown; choice?: unknown };
+  type Told = {
+    text?: unknown;
+    message?: unknown;
+    question?: unknown;
+    todo?: unknown;
+    ask?: unknown;
+    choice?: unknown;
+  };
   const changedDesk = () => new HttpError(409, 'the desk changed meanwhile: look again');
 
   /** The desk with the to-dos the user put off marked. */
@@ -205,8 +212,12 @@ export function create(
 
   const explain = (title: string) => `Erklär mir den Zettel: "${title}"`;
 
-  /** `shub bot tell` text, or the answer to a question or to-do that still stands on the desk. */
+  /** A chat message to a sleeping bot (as typed), `shub bot tell` text, or the answer to a question or to-do that still stands on the desk. */
   function said(slug: string, body: Told): string {
+    if (body.message !== undefined) {
+      if (typeof body.message !== 'string' || !body.message.trim()) throw new HttpError(400, 'message: text');
+      return body.message;
+    }
     if (body.ask !== undefined) {
       const found = readJobsState(ctx.paths.stateDir, slug).asks[body.ask as string];
       if (!found || body.choice !== 'explain') throw changedDesk();

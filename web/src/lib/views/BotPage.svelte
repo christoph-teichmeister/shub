@@ -28,7 +28,8 @@
   import Icon from '../components/Icon/Icon.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
   import PausedPanel from '../components/PausedPanel/PausedPanel.svelte';
-  import { preload } from '../stores/api.ts';
+  import TextField from '../components/TextField/TextField.svelte';
+  import { api, preload } from '../stores/api.ts';
   import { botSwitch, href } from '../stores/router.svelte.ts';
   import {
     app,
@@ -44,6 +45,7 @@
     ui,
     upsert,
   } from '../stores/state.svelte.ts';
+  import { toastError } from '../stores/toasts.svelte.ts';
   import { store } from '../stored.ts';
   import BotDesk from './BotDesk.svelte';
   import BotProfile from './BotProfile.svelte';
@@ -58,6 +60,8 @@
   const narrow = $derived(ui.phone || (width > 0 && width < 900));
   let side = $state<'profile' | 'desk' | null>(null);
   let waking = $state(false);
+  // What is typed to a bot that has no chat to show yet.
+  let first = $state('');
   // The profile beside the chat: closed until the header opens it, and open for the next bot too.
   let profileOpen = $state(false);
   function toggleProfile() {
@@ -75,6 +79,7 @@
     void slug;
     side = null;
     waking = false;
+    first = '';
   });
 
   async function takeChat() {
@@ -97,6 +102,24 @@
     if (!bot) return;
     waking = true;
     await openBot(bot);
+    waking = false;
+  }
+
+  /** A message to a sleeping bot: the server wakes it and types the message once it is up. */
+  const sendAsleep = (message: string) => api('botTell', { params: { slug }, body: { message } });
+
+  async function sendFirst(e: SubmitEvent) {
+    e.preventDefault();
+    const message = first.trim();
+    if (!message || waking) return;
+    waking = true;
+    try {
+      await sendAsleep(message);
+      first = '';
+      await loadBots();
+    } catch (err) {
+      toastError(err);
+    }
     waking = false;
   }
 </script>
@@ -162,7 +185,8 @@
         >
           <Button variant="primary" disabled={waking || !bot.projectId} onclick={takeChat}>Take over</Button>
         </EmptyState>
-      {:else if session && session.status !== 'paused'}
+      {:else if session && !session.movedTo}
+        {@const asleep = session.status === 'paused'}
         {#if session.otherChat}
           {@const other = session.otherChat}
           <p class="other-chat">
@@ -176,7 +200,13 @@
         {/if}
         <div class="chat">
           {#key session.id}
-            <ChatView {session} bot={chatBot(session, app.bots)}>
+            <ChatView {session} bot={chatBot(session, app.bots)} onsend={asleep ? sendAsleep : undefined}>
+              {#if asleep}
+                <p class="other-chat">
+                  {bot.name} is asleep. A message wakes it.
+                  <Button size="sm" variant="ghost" disabled={waking} onclick={wake}>Wake {bot.name}</Button>
+                </p>
+              {/if}
               <ChoiceChip {session} phone={ui.phone} />
               <CommandChip
                 {session}
@@ -201,7 +231,7 @@
                 onseen={(at) => void openedChat(slug, at)}
                 onread={() => void readReport(slug, report!.at)}
                 busy={session.status === 'working' || !!session.pendingPermission}
-                onfresh={() => void freshStart(session)}
+                onfresh={asleep ? undefined : () => void freshStart(session)}
               />
             </ChatView>
           {/key}
@@ -211,9 +241,13 @@
         <PausedPanel {session} />
       {:else}
         <BotPrompts {slug} />
-        <EmptyState title="{bot.name} is asleep" body="Wake it to chat.">
-          <Button variant="primary" disabled={waking} onclick={wake}>Wake {bot.name}</Button>
+        <EmptyState title="{bot.name} is asleep" body="A message wakes it.">
+          <Button variant="ghost" disabled={waking} onclick={wake}>Wake {bot.name}</Button>
         </EmptyState>
+        <form class="first" onsubmit={sendFirst}>
+          <TextField label="Message to {bot.name}" hideLabel placeholder="Message to {bot.name}…" bind:value={first} />
+          <Button type="submit" variant="primary" disabled={waking || !first.trim()}>Send</Button>
+        </form>
       {/if}
     {/key}
   </section>
@@ -380,6 +414,16 @@
 
   .close {
     margin-left: auto;
+  }
+
+  .first {
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .first > :global(.field) {
+    flex: 1 1 auto;
   }
 
   .muted {

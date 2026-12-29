@@ -4,7 +4,8 @@
   interface Props {
     /** The handoff is being written. */
     busy?: boolean;
-    onfresh: () => void;
+    /** Missing while the bot sleeps: there is nothing to start fresh from. */
+    onfresh?: () => void;
     /** Toggle between chat and terminal; the phone has this in its menu. */
     onview?: () => void;
     terminal?: boolean;
@@ -39,7 +40,9 @@
   {#if onview}
     <Button size="sm" variant="ghost" icon="terminal" onclick={onview}>{terminal ? 'Chat' : 'Terminal'}</Button>
   {/if}
-  <Button size="sm" variant="ghost" disabled={busy} onclick={onfresh}>Fresh start</Button>
+  {#if onfresh}
+    <Button size="sm" variant="ghost" disabled={busy} onclick={onfresh}>Fresh start</Button>
+  {/if}
 </div>
 
 <style>

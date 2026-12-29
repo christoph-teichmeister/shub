@@ -205,13 +205,17 @@ test('a new bot gets a plain folder, and the desk talks to its session', async (
   writeFileSync(join(root, 'bots', 'bo', 'desk.md'), '## Für dich\n- Ship it? (Yes / No)\n');
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'Maybe' }), /changed/);
   sent.length = 0;
+  // A chat message goes in as typed.
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { message: ' ' }), /message/);
   // Asleep: the session starts with the answer. Awake: it is typed in.
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { text: ' ' }), /1 to 4000/);
   await post(ROUTES.botTell, 'bo', { text: '/loux-check' });
+  await post(ROUTES.botTell, 'bo', { message: 'hello' });
   await post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'Yes' });
   await post(ROUTES.botTell, 'bo', { question: 'Ship it?', choice: 'No' });
   assert.deepEqual(sent, [
     'Zuruf: /loux-check',
+    'hello',
     'Antwort vom Desk auf "Ship it?": Yes',
     'Antwort vom Desk auf "Ship it?": No',
   ]);
