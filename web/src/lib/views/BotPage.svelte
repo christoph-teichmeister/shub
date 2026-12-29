@@ -1,12 +1,11 @@
-<!-- A bot's page (#/bot/<slug>): the chat with it under a header (its picture and name), its desk, and its profile,
-     which the header opens. Where the columns do not fit (phone, narrow window) the chat stands alone and the two
-     panels open on demand. No terminal here: the Sessions view has it. -->
+<!-- A bot's page (#/bot/<slug>): the chat with it under a header (its picture and name, which lead to its profile
+     page) and its desk. Where the two do not fit (phone, narrow window) the chat stands alone and the desk opens on
+     demand. No terminal here: the Sessions view has it. -->
 <script module lang="ts">
-  // What the three columns of another bot show first: read before the switch, so none of them collapses.
+  // What the columns of another bot show first: read before the switch, so none of them collapses.
   botSwitch.prepare = (slug) => {
     const session = app.sessions.filter((s) => s.bot === slug && !s.parentId && s.status !== 'exited').at(-1);
     return Promise.all([
-      preload('botProfile', { params: { slug } }),
       preload('botDesk', { params: { slug } }),
       session && preload('sessionMessages', { params: { id: session.id }, query: { after: '' } }),
     ]);
@@ -48,7 +47,6 @@
   import { toastError } from '../stores/toasts.svelte.ts';
   import { store } from '../stored.ts';
   import BotDesk from './BotDesk.svelte';
-  import BotProfile from './BotProfile.svelte';
 
   let { slug }: { slug: string } = $props();
 
@@ -58,17 +56,10 @@
   const open = $derived(bot ? bot.decisions + (bot.report ? 1 : 0) : 0);
   let width = $state(0);
   const narrow = $derived(ui.phone || (width > 0 && width < 900));
-  let side = $state<'profile' | 'desk' | null>(null);
+  let deskOpen = $state(false);
   let waking = $state(false);
   // What is typed to a bot that has no chat to show yet.
   let first = $state('');
-  // The profile beside the chat: closed until the header opens it, and open for the next bot too.
-  let profileOpen = $state(false);
-  function toggleProfile() {
-    if (narrow) side = 'profile';
-    else profileOpen = !profileOpen;
-  }
-
   // Which view comes back with the sidebar's "Bots".
   $effect(() => {
     if (bot) store('shub.bot.last', slug);
@@ -77,7 +68,7 @@
   // The page stays across bots: what was open for the last one closes.
   $effect(() => {
     void slug;
-    side = null;
+    deskOpen = false;
     waking = false;
     first = '';
   });
@@ -124,48 +115,21 @@
   }
 </script>
 
-{#snippet profile()}
-  <!-- Per bot: its fields save where they were typed, and it starts at the top. -->
-  {#key slug}
-    <div class="scroll">
-      <div class="links">
-        <a href={href('bot', slug, 'profile')}>Full profile</a>
-        {#if session}<a href={sessionHref(session)}>Open session</a>{/if}
-        {#if !narrow}
-          <span class="close"><IconButton label="Close profile" icon="close" onclick={toggleProfile} /></span>
-        {/if}
-      </div>
-      <BotProfile {slug} panel />
-    </div>
-  {/key}
-{/snippet}
-{#snippet desk()}{#key slug}<BotDesk {slug} onexplain={() => (side = null)} />{/key}{/snippet}
+{#snippet desk()}{#key slug}<BotDesk {slug} onexplain={() => (deskOpen = false)} />{/key}{/snippet}
 
-<div class="bot-page nav-page" class:columns={!narrow} class:with-profile={profileOpen} bind:clientWidth={width}>
-  {#if !narrow}
-    <!-- Stays mounted while closed: what is typed there keeps saving itself. -->
-    <aside id="bot-profile" class="left" aria-label="About the bot">{@render profile()}</aside>
-  {/if}
-
+<div class="bot-page nav-page" class:columns={!narrow} bind:clientWidth={width}>
   <section class="middle" aria-label="Chat">
     <header class="bar">
       {#if narrow}<IconButton label="All bots" icon="chevron-left" size="lg" href={href('bots')} />{/if}
       <h1>
-        <button
-          type="button"
-          class="head"
-          aria-label="Profile of {bot?.name ?? slug}"
-          aria-controls={narrow ? undefined : 'bot-profile'}
-          aria-expanded={narrow ? side === 'profile' : profileOpen}
-          onclick={toggleProfile}
-        >
+        <a class="head" aria-label="Profile of {bot?.name ?? slug}" href={href('bot', slug, 'profile')}>
           <BotAvatar {bot} look={bot && botLook(bot, app.sessions)} />
           <span class="name">{bot?.name ?? slug}</span>
           {#if bot && botState(bot, app.sessions) === 'asleep'}<span class="asleep">asleep</span>{/if}
-        </button>
+        </a>
       </h1>
       {#if narrow}
-        <Button size="sm" variant={open ? 'primary' : 'ghost'} onclick={() => (side = 'desk')}
+        <Button size="sm" variant={open ? 'primary' : 'ghost'} onclick={() => (deskOpen = true)}
           >Desk{open ? ` · ${open}` : ''}</Button
         >
       {/if}
@@ -258,8 +222,7 @@
 </div>
 
 {#if narrow}
-  <Drawer open={side === 'profile'} title="Profile" onclose={() => (side = null)}>{@render profile()}</Drawer>
-  <Drawer open={side === 'desk'} title="Desk" onclose={() => (side = null)}>{@render desk()}</Drawer>
+  <Drawer open={deskOpen} title="Desk" onclose={() => (deskOpen = false)}>{@render desk()}</Drawer>
 {/if}
 
 <style>
@@ -275,7 +238,7 @@
     color: var(--muted);
   }
 
-  /* Chat and desk two thirds to one; with the profile open, thirds. The chat alone (narrow) takes the whole width. */
+  /* Chat and desk two thirds to one. The chat alone (narrow) takes the whole width. */
   .bot-page {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -287,73 +250,15 @@
   }
 
   .columns {
-    grid-template-columns: minmax(0, 0fr) minmax(0, 2fr) minmax(0, 1fr);
-    transition: grid-template-columns var(--duration-base) var(--ease-standard);
-  }
-
-  .columns.with-profile {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   }
 
   aside {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    background: var(--panel);
-  }
-
-  .left {
-    border-right: var(--hairline) solid var(--line);
-  }
-
-  .right {
     border-left: var(--hairline) solid var(--line);
     background: var(--bg);
-  }
-
-  /* Hidden once it has shrunk, so nothing in it can be reached. */
-  .columns:not(.with-profile) .left {
-    visibility: hidden;
-    overflow: hidden;
-    border: 0;
-    transition: visibility var(--duration-base);
-  }
-
-  .scroll {
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow-y: auto;
-
-    /* A scrollbar that comes and goes with the profile's tabs must not shift its header. */
-    scrollbar-gutter: stable;
-  }
-
-  /* The panel is narrow: the profile page's own scrolling and margins give way to the panel's. */
-  .scroll :global(.profile) {
-    display: flex;
-    flex: 1 0 auto;
-    flex-direction: column;
-    height: auto;
-    max-height: none;
-    background: none;
-  }
-
-  .scroll :global(.profile > .layout) {
-    flex: 1 0 auto;
-  }
-
-  .links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-3) 0;
-  }
-
-  .links a {
-    color: var(--primary);
-    font-size: var(--text-sm);
   }
 
   .middle {
@@ -397,7 +302,7 @@
     background: none;
     color: inherit;
     font: inherit;
-    cursor: pointer;
+    text-decoration: none;
   }
 
   .name {
@@ -410,10 +315,6 @@
     color: var(--muted);
     font-size: var(--text-sm);
     font-weight: normal;
-  }
-
-  .close {
-    margin-left: auto;
   }
 
   .first {

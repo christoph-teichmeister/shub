@@ -1,5 +1,5 @@
 <!-- A bot's profile: what is in its folder, editable. Its figure on a stage in its own colour, one topic per tab.
-     A page (#/bot/<slug>/profile) and, with `panel`, the left panel of the bot page. Every field saves itself. -->
+     The page #/bot/<slug>/profile. Every field saves itself. -->
 <script module lang="ts">
   /** Saves run one after the other per bot, also those still under way when its page was left. */
   const queues = new Map<string, Promise<unknown>>();
@@ -28,11 +28,11 @@
   import { api } from '../stores/api.ts';
   import { selectedOrigin } from '../stores/device.ts';
   import { href } from '../stores/router.svelte.ts';
-  import { app, loadBots } from '../stores/state.svelte.ts';
+  import { app, loadBots, sessionHref } from '../stores/state.svelte.ts';
   import { toast, toastError } from '../stores/toasts.svelte.ts';
   import { tabKeys } from '../tabKeys.ts';
 
-  let { slug, panel = false }: { slug: string; panel?: boolean } = $props();
+  let { slug }: { slug: string } = $props();
 
   // Both pages remount for another bot or machine: what was typed here is only ever saved where it was typed.
   const id = untrack(() => slug);
@@ -318,12 +318,13 @@
   <summary><span>{summary}</span><span class="chevron"><Icon name="chevron-right" /></span></summary>
 {/snippet}
 
-<svelte:element this={panel ? 'div' : 'main'} class={['profile', !panel && 'nav-page']}>
-  <div class="layout" class:page={!panel}>
+<main class="profile nav-page">
+  <div class="layout page">
     <div class="stage" style:--accent={accent}>
-      {#if !panel}
+      <nav class="links">
         <a class="back" href={href('bot', slug)}><Icon name="chevron-left" />Back to the bot</a>
-      {/if}
+        {#if session}<a class="back" href={sessionHref(session)}>Open session</a>{/if}
+      </nav>
       {#if bot && profile}
         <section class="who" aria-label="Bot">
           <BotAvatar
@@ -570,7 +571,7 @@
       {/if}
     </div>
   </div>
-</svelte:element>
+</main>
 
 <ConfirmDialog bind:confirm />
 
@@ -635,6 +636,12 @@
 
   .page .stage {
     padding-top: calc(var(--space-3) + env(safe-area-inset-top));
+  }
+
+  .links {
+    display: flex;
+    justify-content: space-between;
+    align-self: stretch;
   }
 
   .back {
@@ -778,8 +785,7 @@
     font-size: var(--text-sm);
   }
 
-  p,
-  ul {
+  p {
     margin: 0;
   }
 
@@ -996,9 +1002,10 @@
       overflow-y: auto;
     }
 
-    .page .back {
+    .page .links {
       position: absolute;
       top: var(--space-4);
+      right: var(--space-5);
       left: var(--space-5);
     }
 
