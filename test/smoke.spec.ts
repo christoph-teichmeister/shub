@@ -3998,3 +3998,37 @@ for (const [device, size] of [
     expect(errors).toEqual([]);
   });
 }
+
+for (const [device, size] of [
+  ['desktop', { width: 1280, height: 860 }],
+  ['phone', { width: 390, height: 844 }],
+] as const) {
+  test(`the bot chat opens its terminal at any time on the ${device}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+    const chat = { ...session, bot: 'ada' };
+    const shell = { ...session, id: 'sh1', kind: 'shell', name: 'Terminal 1', parentId: 's1', status: 'idle' };
+    const { errors, calls } = await mockApi(page, {
+      '/api/bots': [bot],
+      '/api/sessions': [chat],
+      'POST /api/sessions': { status: 200, json: shell },
+    });
+    await page.routeWebSocket('**/api/terminals/sh1**', (ws) => ws.send('$ '));
+    await page.goto('/#/bot/ada');
+    const toggle = page.getByRole('button', { name: /^Terminal( \(Alt T\))?$/ });
+    const panel = page.getByRole('region', { name: 'Terminal in this chat' });
+    await toggle.click();
+    await expect(panel.locator('.xterm')).toBeVisible();
+    await page.screenshot({ path: `test-results/bot-terminal-${device}.png` });
+    await toggle.click();
+    await expect(panel).toBeHidden();
+    // The hidden shell comes back; no second one is started.
+    await toggle.click();
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Alt+t');
+    await expect(panel).toBeHidden();
+    const starts = calls.filter((c) => c.method === 'POST' && c.path === '/api/sessions');
+    expect(starts.map((c) => c.body)).toEqual([{ projectId: 'ai-portal', kind: 'shell', parentId: 's1' }]);
+    expect(errors).toEqual([]);
+  });
+}

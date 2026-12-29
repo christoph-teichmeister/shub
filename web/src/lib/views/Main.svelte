@@ -409,6 +409,7 @@
           if (chromeHere && !paused) setViews({ chrome: !chromeOpen });
           break;
         case 'KeyT':
+          if (route.name === 'bot') return; // The bot page's own terminal (BotPage.svelte).
           void (e.shiftKey || !root ? newTerminal() : newShell());
           break;
         case 'KeyR':
