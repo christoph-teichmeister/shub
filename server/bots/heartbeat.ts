@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from
 import { join, resolve as absolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { botMemory, botRole, inHours, readFolders, type BotFolder } from './files.ts';
-import { readDesk } from './desk.ts';
+import { readDesk, USER_TODOS } from './desk.ts';
 import { WRITABLE_DIRS, WRITABLE_FILE } from './guard.ts';
 
 export const HEARTBEAT_EVERY_MS = 10 * 60_000;
@@ -187,7 +187,11 @@ export const defaultRunner: Runner = (prompt, cwd, botDir, folders) =>
 
 function deskHasEntries(dir: string): boolean {
   const desk = readDesk(dir);
-  return !!desk && !!(desk.decisions.length || desk.todos.length || desk.notes || desk.working || desk.prepared);
+  // The user's own to-dos are nothing to tidy.
+  return (
+    !!desk &&
+    !!(desk.decisions.length || desk.todos.some((t) => !t.mine) || desk.notes || desk.working || desk.prepared)
+  );
 }
 
 export type News = { name: string; lines: string[] }[];
@@ -230,6 +234,7 @@ ${folders.length ? `\nYou may also read these folders, never write them (the use
 ${jobs ? `\nThe state of your jobs, from shub (shub shows its problems on your desk by itself: do not copy them into desk.md):\n${jobs}\n` : ''}
 Your loop: read desk.md and the work files that fit; triage each item (ignore, note, work); for work, keep a topic file and, where it pays off, start short-lived helpers to read, analyse and draft (they have your limits; wait for them); then tidy the desk and update it and the journal.
 Tidy the desk in every run: remove finished, answered or outdated entries from every section ("Für dich", "Zu tun", "Vorbereitet", "In Arbeit", any other) and update the "Stand" line. Never list something as done there; finished things go into the journal at most. State lives in the files, this session is gone afterwards.
+${USER_TODOS}
 ${briefing ? '\nThis is the first run of your shift: the news below may have piled up since the last one. Put a short briefing at the top of the desk.\n' : ''}
 Your answer is shown to the user above your chat: a few lines in German, plain text without Markdown, on what is new and what they should look at. If nothing is worth their attention, your whole answer is the single word ${NOTHING}: no word before or after it, nothing about what you read, tidied or wrote.
 

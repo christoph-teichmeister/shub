@@ -23,7 +23,7 @@ import {
   writeNote,
   type BotFolder,
 } from './files.ts';
-import { openCount, readDesk } from './desk.ts';
+import { addTodo, openCount, readDesk, removeTodo } from './desk.ts';
 import {
   jobProblems,
   otherMachine,
@@ -180,6 +180,8 @@ export function create(
     answer?: unknown;
     question?: unknown;
     todo?: unknown;
+    add?: unknown;
+    note?: unknown;
     ask?: unknown;
     choice?: unknown;
     run?: unknown;
@@ -218,6 +220,38 @@ export function create(
       later: todos.filter((t) => t.later).map((t) => t.text),
     });
     changed();
+  }
+
+  /** A to-do the user files for themselves: straight into desk.md, the bot is not woken. */
+  function add(slug: string, body: Told): void {
+    const { dir } = bot(slug);
+    // One line, and no ticked box or comment of its own that would hide it.
+    const text =
+      typeof body.add === 'string'
+        ? body.add
+            .replace(/<!--|-->/g, '')
+            .replace(/\s+/g, ' ')
+            .replace(/^\s*(\[[ xX]?\]\s*)+/, '')
+            .trim()
+        : '';
+    const note = typeof body.note === 'string' ? body.note.replace(/<!--|-->/g, '').trim() : '';
+    if (!text || text.length > 500 || note.length > 2000)
+      throw new HttpError(400, 'a to-do has 1 to 500 characters, its note up to 2000');
+    // A to-do is known by its text.
+    if (readDesk(dir)?.todos.some((t) => t.text === text))
+      throw new HttpError(409, 'that to-do is on the desk already');
+    if (!addTodo(dir, text, note)) throw new HttpError(409, 'desk.md cannot be written: too big, or a link');
+    changed();
+  }
+
+  /** True when it was a to-do of the user's own: taken off here, nothing the bot has to hear of. */
+  function tickOwn(slug: string, todo: unknown): boolean {
+    const { dir } = bot(slug);
+    const found = readDesk(dir)?.todos.find((t) => t.text === todo);
+    if (!found?.mine) return false;
+    if (!removeTodo(dir, found.text)) throw changedDesk();
+    changed();
+    return true;
   }
 
   const explain = (title: string) => `Erklär mir den Zettel: "${title}"`;
@@ -619,7 +653,9 @@ export function create(
             await fromBot(req.caller.id, slug, body);
             return { ok: true };
           }
-          if (body.ask !== undefined && body.choice === 'done') setJobs(slug, { do: 'answered', arg: body.ask });
+          if (body.add !== undefined) add(slug, body);
+          else if (body.todo !== undefined && body.choice === 'done' && tickOwn(slug, body.todo)) return { ok: true };
+          else if (body.ask !== undefined && body.choice === 'done') setJobs(slug, { do: 'answered', arg: body.ask });
           else if (body.todo !== undefined && (body.choice === 'later' || body.choice === 'back'))
             park(slug, body.todo, body.choice === 'later');
           else await tell(slug, req.caller.id, said(slug, body));

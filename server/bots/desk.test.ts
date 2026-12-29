@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { openCount, parseDesk, readDesk } from './desk.ts';
+import { addTodo, openCount, parseDesk, readDesk, removeTodo } from './desk.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'shub-desk-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -90,4 +90,29 @@ test('no desk, and a desk that is a link elsewhere, read as none', () => {
   writeFileSync(join(root, 'secret'), '## Vorbereitet\nsecret');
   symlinkSync(join(root, 'secret'), join(root, 'desk.md'));
   assert.equal(readDesk(root), null);
+});
+
+test('the user\'s own to-dos go under "Zu tun" and come off again, the rest of the desk stays', () => {
+  const dir = mkdtempSync(join(root, 'add-'));
+  const text = () => readFileSync(join(dir, 'desk.md'), 'utf8');
+  assert.ok(addTodo(dir, 'First', ''));
+  assert.equal(text(), '# Desk\n\n## Zu tun\n- First <!-- user -->\n');
+
+  const before = '# Desk\n## Für dich\n- Ship it?\n\n## In Arbeit\n- topic\n';
+  writeFileSync(join(dir, 'desk.md'), before);
+  assert.ok(addTodo(dir, 'Mine', 'why\n\nmore'));
+  assert.ok(addTodo(dir, 'Also', ''));
+  assert.deepEqual(readDesk(dir)!.todos, [
+    { text: 'Mine', note: 'why\nmore', mine: true },
+    { text: 'Also', note: '', mine: true },
+  ]);
+  assert.equal(readDesk(dir)!.working, '- topic');
+  assert.ok(removeTodo(dir, 'Mine'));
+  assert.ok(removeTodo(dir, 'Also'));
+  assert.ok(!removeTodo(dir, 'Also'));
+  assert.equal(text(), '# Desk\n## Für dich\n- Ship it?\n\n## Zu tun\n\n## In Arbeit\n- topic\n');
+
+  rmSync(join(dir, 'desk.md'));
+  symlinkSync(join(root, 'elsewhere.md'), join(dir, 'desk.md'));
+  assert.ok(!addTodo(dir, 'x', ''));
 });

@@ -271,7 +271,19 @@ test('a new bot gets a plain folder, and the desk talks to its session', async (
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { todo: 'Gone', choice: 'done' }), /changed/);
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { todo: 'Gone', choice: 'later' }), /changed/);
 
+  // The user's own to-do: filed and ticked without a word to the bot, also while it waits for a permission.
   sessions.at(-1)!.pendingPermission = { tool: 'Bash', summary: 'x' } as never;
+  sent.length = 0;
+  await post(ROUTES.botTell, 'bo', { add: ' [x] Call <!-- back ', note: 'after\n## lunch' });
+  assert.deepEqual((await todos()).at(-1), { text: 'Call back', note: 'after\n## lunch', mine: true });
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { add: 'Call back' }), /already/);
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { add: ' ' }), /1 to 500/);
+  await post(ROUTES.botTell, 'bo', { todo: 'Call back', choice: 'done' });
+  assert.deepEqual(
+    (await todos()).map((t) => t.text),
+    ['Upload it'],
+  );
+  assert.deepEqual(sent, []);
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { todo: 'Upload it', choice: 'done' }), /permission/);
 });
 

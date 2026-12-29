@@ -40,6 +40,8 @@
   // What is being typed under a question, by question: a reload of the desk keeps it.
   let drafts = $state<Record<string, string>>({});
   let tray = $state<'mine' | 'work' | 'ready'>('mine');
+  // A to-do of the user's own, not filed yet.
+  let added = $state({ text: '', note: '' });
 
   // The list items of a section; plain text counts as one.
   const count = (md: string) => (md ? md.match(/^([-*]|\d+\.)\s/gm)?.length || 1 : 0);
@@ -96,7 +98,23 @@
     const own = drafts[question]?.trim();
     if (own && !sending) void tell({ question, answer: own }, () => (answered[question] = own));
   }
-  const finish = (todo: string) => tell({ todo, choice: 'done' }, () => (done[todo] = true));
+  // The user's own goes off the desk at once, nothing is sent.
+  const finish = (todo: string, mine?: boolean) =>
+    tell({ todo, choice: 'done' }, mine ? undefined : () => (done[todo] = true));
+  async function file(e: SubmitEvent) {
+    e.preventDefault();
+    if (!added.text.trim() || sending) return;
+    sending = true;
+    try {
+      await api('botTell', { params: { slug }, body: { add: added.text, note: added.note } });
+      added = { text: '', note: '' };
+      await load();
+    } catch (err) {
+      toastError(err);
+    } finally {
+      sending = false;
+    }
+  }
   const explain = (card: { question: string } | { todo: string }) =>
     tell({ ...card, choice: 'explain' }, () => onexplain?.());
   const park = (todo: string, choice: 'later' | 'back') => tell({ todo, choice });
@@ -119,6 +137,26 @@
   </section>
 {/snippet}
 
+{#snippet addTodo()}
+  <form class="add" aria-label="New to-do" onsubmit={file}>
+    <div class="own">
+      <input
+        aria-label="New to-do"
+        placeholder="Add a to-do…"
+        maxlength="500"
+        autocomplete="off"
+        enterkeyhint="send"
+        bind:value={added.text}
+      />
+      <Button type="submit" size="sm" disabled={sending || !added.text.trim()}>Add</Button>
+    </div>
+    {#if added.text || added.note}
+      <textarea aria-label="Note" placeholder="Note (optional)" rows="2" maxlength="2000" bind:value={added.note}
+      ></textarea>
+    {/if}
+  </form>
+{/snippet}
+
 <div class="desk">
   {#if bot?.report}
     {@const report = bot.report}
@@ -136,6 +174,7 @@
     <p class="muted">{failed || 'Loading…'}</p>
   {:else if desk === null}
     <p class="muted">The desk is empty: the bot writes desk.md on its next run. Ask for one in the chat to start.</p>
+    {@render addTodo()}
   {:else}
     <div class="stage">
       <BotAvatar {bot} />
@@ -207,7 +246,8 @@
             <p>{h.note}</p>
           </article>
         {/each}
-        {#if todos.length}<h2>For you to do</h2>{/if}
+        <h2>For you to do</h2>
+        {@render addTodo()}
         {#each todos as t, n (n)}
           <article class="box" class:later={t.later}>
             <p class="title" id="todo-{n}">{@render text(t.text)}</p>
@@ -219,7 +259,8 @@
                   Bring back
                 </Button>
               {:else}
-                <Button size="sm" disabled={sending || done[t.text]} onclick={() => finish(t.text)}>Done</Button>
+                <Button size="sm" disabled={sending || done[t.text]} onclick={() => finish(t.text, t.mine)}>Done</Button
+                >
                 <Button
                   size="sm"
                   variant="ghost"
@@ -227,9 +268,13 @@
                   onclick={() => park(t.text, 'later')}>Later</Button
                 >
               {/if}
-              <Button size="sm" variant="ghost" disabled={sending} onclick={() => explain({ todo: t.text })}>
-                Explain
-              </Button>
+              {#if t.mine}
+                <span class="muted">Yours</span>
+              {:else}
+                <Button size="sm" variant="ghost" disabled={sending} onclick={() => explain({ todo: t.text })}>
+                  Explain
+                </Button>
+              {/if}
             </div>
           </article>
         {/each}
@@ -293,6 +338,12 @@
     text-align: left;
   }
 
+  .add {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
   .own {
     display: flex;
     gap: var(--space-2);
@@ -302,6 +353,10 @@
   .own input {
     flex: 1 1 auto;
     min-width: 0;
+  }
+
+  .own input,
+  .add textarea {
     min-height: var(--size-touch);
     padding: 0 var(--space-2);
     border: var(--hairline) solid var(--line-strong);
@@ -309,6 +364,12 @@
     background: var(--bg);
     color: var(--fg);
     font-size: var(--text-base);
+  }
+
+  .add textarea {
+    padding: var(--space-2);
+    font-family: inherit;
+    resize: vertical;
   }
 
   .own :global(button) {
