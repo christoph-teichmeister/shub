@@ -3571,6 +3571,37 @@ for (const [device, width, theme] of [
     expect(errors).toEqual([]);
   });
 
+test("a message's buttons show with the pointer anywhere beside it", async ({ page }) => {
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [awake],
+    '/api/sessions/b1/services': [],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+  });
+  const messages = [
+    { id: 'u1', role: 'user', text: 'Hi.' },
+    { id: 'a1', role: 'assistant', text: 'Hello.' },
+    { id: 'u2', role: 'user', from: 'Bo', text: 'Ping.' },
+  ];
+  await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
+  await page.goto('/#/p/ai-portal/b1');
+  const log = page.getByRole('log', { name: 'Conversation' });
+  const feed = (await log.boundingBox())!;
+  for (const [id, side] of [
+    ['u1', 'left'],
+    ['a1', 'right'],
+    ['u2', 'right'],
+  ] as const) {
+    const acts = log.locator(`[data-id="${id}"] .acts`);
+    const bubble = (await log.locator(`[data-id="${id}"]`).boundingBox())!;
+    await page.mouse.move(side === 'left' ? feed.x + 20 : feed.x + feed.width - 30, bubble.y + bubble.height / 2);
+    await expect(acts).toHaveCSS('opacity', '1');
+  }
+  await page.screenshot({ path: 'test-results/chat-row-hover.png' });
+});
+
 test('phone view switches slide in from the side they head to', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
