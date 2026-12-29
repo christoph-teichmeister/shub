@@ -3492,6 +3492,37 @@ test.describe('phone session chat', () => {
   });
 });
 
+for (const [device, width] of [
+  ['desktop', 1280],
+  ['phone', 390],
+] as const)
+  test(`${device} chat shows a background task's end as a quiet line, not as your message`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+    const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+    const { errors } = await mockApi(page, {
+      '/api/bots': [bot],
+      '/api/sessions': [awake],
+      '/api/sessions/b1/services': [],
+      'POST /api/bots/ada/wake': { status: 200, json: awake },
+    });
+    const messages = [
+      { id: 'u1', role: 'user', text: 'Run the demo build.' },
+      { id: 'a1', role: 'assistant', text: 'Running it.' },
+      { id: 'e1', role: 'event', text: 'Background command "Demo build" completed (exit code 0)', status: 'completed' },
+      { id: 'e2', role: 'event', text: 'Background command "Demo lint" failed (exit code 1)', status: 'failed' },
+      { id: 'a2', role: 'assistant', text: 'Build fine, lint is not.' },
+    ];
+    await page.route('**/api/sessions/b1/messages*', (r) => r.fulfill({ json: messages }));
+    await page.goto('/#/p/ai-portal/b1');
+    const log = page.getByRole('log', { name: 'Conversation' });
+    await expect(log.locator('.event')).toHaveText([/completed.*Demo build/, /failed.*Demo lint/]);
+    await expect(log.locator('.event.failed')).toHaveCount(1);
+    await expect(log.locator('.user')).toHaveCount(1);
+    await page.screenshot({ path: `test-results/chat-event-${device}.png` });
+    expect(errors).toEqual([]);
+  });
+
 test('phone view switches slide in from the side they head to', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };

@@ -1268,6 +1268,8 @@ export type ChatMessage =
   | { id: string; role: 'assistant'; text: string; at?: string; quote?: string }
   // The bot's emoji on the last user message before it, or on the one `quote` is from. Never a bubble of its own.
   | { id: string; role: 'reaction'; emoji: string; quote?: string }
+  // Something Claude Code told Claude, not the user: a background task ended or a monitor saw something.
+  | { id: string; role: 'event'; text: string; status?: string; at?: string }
   | { id: string; role: 'tool'; name: string; summary: string; status: 'running' | 'ok' | 'error'; result?: string };
 
 /**

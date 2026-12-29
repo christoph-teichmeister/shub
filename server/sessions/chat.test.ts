@@ -304,3 +304,24 @@ test("a bot's message carries its sender and is not the user's own", () => {
   const line = JSON.stringify({ type: 'user', uuid: 'u', message: { content } });
   assert.deepEqual(parseChat(line), [{ id: 'u:0', role: 'user', text: 'two\nlines', from: 'Ada' }]);
 });
+
+test('parseChat: task notifications are events and `!` commands read as typed', () => {
+  const note = (status: string) =>
+    `<task-notification>\n<task-id>abc</task-id>\n<output-file>/tmp/x.output</output-file>\n<status>${status}</status>\n<summary>Build "demo" ${status}</summary>\n</task-notification>`;
+  const out = parseChat(
+    jsonl(
+      user('u1', note('failed')),
+      user(
+        'u2',
+        '<task-notification>\n<summary>Monitor event: "log"</summary>\n<event>x</event>\n</task-notification>',
+      ),
+      user('u3', '<bash-input>ls -a</bash-input>'),
+      user('u4', '<bash-stdout>.</bash-stdout><bash-stderr></bash-stderr>'),
+    ),
+  );
+  assert.deepEqual(out, [
+    { id: 'u1:0', role: 'event', text: 'Build "demo" failed', status: 'failed' },
+    { id: 'u2:0', role: 'event', text: 'Monitor event: "log"' },
+    { id: 'u3:0', role: 'user', text: '!ls -a' },
+  ]);
+});
