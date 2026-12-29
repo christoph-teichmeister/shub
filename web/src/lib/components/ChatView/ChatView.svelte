@@ -34,8 +34,10 @@
     children?: Snippet;
     /** A bot's chat looks like a messenger: its avatar beside its messages, typing dots while it works. */
     bot?: { name: string; avatar?: string | null; color?: string; projectId?: string | null };
+    /** The session sleeps: a message goes here (which wakes it) instead of into its terminal. Text only. */
+    onsend?: (message: string) => Promise<unknown>;
   }
-  let { session, children, bot }: Props = $props();
+  let { session, children, bot, onsend }: Props = $props();
 
   // The user's bubbles in a bot's chat are in the bot's colour.
   let sampled = $state<string>();
@@ -90,7 +92,8 @@
   }
   function take(e: Event, data: DataTransfer | null) {
     // Copied cells or office text come with a picture of themselves: the text is what was meant.
-    if (!canType || asking || !data?.files.length || (e.type === 'paste' && data.getData('text/plain'))) return;
+    if (!canType || asking || onsend || !data?.files.length || (e.type === 'paste' && data.getData('text/plain')))
+      return;
     e.preventDefault();
     void attach([...data.files]);
   }
@@ -112,6 +115,7 @@
    *  ponytail: matched by text; a prompt a hook swallows for good stays until the chat is reopened. */
   let pending = $state<{ key: number; text: string; shots: Shot[] }[]>([]);
   let sent = 0;
+  let waking = false; // a message went to a sleeping bot: its new chat brings it
 
   let shown = $state(0);
   const onvisible = () => document.visibilityState === 'visible' && shown++;
@@ -174,8 +178,10 @@
     void app.connected;
     void shown;
     if (seen !== (session.claudeSessionId ?? '')) {
-      // Another transcript (/clear): what was sent into the old one is not coming. Not for the first id.
-      if (seen) pending = [];
+      // Another transcript (/clear): what was sent into the old one is not coming. Not for the first id, nor for
+      // the message that woke a bot into its new chat.
+      if (seen && !waking) pending = [];
+      waking = false;
       seen = session.claudeSessionId ?? '';
       offset = '';
       start = 0;
@@ -400,10 +406,12 @@
   // Only Control types text (paste); a Prompts phone answers questions with the buttons.
   const canType = $derived(!app.me?.caller?.level || app.me.caller.level === 'control');
   let sending = $state(false);
+  // A bot just woken has no prompt yet: what is pasted now would be lost.
+  const booting = $derived(!!bot && !!session.booting);
   // The server holds a bot's background /compact back while its chat box is being typed in.
   let typedAt = 0;
   function ontyping() {
-    if (!bot || Date.now() - typedAt < 30_000) return;
+    if (!bot || onsend || Date.now() - typedAt < 30_000) return;
     typedAt = Date.now();
     void api('sessionTyping', { params: { id: session.id } }).catch(() => {});
   }
@@ -414,7 +422,7 @@
   async function send(e: SubmitEvent) {
     e.preventDefault();
     const body = text.trim();
-    if ((!body && !answered && (!shots.length || asking)) || sending || attaching) return;
+    if ((!body && !answered && (!shots.length || asking)) || sending || attaching || booting) return;
     sending = true;
     const key = ++sent;
     const command = /^(\/[\w:-]+(\s|$)|!)/.test(body);
@@ -443,9 +451,13 @@
       // Pasted (bracketed), so newlines stay in the message, and submitted by the server in one call.
       // Only pictures: they are in the prompt already, a space and Enter send them.
       // A bare Enter would confirm a dialog; the paste is what the server refuses while one is open.
-      await api('sessionPaste', { params: { id: session.id }, body: { text: prompt || ' ', submit: true } });
+      if (onsend) {
+        waking = true;
+        await onsend(prompt || ' ');
+      } else await api('sessionPaste', { params: { id: session.id }, body: { text: prompt || ' ', submit: true } });
     } catch (err) {
       pending = pending.filter((p) => p.key !== key);
+      waking = false;
       reading = false;
       shots = [...sentShots, ...shots];
       reply ||= quote;
@@ -539,7 +551,7 @@
   {#if canType || at}
     <div class="acts">
       {#if at && own}{@render time(at)}{/if}
-      {#if canType && bot}
+      {#if canType && bot && !onsend}
         <button type="button" class="react" aria-label="React" title="React" onclick={() => pick(id)}
           ><Icon name="smile" size="sm" /></button
         >
@@ -563,7 +575,7 @@
     >
       <!-- With a finger there is no hover: the long press shows when it was said. -->
       {#if at}{@render time(at)}{/if}
-      {#if bot}
+      {#if bot && !onsend}
         {#each QUICK as emoji (emoji)}
           <button type="button" aria-pressed={reactions[id] === emoji} onclick={() => react(id, emoji, body, own)}
             >{emoji}</button
@@ -796,7 +808,7 @@
             type="button"
             class="composer-action"
             aria-label="Attach a picture"
-            disabled={!!attaching || asking}
+            disabled={!!attaching || asking || !!onsend}
             onclick={() => picker?.click()}><Icon name="paperclip" /></button
           >
           <input
@@ -835,7 +847,7 @@
               type="submit"
               class="composer-action round"
               aria-label="Send"
-              disabled={sending || !!attaching || (!text.trim() && !answered && (!shots.length || asking))}
+              disabled={sending || !!attaching || booting || (!text.trim() && !answered && (!shots.length || asking))}
               ><Icon name="send" /></button
             >
           {/if}

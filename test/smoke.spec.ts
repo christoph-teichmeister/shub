@@ -3653,6 +3653,7 @@ test('a bot is put to sleep from its profile and woken again', async ({ page }) 
     ...profileMocks(),
     '/api/sessions': [chat],
     'POST /api/sessions/s1/pause': { status: 200, json: { ...chat, status: 'paused' } },
+    'POST /api/bots/mira/tell': { status: 200, json: { ok: true } },
   };
   const { errors, calls } = await mockApi(page, mocks);
   await page.setViewportSize({ width: 1400, height: 800 });
@@ -3662,9 +3663,17 @@ test('a bot is put to sleep from its profile and woken again', async ({ page }) 
   await expect.poll(() => calls.some((c) => c.path === '/api/sessions/s1/pause')).toBe(true);
   mocks['/api/sessions'] = [{ ...chat, status: 'paused' }];
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Mira is asleep' })).toBeVisible();
+  await expect(page.getByText('Mira is asleep. A message wakes it.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Profile of Mira' })).toContainText('asleep');
   await expect(page.getByRole('button', { name: 'Put to sleep' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Wake Mira' })).toBeVisible();
+  // The old chat stays, and the first message goes through the server, which wakes the bot.
+  await page.getByLabel('Message to Mira').fill('Good morning');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect
+    .poll(() => calls.find((c) => c.path === '/api/bots/mira/tell')?.body)
+    .toEqual({ message: 'Good morning' });
+  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('Good morning');
   await page.getByRole('button', { name: 'Wake Mira' }).click();
   await expect.poll(() => calls.some((c) => c.path === '/api/bots/mira/wake')).toBe(true);
   expect(errors).toEqual([]);
