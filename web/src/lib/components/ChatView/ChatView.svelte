@@ -13,7 +13,7 @@
   import { isSent } from '../../sent.ts';
   import { longPress } from '../../longPress.ts';
   import { isEmoji, prependChat, takeReactions } from '../../../../../shared/chat.ts';
-  import { isQuoted, plain, quoteOf, splitQuote, withQuote } from '../../reply.ts';
+  import { isQuoted, plain, quoteOf, splitQuotes, unquoted, withQuotes, type Block } from '../../reply.ts';
   import { countWords, readingMs } from '../../typing.ts';
   import { parseDraft } from '../../draft.ts';
   import Typed from './Typed.svelte';
@@ -25,7 +25,7 @@
   import { tick } from 'svelte';
   import { fade, scale, slide } from 'svelte/transition';
   import { motionMs } from '../../motion.ts';
-  import { store, stored } from '../../stored.ts';
+  import { store, stored, storedJson } from '../../stored.ts';
   import { messageTime, when } from '../../format.ts';
 
   interface Props {
@@ -266,15 +266,32 @@
   const REPLY = `shub.chatReply.${session.id}`;
   let reply = $state(stored(REPLY) ?? '');
   $effect(() => store(REPLY, reply || null));
+  // Quotes already answered, above the one being written under: replying again parks the current one here.
+  // svelte-ignore state_referenced_locally
+  const PARKED = `shub.chatQuotes.${session.id}`;
+  let parked = $state<Block[]>((storedJson(PARKED) as Block[] | null) ?? []);
+  $effect(() => store(PARKED, parked.length ? JSON.stringify(parked) : null));
+  const answered = $derived(parked.some((b) => b.text.trim()));
+  // The quote goes, what was written under it stays.
+  function unquote(i: number) {
+    if (parked[i].text.trim()) parked[i].quote = '';
+    else parked.splice(i, 1);
+  }
   let composer = $state<HTMLTextAreaElement>();
   function replyTo(body: string) {
+    if (reply || (parked.length && text.trim())) {
+      parked.push({ quote: reply, text });
+      text = '';
+    }
     reply = quoteOf(body);
     composer?.focus();
   }
+  // The app's own quotes are one short line and clamped; a hand-typed one that is longer shows in full.
+  const whole = (quote: string) => quote.includes('\n') || quote.length > 201;
   // A tap on a quote: the newest earlier message it was taken from (none when it is older than what is loaded so far).
   let flash = $state('');
   let flashTimer: ReturnType<typeof setTimeout>;
-  const bodyOf = (m: Item) => (m.role === 'user' ? splitQuote(m.text).text : m.role === 'assistant' ? m.text : '');
+  const bodyOf = (m: Item) => (m.role === 'user' ? unquoted(m.text) : m.role === 'assistant' ? m.text : '');
   /** The newest message before `before` that `quote` is from. */
   const quotedFrom = (quote: string, before: number) =>
     items.slice(0, before).findLast((m) => m.role !== 'tools' && isQuoted(bodyOf(m), quote));
@@ -296,7 +313,7 @@
     const out = new Map<string, string>();
     const said: { id: string; text: string }[] = [];
     for (const m of messages) {
-      if (m.role === 'user') said.push({ id: m.id, text: splitQuote(m.text).text });
+      if (m.role === 'user') said.push({ id: m.id, text: unquoted(m.text) });
       else if (m.role === 'reaction') {
         const { quote } = m;
         const target = quote ? said.findLast((u) => isQuoted(u.text, quote)) : said.at(-1);
@@ -397,21 +414,26 @@
   async function send(e: SubmitEvent) {
     e.preventDefault();
     const body = text.trim();
-    if ((!body && (!shots.length || asking)) || sending || attaching) return;
+    if ((!body && !answered && (!shots.length || asking)) || sending || attaching) return;
     sending = true;
     const key = ++sent;
     const command = /^(\/[\w:-]+(\s|$)|!)/.test(body);
-    // A command must stay the start of the prompt, and pictures alone carry no quote: it waits for the next message.
-    const quote = body && !command ? reply : '';
-    const prompt = quote ? withQuote(quote, body) : body;
-    if (quote) reply = '';
+    // A command must stay the start of the prompt, and pictures alone carry no quote: they wait for the next message.
+    const quoting = !command && (!!body || answered);
+    const quote = quoting ? reply : '';
+    const quotes = quoting ? $state.snapshot(parked) : [];
+    const prompt = quoting ? withQuotes([...quotes, { quote, text: body }]) : body;
+    if (quoting) {
+      reply = '';
+      parked = [];
+    }
     // A command (/compact, !ls) never comes back from the transcript as a message: no bubble for it.
     if (shots.length || !command) pending.push({ key, text: prompt, shots });
     const sentShots = shots;
     if (bot && !typing) {
       clearTimeout(readTimer);
       reading = true;
-      readTimer = setTimeout(() => (reading = false), readingMs(body));
+      readTimer = setTimeout(() => (reading = false), readingMs(prompt));
     }
     shots = [];
     text = '';
@@ -421,13 +443,15 @@
       // Pasted (bracketed), so newlines stay in the message, and submitted by the server in one call.
       // Only pictures: they are in the prompt already, a space and Enter send them.
       // A bare Enter would confirm a dialog; the paste is what the server refuses while one is open.
-      await api('sessionPaste', { params: { id: session.id }, body: { text: body ? prompt : ' ', submit: true } });
+      await api('sessionPaste', { params: { id: session.id }, body: { text: prompt || ' ', submit: true } });
     } catch (err) {
       pending = pending.filter((p) => p.key !== key);
       reading = false;
       shots = [...sentShots, ...shots];
       reply ||= quote;
+      parked = [...quotes, ...parked];
       store(REPLY, reply || null);
+      store(PARKED, parked.length ? JSON.stringify(parked) : null);
       // Back into the input, ahead of anything typed meanwhile.
       text = text.trim() ? `${body}\n${text}` : body;
       store(DRAFT, text); // the chat may be closed by now, its draft effect with it
@@ -608,7 +632,7 @@
     <div class="feed" {@attach follow}>
       {#each items as m, i (m.id)}
         {#if m.role === 'user'}
-          {@const said = splitQuote(m.text)}
+          {@const body = unquoted(m.text)}
           <div
             class="user"
             class:fresh={arrived.has(m.id)}
@@ -616,16 +640,20 @@
             class:flash={flash === m.id}
             class:reacted={botReactions.has(m.id) || reactions[m.id]}
             data-id={m.id}
-            {@attach swipe(said.text)}
+            {@attach swipe(body)}
             {@attach hold(m.id)}
           >
-            {#if said.quote}
-              {@const quote = said.quote}
-              <button type="button" class="quote" onclick={() => jump(quote, i)}>{quote}</button>
-            {/if}
             {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
-            <p>{m.images ? said.text.replace(/\[Image #\d+\]\s*/g, '') : said.text}</p>
-            {@render actions(m.id, said.text, true, m.at)}
+            {#each splitQuotes(m.text) as b, n (n)}
+              {#if b.quote}
+                {@const quote = b.quote}
+                <button type="button" class="quote" class:whole={whole(quote)} onclick={() => jump(plain(quote), i)}
+                  >{quote}</button
+                >
+              {/if}
+              <p>{m.images ? b.text.replace(/\[Image #\d+\]\s*/g, '') : b.text}</p>
+            {/each}
+            {@render actions(m.id, body, true, m.at)}
           </div>
         {:else if m.role === 'assistant' && bot}
           <!-- The avatar once per turn: at the first message after yours. -->
@@ -693,11 +721,12 @@
           </p>{/if}
       {/each}
       {#each pending as p (p.key)}
-        {@const said = splitQuote(p.text)}
         <div class="user fresh">
-          {#if said.quote}<span class="quote">{said.quote}</span>{/if}
           {@render thumbs(p.shots)}
-          <p>{said.text}</p>
+          {#each splitQuotes(p.text) as b, n (n)}
+            {#if b.quote}<span class="quote" class:whole={whole(b.quote)}>{b.quote}</span>{/if}
+            <p>{b.text}</p>
+          {/each}
         </div>
       {/each}
       {#if live && !written}
@@ -731,6 +760,27 @@
           <!-- ponytail: no remove button, the path is already in Claude's prompt; hold uploads until send to get one. -->
           <div class="attached" aria-label="Attached" transition:slide={{ duration: motionMs() }}>
             {@render thumbs(shots)}
+          </div>
+        {/if}
+        {#if parked.length}
+          <div class="parked">
+            {#each parked as b, i (b)}
+              {#if b.quote}
+                <div class="replying" role="group" aria-label="Quoted">
+                  <span class="quote">{b.quote}</span>
+                  <button type="button" class="composer-action" aria-label="Remove quote" onclick={() => unquote(i)}
+                    ><Icon name="close" /></button
+                  >
+                </div>
+              {/if}
+              <textarea
+                bind:value={b.text}
+                rows="1"
+                aria-label="Answer to quote {i + 1}"
+                enterkeyhint="enter"
+                {onkeydown}
+                oninput={ontyping}></textarea>
+            {/each}
           </div>
         {/if}
         {#if reply}
@@ -770,7 +820,7 @@
             enterkeyhint="enter"
             {onkeydown}
             oninput={ontyping}></textarea>
-          {#if session.status === 'working' && !text.trim() && !shots.length && !held && !sending}
+          {#if session.status === 'working' && !text.trim() && !answered && !shots.length && !held && !sending}
             <button
               type="button"
               class="composer-action stop"
@@ -785,7 +835,7 @@
               type="submit"
               class="composer-action round"
               aria-label="Send"
-              disabled={sending || !!attaching || (!text.trim() && (!shots.length || asking))}
+              disabled={sending || !!attaching || (!text.trim() && !answered && (!shots.length || asking))}
               ><Icon name="send" /></button
             >
           {/if}
@@ -1087,6 +1137,21 @@
   .replying .quote {
     flex: 1 1 auto;
     min-width: 0;
+  }
+
+  .quote.whole {
+    display: block;
+    white-space: pre-wrap;
+  }
+
+  /* Many quotes scroll here: the chat above keeps its room. */
+  .parked {
+    max-height: 30dvh;
+    overflow-y: auto;
+  }
+
+  .parked textarea {
+    width: 100%;
   }
 
   .flash {

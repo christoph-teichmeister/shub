@@ -37,6 +37,8 @@ export function takeReactions(text: string): {
   quote?: string;
 } {
   const reactions: { emoji: string; quote?: string }[] = [];
+  // Several replies in one message: each stays where it is, as a quote block. A single one is looked up (`quote`).
+  const several = (text.match(REPLY_MARKER)?.length ?? 0) > 1;
   let replyTo: string | undefined;
   const rest = text
     .replace(MARKER, (_, emoji: string, quote?: string) => {
@@ -44,6 +46,7 @@ export function takeReactions(text: string): {
       return '';
     })
     .replace(REPLY_MARKER, (_, words: string) => {
+      if (several) return `\n> ${words}\n`;
       replyTo = words;
       return '';
     });
