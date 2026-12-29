@@ -4,7 +4,7 @@
   import Menu, { type MenuItem } from '../components/Menu/Menu.svelte';
   import { api } from '../stores/api.ts';
   import { go } from '../stores/router.svelte.ts';
-  import { app, freshStart, openBot, openedChat } from '../stores/state.svelte.ts';
+  import { app, freshStart, markUnread, openBot, openedChat } from '../stores/state.svelte.ts';
   import { toastError } from '../stores/toasts.svelte.ts';
 
   interface Props {
@@ -35,7 +35,7 @@
               ]
             : []),
           { id: 'profile', label: 'Open profile' },
-          ...(bot.unread ? [{ id: 'read', label: 'Mark as read' }] : []),
+          bot.unread || bot.marked ? { id: 'read', label: 'Mark as read' } : { id: 'unread', label: 'Mark as unread' },
         ]
       : [],
   );
@@ -46,7 +46,8 @@
     else if (id === 'sleep') void api('sessionPause', { params: { id: session!.id } }).catch(toastError);
     else if (id === 'fresh') void freshStart(session!);
     else if (id === 'profile') go('bot', bot.slug, 'profile');
-    else if (id === 'read') void openedChat(bot.slug, bot.unread!);
+    else if (id === 'read') void openedChat(bot.slug, bot.unread, bot.marked);
+    else if (id === 'unread') void markUnread(bot.slug);
   }
 </script>
 

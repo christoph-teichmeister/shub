@@ -60,7 +60,7 @@ export const botRows = (bots: Bot[], sessions: Session[], projects: ProjectView[
 export function botsBadge(bots: Bot[], sessions: Session[]): { decisions: number; unread: boolean } {
   return {
     decisions: bots.reduce((n, b) => n + b.decisions, 0),
-    unread: bots.some((b) => !!b.unread || botState(b, sessions) === 'needs-you'),
+    unread: bots.some((b) => !!b.unread || !!b.marked || botState(b, sessions) === 'needs-you'),
   };
 }
 

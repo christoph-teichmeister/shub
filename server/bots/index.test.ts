@@ -183,6 +183,25 @@ test('a finished turn is unread until the chat was opened', async () => {
   assert.equal(unread(), undefined);
 });
 
+test('a chat marked unread by hand stays so until opened with that mark, and is no news', async () => {
+  const state = join(root, 'state');
+  const call = (route: string, query: Record<string, string> = {}) => {
+    const [method, path] = route.split(' ');
+    const found = router.match(method, path.replace(':slug', 'ada'))!;
+    const caller = { kind: 'user', id: 'user', rights: [] };
+    const req = { caller, params: found.params, query: new URLSearchParams(query) };
+    return found.route.handler(req as never, undefined as never);
+  };
+  await call(ROUTES.botUnread);
+  const { marked, unread } = readState(state, 'ada');
+  assert.ok(marked);
+  assert.equal(unread, undefined);
+  await call(ROUTES.botSeen, { unread: '', marked: 'older' });
+  assert.equal(readState(state, 'ada').marked, marked);
+  await call(ROUTES.botSeen, { marked: marked! });
+  assert.equal(readState(state, 'ada').marked, undefined);
+});
+
 test('a new bot gets a plain folder, and the desk talks to its session', async () => {
   const post = (route: string, slug: string, body: unknown) => {
     const [method, path] = route.replace(':slug', slug).split(' ');

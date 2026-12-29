@@ -49,6 +49,8 @@ export interface HeartbeatState {
   budgetTold?: string;
   /** When the newest reply or report came that the user has not opened the chat for. */
   unread?: string;
+  /** When the user marked the chat as unread; gone once it is opened again. */
+  marked?: string;
   /** The newest chat message, kept for the bot list: a fresh start closes the transcript's session. */
   last?: BotMessage;
   wakes: number;

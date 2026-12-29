@@ -204,7 +204,8 @@
               <BotBar
                 {report}
                 unread={bot.unread}
-                onseen={(at) => void openedChat(slug, at)}
+                marked={bot.marked}
+                onseen={(at, mark) => void openedChat(slug, at, mark)}
                 onread={() => void readReport(slug, report!.at)}
               />
             </ChatView>

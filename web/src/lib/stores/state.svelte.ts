@@ -424,8 +424,9 @@ export async function openBot(bot: Bot): Promise<void> {
 export const readReport = (slug: string, at: string) =>
   api('botSeen', { params: { slug }, query: { at } }).catch(toastError);
 // Silent: it runs by itself when a chat is on screen, and the next open tries again.
-export const openedChat = (slug: string, unread: string) =>
-  api('botSeen', { params: { slug }, query: { unread } }).catch(() => {});
+export const openedChat = (slug: string, unread = '', marked = '') =>
+  api('botSeen', { params: { slug }, query: { unread, marked } }).catch(() => {});
+export const markUnread = (slug: string) => api('botUnread', { params: { slug } }).catch(toastError);
 
 export async function freshStart(s: Session): Promise<void> {
   const next = await api<Session>('botFresh', { params: { slug: s.bot! } }).catch(toastError);

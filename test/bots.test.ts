@@ -40,6 +40,7 @@ test('the Bots entry counts open decisions; a new id comes from the name', () =>
   const bots = [{ slug: 'ada', name: 'Ada', projectId: null, decisions: 2 }];
   assert.deepEqual(botsBadge([...bots, ...bots], []), { decisions: 4, unread: false });
   assert.equal(botsBadge([{ ...bots[0], unread: 'x' }], []).unread, true);
+  assert.equal(botsBadge([{ ...bots[0], marked: 'x' }], []).unread, true);
   assert.equal(botId(' Zoë & the 2nd Bot! '), 'zoe-the-2nd-bot');
   assert.equal(botId('!!'), '');
 });

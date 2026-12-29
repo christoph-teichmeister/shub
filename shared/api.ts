@@ -368,6 +368,8 @@ export interface Bot {
   report?: { at: string; text: string };
   /** When the newest chat reply or report came that the user has not opened. */
   unread?: string;
+  /** When the user marked the chat as unread by hand. Not `unread`: that rings. */
+  marked?: string;
   /** The newest message of its chat or report, either way; `own`: the user wrote it. Missing on an older server. */
   last?: BotMessage;
   /** Open entries on its desk: decisions, and to-dos not put off. */
@@ -1094,7 +1096,8 @@ export const ROUTES = {
   botCreate: 'POST /api/bots', // NewBot, writes the bot folder; user only
   botDesk: 'GET /api/bots/:slug/desk', // -> { desk: BotDesk | null }; user only
   botTell: 'POST /api/bots/:slug/tell', // { message } (chat box of a sleeping bot, typed as is), { text } (`shub bot tell`), { question, choice } or { question, answer } (free text), { ask, choice: 'done' | 'explain' } or { todo, choice: 'done' } (choice 'explain' on either asks about the card): typed into the bot's session; { todo, choice: 'later' | 'back' } puts a to-do off or back; user only
-  botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>: opened the chat; user only
+  botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>&marked=<Bot.marked>: opened the chat; user only
+  botUnread: 'POST /api/bots/:slug/unread', // the user marks the chat as unread: sets Bot.marked, no sound, no push; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // -> the new Session at once; the old one writes memory/handoff.md, then is closed; user only
   botJobs: 'GET /api/bots/:slug/jobs', // -> { configured, on, changed, actions, running, paused, asks }; ?dryRun=1 -> { jobs, asks } the planner says now; user only
