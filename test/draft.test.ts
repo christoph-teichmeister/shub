@@ -63,7 +63,7 @@ test('blocks: headings, paragraphs, nested and task lists, ordered lists, quotes
         { text: [{ text: 'second' }], depth: 0 },
       ],
     },
-    { kind: 'quote', text: [{ text: 'quoted' }, { text: ' ' }, { text: 'more' }] },
+    { kind: 'quote', blocks: [{ kind: 'p', text: [{ text: 'quoted' }, { text: ' ' }, { text: 'more' }] }] },
     { kind: 'code', text: '# not a heading', lang: 'ts' },
     { kind: 'rule' },
   ]);
@@ -109,4 +109,18 @@ test('tables type in word by word with all columns from the start', () => {
   assert.deepEqual(cutWords(blocks, 3), [
     { ...blocks[0], head: [[{ text: 'a' }], [{ text: 'b' }]], rows: [[[{ text: 'c' }], []]] },
   ]);
+});
+
+test('a quote holds Markdown of its own: blocks, nested quotes, task lines, typing', () => {
+  const md = ['> ## T', '>', '> - [ ] a', '> | x |', '> |---|', '> ```', '> # code', '> ```', '> > deep'].join('\n');
+  const [quote] = parseDraft(md);
+  assert.ok(quote.kind === 'quote');
+  assert.deepEqual(
+    quote.blocks.map((b) => b.kind),
+    ['heading', 'list', 'table', 'code', 'quote'],
+  );
+  assert.equal(toggleTask(md, 2).split('\n')[2], '> - [x] a');
+  assert.ok(quote.blocks[1].kind === 'list' && quote.blocks[1].items[0].line === 2);
+  assert.equal(countWords([quote]), 6);
+  assert.equal(countWords(cutWords([quote], 3)), 3);
 });

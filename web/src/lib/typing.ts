@@ -10,14 +10,14 @@ const sizeOf = (s: string) => s.match(WORDS)?.length ?? 0;
 
 /** How many words of parsed Markdown there are to type. */
 export function countWords(blocks: Block[]): number {
-  const texts = blocks.flatMap((b): string[] => {
-    if (b.kind === 'rule') return [];
-    if (b.kind === 'code') return [b.text];
+  return blocks.reduce((n, b) => {
+    if (b.kind === 'rule') return n;
+    if (b.kind === 'quote') return n + countWords(b.blocks);
+    if (b.kind === 'code') return n + sizeOf(b.text);
     const parts =
       b.kind === 'list' ? b.items.flatMap((i) => i.text) : b.kind === 'table' ? [b.head, ...b.rows].flat(2) : b.text;
-    return parts.map((p) => p.text);
-  });
-  return texts.reduce((n, t) => n + sizeOf(t), 0);
+    return parts.reduce((m, p) => m + sizeOf(p.text), n);
+  }, 0);
 }
 
 /** The first `n` words of parsed Markdown. Cut after parsing, so a half typed reply never breaks its Markdown. */
@@ -30,20 +30,24 @@ export function cutWords(blocks: Block[], n: number): Block[] {
     return got;
   };
   const spans = (parts: Span[]) => parts.flatMap((p) => (left > 0 ? [{ ...p, text: take(p.text) }] : []));
-  const out: Block[] = [];
-  for (const b of blocks) {
-    if (left <= 0) break;
-    if (b.kind === 'rule') out.push(b);
-    else if (b.kind === 'code') out.push({ ...b, text: take(b.text) });
-    else if (b.kind === 'table') {
-      // All columns from the start, so only the cells fill in; rows appear one by one.
-      const head = b.head.map(spans);
-      out.push({ ...b, head, rows: b.rows.flatMap((r) => (left > 0 ? [r.map(spans)] : [])) });
-    } else if (b.kind === 'list')
-      out.push({ ...b, items: b.items.flatMap((i) => (left > 0 ? [{ ...i, text: spans(i.text) }] : [])) });
-    else out.push({ ...b, text: spans(b.text) });
-  }
-  return out;
+  const cut = (all: Block[]) => {
+    const out: Block[] = [];
+    for (const b of all) {
+      if (left <= 0) break;
+      if (b.kind === 'rule') out.push(b);
+      else if (b.kind === 'quote') out.push({ ...b, blocks: cut(b.blocks) });
+      else if (b.kind === 'code') out.push({ ...b, text: take(b.text) });
+      else if (b.kind === 'table') {
+        // All columns from the start, so only the cells fill in; rows appear one by one.
+        const head = b.head.map(spans);
+        out.push({ ...b, head, rows: b.rows.flatMap((r) => (left > 0 ? [r.map(spans)] : [])) });
+      } else if (b.kind === 'list')
+        out.push({ ...b, items: b.items.flatMap((i) => (left > 0 ? [{ ...i, text: spans(i.text) }] : [])) });
+      else out.push({ ...b, text: spans(b.text) });
+    }
+    return out;
+  };
+  return cut(blocks);
 }
 
 /** Words per second: brisk, and fast enough that no reply takes more than a few seconds. */

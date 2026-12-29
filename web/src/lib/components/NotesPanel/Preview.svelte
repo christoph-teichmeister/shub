@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { parseDraft, type Span } from '../../draft.ts';
+  import { parseDraft, type Block, type Span } from '../../draft.ts';
   import { cutWords } from '../../typing.ts';
 
   /** `bare`: no region, padding or own scrolling, for Markdown inside another scroller (the chat view).
@@ -28,14 +28,14 @@
     >{/each}
 {/snippet}
 
-<div class="preview" class:bare role={bare ? undefined : 'region'} aria-label={bare ? undefined : 'Preview'}>
-  {#each blocks as b, i (i)}
+{#snippet list(all: Block[])}
+  {#each all as b, i (i)}
     {#if b.kind === 'heading'}
       <svelte:element this={`h${b.level}`}>{@render text(b.text)}</svelte:element>
     {:else if b.kind === 'p'}
       <p>{@render text(b.text)}</p>
     {:else if b.kind === 'quote'}
-      <blockquote>{@render text(b.text)}</blockquote>
+      <blockquote>{@render list(b.blocks)}</blockquote>
     {:else if b.kind === 'code'}
       <pre><code>{b.text}</code></pre>
     {:else if b.kind === 'table'}
@@ -85,9 +85,11 @@
         {/each}
       </svelte:element>
     {/if}
-  {:else}
-    <p class="empty">Nothing to preview yet.</p>
   {/each}
+{/snippet}
+
+<div class="preview" class:bare role={bare ? undefined : 'region'} aria-label={bare ? undefined : 'Preview'}>
+  {#if blocks.length}{@render list(blocks)}{:else}<p class="empty">Nothing to preview yet.</p>{/if}
 </div>
 
 <style>
@@ -207,6 +209,14 @@
     padding-left: var(--space-3);
     border-left: var(--ring) solid var(--line);
     color: var(--muted);
+  }
+
+  .preview blockquote > :global(:first-child) {
+    margin-top: 0;
+  }
+
+  .preview blockquote > :global(:last-child) {
+    margin-bottom: 0;
   }
 
   .preview :is(code, pre) {
