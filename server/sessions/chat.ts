@@ -6,7 +6,7 @@
 // command wrappers (`<command-name>`, `<local-command-stdout>`); a prompt like "<div> breaks" is real.
 import { closeSync, openSync, readSync, statSync, watch, type FSWatcher } from 'node:fs';
 import type { ChatDelta, ChatMessage } from '../../shared/api.ts';
-import { prependChat, takeReactions } from '../../shared/chat.ts';
+import { prependChat, takeBotMessage, takeReactions } from '../../shared/chat.ts';
 
 // Transcripts carry big non-message lines (attachments, request logs): 512 KB lost the first prompt of a new chat.
 const TAIL = 2 * 1024 * 1024;
@@ -102,13 +102,15 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
       const id = `${entry.uuid}:${i}`;
       if (b.type === 'text' && typeof b.text === 'string') {
         const raw = (entry.type === 'user' ? unwrapPaste(b.text) : b.text).trim();
+        const bot = entry.type === 'user' ? takeBotMessage(raw) : undefined;
         const { text, reactions, quote } =
-          entry.type === 'assistant' ? takeReactions(raw) : { text: raw, reactions: [], quote: undefined };
+          entry.type === 'assistant' ? takeReactions(raw) : { text: bot?.text ?? raw, reactions: [], quote: undefined };
         if (text && !(entry.type === 'user' && WRAPPER.test(text)))
           out.push({
             id,
             role: entry.type,
             text,
+            ...(bot && { from: bot.from }),
             ...(queued && { queued: true as const }),
             ...(at && { at }),
             ...(quote && { quote }),
@@ -218,7 +220,12 @@ export function lastSaid(file: string): { at: string; text: string; own: boolean
   }
   for (const line of buf.toString('utf8').split('\n').reverse()) {
     const message = parseChat(line).findLast((m) => m.role === 'user' || m.role === 'assistant');
-    if (message) return { at: JSON.parse(line).timestamp ?? '', text: message.text, own: message.role === 'user' };
+    if (message)
+      return {
+        at: JSON.parse(line).timestamp ?? '',
+        text: message.text,
+        own: message.role === 'user' && !message.from,
+      };
   }
 }
 
