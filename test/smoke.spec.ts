@@ -2872,10 +2872,22 @@ for (const [view, width] of [
     await expect(quoted).toContainText('Use the new route?');
     await page.screenshot({ path: `test-results/chat-reply-${view}.png` });
     await page.getByRole('textbox', { name: /Message to/ }).fill('yes');
+    // A second reply adds a quote, it does not replace the first; each can go on its own.
+    const last = log.locator('[data-id="f11"]');
+    await last.scrollIntoViewIfNeeded();
+    for (const _ of [1, 2]) {
+      await last.hover();
+      await last.getByRole('button', { name: 'Reply' }).click();
+    }
+    await page.getByRole('button', { name: 'Remove quote' }).last().click();
+    await page.getByRole('textbox', { name: /Message to/ }).fill('no');
+    await page.screenshot({ path: `test-results/chat-quotes-${view}.png` });
     await page.getByRole('button', { name: 'Send', exact: true }).and(page.locator('.round')).click();
     await expect
       .poll(() => calls.find((c) => c.path === '/api/sessions/s1/paste')?.body)
-      .toEqual({ text: '> Use the new route?\n\nyes', submit: true });
+      .toEqual({ text: '> Use the new route?\n\nyes\n\n> Step 11 done.\n\nno', submit: true });
+    await expect(log.locator('.user').last().locator('.quote')).toHaveCount(2);
+    await page.screenshot({ path: `test-results/chat-quotes-sent-${view}.png` });
     await expect(quoted).toHaveCount(0);
     expect(errors).toEqual([]);
   });

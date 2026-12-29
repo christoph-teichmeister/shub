@@ -1,5 +1,5 @@
 /**
- * Replying to a chat message: the quote travels inside the prompt as one Markdown blockquote line, so Claude reads it
+ * Replying to a chat message: each quote travels inside the prompt as a Markdown blockquote line, so Claude reads it
  * and the chat draws it back from the transcript.
  */
 const MAX = 200;
@@ -17,13 +17,46 @@ export function quoteOf(text: string): string {
   return line.length > MAX ? `${line.slice(0, MAX).trimEnd()}…` : line;
 }
 
-export const withQuote = (quote: string, body: string): string => `> ${quote}\n\n${body}`;
+/** A quote (none for text in front of the first one) and what is written under it. */
+export type Block = { quote?: string; text: string };
 
-/** A prompt split into its quote and the rest; "[Image #1]" of an attached picture may stand in front. */
-export function splitQuote(prompt: string): { quote?: string; text: string } {
-  const m = /^((?:\[Image #\d+\]\s*)*)> (.+)\n\n([\s\S]+)$/.exec(prompt);
-  return m ? { quote: m[2], text: m[1] + m[3] } : { text: prompt };
+export const withQuotes = (blocks: Block[]): string =>
+  blocks
+    .flatMap((b) => [b.quote && `> ${b.quote}`, b.text.trim()])
+    .filter(Boolean)
+    .join('\n\n');
+
+/** A prompt split at its "> " lines (not inside code fences); "[Image #1]" of an attached picture may stand in front. */
+export function splitQuotes(prompt: string): Block[] {
+  const [, images, rest] = /^((?:\[Image #\d+\]\s*)*)([\s\S]*)$/.exec(prompt)!;
+  const blocks: Block[] = [{ text: '' }];
+  let fenced = false;
+  let quoting = false;
+  for (const line of rest.split('\n')) {
+    const last = blocks[blocks.length - 1];
+    if (!fenced && /^>( |$)/.test(line)) {
+      if (quoting) last.quote += `\n${line.slice(2)}`;
+      else blocks.push({ quote: line.slice(2), text: '' });
+      quoting = true;
+    } else {
+      if (/^\s*```/.test(line)) fenced = !fenced;
+      last.text += `${line}\n`;
+      quoting = false;
+    }
+  }
+  const out = blocks
+    .map((b) => ({ ...b, text: b.text.replace(/^\n+|\n+$/g, '') }))
+    .filter((b) => b.quote?.trim() || b.text);
+  if (images) out.length ? (out[0].text = images + out[0].text) : out.push({ text: images });
+  return out;
 }
+
+/** A prompt without its quotes (all of it when it is nothing else). */
+export const unquoted = (prompt: string): string =>
+  splitQuotes(prompt)
+    .map((b) => b.text)
+    .filter(Boolean)
+    .join('\n\n') || prompt;
 
 /** Whether `text` (a message without its quote) is the one `quote` was taken from. */
 export const isQuoted = (text: string, quote: string): boolean =>
