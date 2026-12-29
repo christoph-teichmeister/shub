@@ -3,6 +3,10 @@
 import type { PermissionDialog } from '../../shared/api.ts';
 
 const OPTION = /^\s*(?:❯\s*)?([1-9])\.\s+(.*)$/;
+// Claude Code declines some dialogs by itself after about two minutes and counts down in them. The ticking line
+// stays out of `text`: an answer carries the text the user read, and a second later it would no longer match.
+const COUNTDOWN =
+  /\n?⚠?\s*Claude\s+Code\s+will\s+automatically\s+block\s+this\s+request\s+in\s+(\d[\d:]*s?)[^]*?unattended\s+session\.?/;
 
 /** The dialog at the bottom of `capture-pane -p -J` output, or null when none is on screen. */
 export function parseDialog(screen: string): PermissionDialog | null {
@@ -28,5 +32,6 @@ export function parseDialog(screen: string): PermissionDialog | null {
     .filter((l) => l.trim() && !/^\s*╌+\s*$/.test(l))
     .map((l) => l.replace(/^\s*(│ ?)?/, '').trimEnd())
     .join('\n');
-  return { text, options };
+  const blocksIn = COUNTDOWN.exec(text)?.[1];
+  return blocksIn ? { text: text.replace(COUNTDOWN, ''), options, blocksIn } : { text, options };
 }

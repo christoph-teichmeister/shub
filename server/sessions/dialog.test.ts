@@ -57,3 +57,24 @@ test('wrapped options; no dialog on an input box', () => {
   );
   assert.equal(parseDialog([rule, '❯ 1. buy milk', rule, '  ⏵⏵ auto mode on'].join('\n')), null);
 });
+
+test('the auto-block countdown stays out of the text, so an answer still matches a second later', () => {
+  const screen = (left: string) =>
+    [
+      rule,
+      ' Bash command',
+      ' rm -f $A/*.jpg',
+      ' │ Dangerous rm operation on possibly-empty variable path',
+      ` ⚠ Claude Code will automatically block this request in ${left}, to avoid holding up an`,
+      ' unattended session',
+      '',
+      ' Do you want to proceed?',
+      ' ❯ 1. Yes',
+      '   2. No',
+      footer,
+    ].join('\n');
+  const dialog = parseDialog(screen('1:57'));
+  assert.equal(dialog?.blocksIn, '1:57');
+  assert.equal(dialog?.text, parseDialog(screen('1:12'))?.text);
+  assert.match(dialog!.text, /variable path\nDo you want to proceed\?$/);
+});

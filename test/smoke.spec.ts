@@ -2936,6 +2936,7 @@ test('a bot chat answers the permission dialog of a crew session', async ({ page
       { key: '1', label: 'Yes' },
       { key: '2', label: 'No' },
     ],
+    blocksIn: '1:57',
   };
   const { errors, calls } = await mockApi(page, {
     '/api/bots': [bot],
@@ -2950,6 +2951,8 @@ test('a bot chat answers the permission dialog of a crew session', async ({ page
   const card = page.getByRole('region', { name: 'Deploy helper needs you' });
   // In words first; the command only on demand.
   await expect(card.getByText('Deploys the demo site', { exact: true })).toBeVisible();
+  await expect(card.getByText('deploy.sh', { exact: true })).toBeVisible();
+  await expect(card.getByText('declines it by itself in 1:57')).toBeVisible();
   await expect(card.getByText('Do you want to proceed?')).toBeHidden();
   await expect(card.getByRole('link', { name: 'Open session' })).toBeVisible();
   await card.getByText('Show the command').click();
@@ -2959,6 +2962,34 @@ test('a bot chat answers the permission dialog of a crew session', async ({ page
   await expect
     .poll(() => calls.find((c) => c.method === 'POST' && c.path === '/api/sessions/c1/permission')?.body)
     .toEqual({ key: '2', text });
+  expect(errors).toEqual([]);
+});
+
+test('a bot chat takes the reply to a crew session that waits without a dialog', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  const crew = { ...session, id: 'c1', name: 'Deploy helper', status: 'needs-you', startedBy: 'session:b1' };
+  const { errors, calls } = await mockApi(page, {
+    '/api/bots': [bot],
+    '/api/sessions': [awake, crew],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/sessions/c1/permission': { dialog: null },
+    '/api/sessions/c1/services': [],
+    '/api/sessions/c1/messages': [{ id: 'm1', role: 'assistant', text: 'The bill is unpaid. Retry once you paid?' }],
+    'POST /api/sessions/c1/paste': { ok: true },
+    '/api/sessions/b1/messages': [],
+  });
+  await page.goto('/#/p/ai-portal');
+  await openBotChat(page);
+  const card = page.getByRole('region', { name: 'Deploy helper needs you' });
+  await expect(card.getByText('Retry once you paid?')).toBeVisible();
+  await card.getByRole('textbox', { name: 'Reply to Deploy helper' }).fill('paid');
+  await page.screenshot({ path: 'test-results/bot-crew-wait.png' });
+  await card.getByRole('button', { name: 'Send' }).click();
+  await expect
+    .poll(() => calls.find((c) => c.method === 'POST' && c.path === '/api/sessions/c1/paste')?.body)
+    .toEqual({ text: 'paid', submit: true });
   expect(errors).toEqual([]);
 });
 

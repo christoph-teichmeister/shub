@@ -95,7 +95,7 @@ test('a bot shows what its own session and its crew wait on, nobody else', () =>
   ];
   assert.deepEqual(
     botAsking('ada', ['old'], all).map((x) => x.id),
-    ['pane', 'own', 'crew'],
+    ['pane', 'own', 'crew', 'quiet'],
   );
 });
 

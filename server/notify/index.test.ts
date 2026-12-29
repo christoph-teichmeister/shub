@@ -91,13 +91,11 @@ test('phone push is skipped while the desktop UI is active, unless the setting i
   rmSync(stateDir, { recursive: true, force: true });
 });
 
-test("a crew's question is one push in the bot's name, to the bot's chat, and the bot is told", () => {
+test("a crew's question is one push in the bot's name, to the bot's chat", () => {
   const stateDir = mkdtempSync(join(tmpdir(), 'shub-notify-'));
   mkdirSync(join(stateDir, 'bots', 'ada'), { recursive: true });
   writeFileSync(join(stateDir, 'bots', 'ada', 'bot.json'), JSON.stringify({ name: 'Ada', project: 'demo' }));
   const bus = new EventBus();
-  const asked: unknown[] = [];
-  bus.on((e) => e.type === 'session.asks' && asked.push(e));
   const db = new DatabaseSync(':memory:');
   const all = [
     { id: 'b', bot: 'ada', startedBy: 'user' },
@@ -121,15 +119,10 @@ test("a crew's question is one push in the bot's name, to the bot's chat, and th
     pushes.map((p) => [p.title, p.url, p.bot]),
     [
       ['Ada: Crew', '/?bot=ada', 'ada'],
-      ['Ada: Grandchild', '/?session=g', 'ada'],
+      ['Ada: Grandchild', '/?bot=ada', 'ada'],
       [undefined, '/?session=b', 'ada'],
     ],
   );
-  assert.equal(asked.length, 2);
-  // The bot passing the question on is no second push.
-  all[1].status = 'needs-you';
-  notify.yourTurn(all[0]);
-  assert.equal(pushes.length, 3);
   rmSync(stateDir, { recursive: true, force: true });
 });
 

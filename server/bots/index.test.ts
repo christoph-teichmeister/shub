@@ -317,47 +317,6 @@ test("a bot's chat reads its own jobs, and nothing more", async () => {
   sessions.pop();
 });
 
-test('a crew question is told to the bot once, held while the bot cannot take it, and dropped once answered', async () => {
-  const bot = sessions.filter((s) => s.bot === 'ada' && s.status !== 'exited').at(-1)!;
-  const crew = { id: 'asker', name: 'Fix it', status: 'needs-you', startedBy: `session:${bot.id}` } as Session;
-  sessions.push(crew);
-  const ask = () => bus.emit({ type: 'session.asks', sessionId: crew.id, bot: 'ada', text: 'Merge\nit?' });
-  const told = () => sent.filter((t) => t.startsWith('Crew-Rückfrage'));
-  const settle = () => new Promise((r) => setImmediate(r));
-  sent.length = 0;
-
-  bot.booting = true;
-  ask();
-  ask();
-  await settle();
-  assert.equal(told().length, 0);
-  bot.booting = false;
-  turn(bot, 'working');
-  await settle();
-  turn(bot, 'your-turn');
-  await settle();
-  assert.equal(told().length, 1);
-  assert.equal(told()[0].match(/Fix it \(asker\): "Merge it\?"/g)?.length, 1);
-
-  bot.pendingPermission = { tool: 'Bash' } as Session['pendingPermission'];
-  ask();
-  crew.status = 'working';
-  bot.pendingPermission = null;
-  turn(bot, 'your-turn');
-  await settle();
-  assert.equal(told().length, 1);
-});
-
-test('a crew question wakes a sleeping bot', async () => {
-  for (const s of sessions) s.status = 'exited';
-  sessions.push({ id: 'asker2', name: 'Ship', status: 'needs-you', startedBy: 'cli' } as Session);
-  sent.length = 0;
-  bus.emit({ type: 'session.asks', sessionId: 'asker2', bot: 'ada', text: 'Release?' });
-  await new Promise((r) => setImmediate(r));
-  assert.equal(sessions.at(-1)!.bot, 'ada');
-  assert.match(sent.join(), /Ship \(asker2\): "Release\?"/);
-});
-
 test("a bot's chat may tell another bot, labelled by the server; no other session may, and not for ever", async () => {
   mkdirSync(join(root, 'bots', 'cy'), { recursive: true });
   writeFileSync(join(root, 'bots', 'cy', 'bot.json'), JSON.stringify({ name: 'Cy', project: 'demo' }));

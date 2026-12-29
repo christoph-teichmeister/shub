@@ -98,7 +98,8 @@ export const chatBot = (
   | { name: string; avatar?: undefined; color?: undefined; projectId?: undefined }
   | undefined => (session.bot ? (bots.find((b) => b.slug === session.bot) ?? { name: session.name }) : undefined);
 
-/** Sessions of a bot that wait on a permission or a question: its own and everything they started, in any project. */
+/** Sessions that wait on the user, for the bot's chat: its own with a dialog or question, and whatever any session
+ *  they started (in any project) waits for. */
 export function botAsking(slug: string, sessionIds: string[], sessions: Session[]): Session[] {
   const ids = new Set([...sessionIds, ...sessions.filter((s) => s.bot === slug).map((s) => s.id)]);
   for (let size = -1; size !== ids.size;) {
@@ -108,5 +109,10 @@ export function botAsking(slug: string, sessionIds: string[], sessions: Session[
       if ((!s.bot || s.bot === slug) && (ids.has(s.parentId ?? '') || ids.has(starter))) ids.add(s.id);
     }
   }
-  return sessions.filter((s) => ids.has(s.id) && s.pendingPermission && !['paused', 'exited'].includes(s.status));
+  return sessions.filter(
+    (s) =>
+      ids.has(s.id) &&
+      !['paused', 'exited'].includes(s.status) &&
+      (s.pendingPermission || (s.bot !== slug && s.status === 'needs-you')),
+  );
 }
