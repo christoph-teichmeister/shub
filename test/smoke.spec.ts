@@ -2483,7 +2483,8 @@ test('a bot opens as a chat in the bot view, its terminal in the sessions view',
   await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('end');
   await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('Second line');
   events.send(JSON.stringify({ type: 'session.status', sessionId: 'b1', status: 'your-turn' }));
-  await page.getByRole('button', { name: 'Fresh start' }).click();
+  await page.getByRole('button', { name: 'Ada menu' }).click();
+  await page.getByRole('menuitem', { name: 'Fresh start' }).click();
   await expect.poll(() => calls.some((c) => c.path === '/api/bots/ada/fresh')).toBe(true);
   // The page follows the new session and stays in the bot view; "Sessions" leads back and lists it with its marker.
   await page.getByRole('link', { name: 'Profile of Ada' }).click();
@@ -2650,21 +2651,21 @@ for (const [device, size] of [
       await expect(page.getByRole('complementary')).toHaveCount(0);
       await page.getByRole('button', { name: /^Desk/ }).click();
     }
-    await expect(page.getByRole('heading', { name: 'Für dich zu erledigen' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'For you to do' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'the draft' })).toHaveAttribute('href', 'https://example.com/draft');
     const members = page.getByRole('region', { name: 'Crew' }).getByRole('link');
     await expect(members).toHaveText([/Read the logs/, /Tidy up/]);
     await expect(members.first()).toHaveAttribute('href', /c1/);
     await page.screenshot({ path: `test-results/desk-${device}.png` });
     // The trays open with the keyboard too.
-    await page.getByRole('button', { name: /^Fertig · 1/ }).press('Enter');
+    await page.getByRole('button', { name: /^Ready · 1/ }).press('Enter');
     await expect(page.getByRole('link', { name: 'notes' })).toBeVisible();
     // Quoted text stays text: no element of its own, no script link.
     await expect(page.locator('img[src="x"], a[href^="javascript"]')).toHaveCount(0);
     await page.screenshot({ path: `test-results/desk-ready-${device}.png` });
-    await page.getByRole('button', { name: /^Für dich · 2/ }).click();
-    await page.getByRole('button', { name: 'Erledigt' }).click();
-    await expect(page.getByRole('button', { name: 'Später' })).toBeDisabled();
+    await page.getByRole('button', { name: /^For you · 2/ }).click();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('button', { name: 'Later' })).toBeDisabled();
     const own = page.getByRole('textbox', { name: /^Your own answer/ });
     await own.fill('Ship it on Friday');
     // Not before the to-do above is through: nothing is sent while something is under way.
@@ -3595,7 +3596,7 @@ test('switching bots keeps the columns filled and in place while the next one lo
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/#/bot/ada');
-  await expect(page.getByText('Nichts für dich.')).toBeVisible();
+  await expect(page.getByText('Nothing for you.')).toBeVisible();
   await expect(page.getByRole('log').getByText('Hi')).toBeVisible();
   // Every frame of the switch: nothing of the columns may be missing or a different height.
   const worst = await page.evaluate(async () => {
@@ -3804,7 +3805,12 @@ for (const [view, width] of [
     await page.goto('/#/bots');
     await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click({ button: 'right' });
     const menu = page.getByRole('menu', { name: 'Ada menu' });
-    await expect(menu.getByRole('menuitem')).toHaveText(['Put to sleep', 'Open profile', 'Mark as read']);
+    await expect(menu.getByRole('menuitem')).toHaveText([
+      'Put to sleep',
+      'Fresh start',
+      'Open profile',
+      'Mark as read',
+    ]);
     await page.screenshot({ path: `test-results/bot-menu-${view}.png` });
     const paused = page.waitForRequest((r) => r.url().endsWith('/api/sessions/s1/pause') && r.method() === 'POST');
     await menu.getByRole('menuitem', { name: 'Put to sleep' }).click();
@@ -3914,7 +3920,7 @@ test('a question of a bot job lies on its desk, and its jobs are switched in the
   const desk = page.getByRole('complementary', { name: 'Desk' });
   await expect(desk).toContainText('Merge it now?');
   await desk.screenshot({ path: 'test-results/bot-job-desk.png' });
-  await desk.getByRole('button', { name: 'Erledigt' }).click();
+  await desk.getByRole('button', { name: 'Done' }).click();
   await expect
     .poll(() => calls.find((c) => c.path === '/api/bots/ada/tell')?.body)
     .toEqual({ ask: 'run:k:0', choice: 'done' });

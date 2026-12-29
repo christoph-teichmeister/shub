@@ -52,7 +52,6 @@
     app,
     closeSession,
     compact,
-    freshStart,
     readReport,
     openedChat,
     sessionHref,
@@ -438,10 +437,8 @@
     unread={bot?.unread}
     onseen={(at) => void openedChat(s.bot!, at)}
     onread={() => void readReport(s.bot!, report!.at)}
-    busy={s.status === 'working' || !!s.pendingPermission}
     terminal={botTerminals[s.id]}
     onview={() => (botTerminals[s.id] = !botTerminals[s.id])}
-    onfresh={() => void freshStart(s)}
   />
 {/snippet}
 

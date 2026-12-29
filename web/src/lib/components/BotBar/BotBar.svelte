@@ -2,10 +2,6 @@
   import Button from '../Button/Button.svelte';
 
   interface Props {
-    /** The handoff is being written. */
-    busy?: boolean;
-    /** Missing while the bot sleeps: there is nothing to start fresh from. */
-    onfresh?: () => void;
     /** Toggle between chat and terminal; the phone has this in its menu. */
     onview?: () => void;
     terminal?: boolean;
@@ -16,7 +12,7 @@
     unread?: string;
     onseen?: (unread: string) => void;
   }
-  let { busy = false, onfresh, onview, terminal = false, report, onread, unread, onseen }: Props = $props();
+  let { onview, terminal = false, report, onread, unread, onseen }: Props = $props();
 
   let visibility = $state<DocumentVisibilityState>('visible');
   $effect(() => {
@@ -36,21 +32,18 @@
     <p>{report.text}</p>
   </section>
 {/if}
-<div class="bar">
-  {#if onview}
+{#if onview}
+  <div class="bar">
     <Button size="sm" variant="ghost" icon="terminal" onclick={onview}>{terminal ? 'Chat' : 'Terminal'}</Button>
-  {/if}
-  {#if onfresh}
-    <Button size="sm" variant="ghost" disabled={busy} onclick={onfresh}>Fresh start</Button>
-  {/if}
-</div>
+  </div>
+{/if}
 
 <style>
   .report {
     flex: none;
     margin: var(--space-2) var(--space-3) 0;
     padding: var(--space-2) var(--space-3);
-    border: var(--hairline) solid var(--status-needs-you);
+    border: var(--hairline) solid var(--primary);
     border-radius: var(--radius-lg);
     background: var(--panel);
   }

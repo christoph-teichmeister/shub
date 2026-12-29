@@ -169,6 +169,9 @@
     open
       ? [
           ...(open.status !== 'paused' ? [{ id: 'view', label: chat ? 'Show terminal' : 'Show chat' }] : []),
+          ...(open.bot && open.status !== 'paused'
+            ? [{ id: 'fresh', label: 'Fresh start', disabled: open.status === 'working' || !!open.pendingPermission }]
+            : []),
           ...(open.kind === 'claude' ? [{ id: 'services', label: showServices ? 'Hide services' : 'Services' }] : []),
         ]
       : [],
@@ -177,6 +180,7 @@
     menuAt = null;
     if (!open) return;
     if (id === 'view') terminalIds[open.id] = chat;
+    else if (id === 'fresh') void freshStart(open);
     else showServices = !showServices;
   }
   let services = $state<ServiceContainer[]>([]);
@@ -402,8 +406,6 @@
           unread={bot?.unread}
           onseen={(at) => void openedChat(open.bot!, at)}
           onread={() => void readReport(open.bot!, report!.at)}
-          busy={open.status === 'working' || !!open.pendingPermission}
-          onfresh={() => void freshStart(open)}
         />
         <BotPrompts slug={open.bot} />
       {/if}

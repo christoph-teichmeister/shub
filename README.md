@@ -96,7 +96,7 @@ the same list behind "Bots"). One folder per bot, in `~/.config/shub/bots/` or t
 formats) that overrides style rules from your own Claude setup. The bot writes its desk and memory without asking and cannot edit
 `bot.json`, `bot.md` or its avatar; everything else
 follows your permission mode. A bot's context takes care of itself: from 150k tokens on (70 % of a smaller window)
-shub types `/compact` once the bot has been idle for two minutes. "Fresh start" opens a new session at once; the old one writes `memory/handoff.md` out of sight, the new one gets it with
+shub types `/compact` once the bot has been idle for two minutes. "Fresh start" (in the bot's menu) opens a new session at once; the old one writes `memory/handoff.md` out of sight, the new one gets it with
 your next message, and the old one is closed. Without a handoff (interrupted, a permission question, five minutes) the
 old chat is kept as a session of the project. Code work it hands to crew sessions.
 When one of them needs you, you get that session's notification in the bot's name (a permission dialog or question opens
@@ -125,7 +125,7 @@ new pick each sleep; they use the classes `breathe`, `head` and `lids` on a 64x6
 `- <question>? (<choice> / <choice>)` with a recommendation indented below, shown with buttons), `## In Arbeit`,
 `## Vorbereitet`, with a `Stand:` line from under the title. "Crew" lists the sessions the bot started,
 each a link to that session. A button types your answer into the bot's session, starting or
-resuming it; a question also takes an answer in your own words. "Erklär mir" on a card asks the bot in the chat to explain it in plain words; the card stays. The desk's Markdown is rendered as text and http(s)/mailto links, never as HTML.
+resuming it; a question also takes an answer in your own words. "Explain" on a card asks the bot in the chat to explain it in plain words; the card stays. The desk's Markdown is rendered as text and http(s)/mailto links, never as HTML.
 
 **Profile.** Its own page: picture and name on a stage in the colour of the picture, then one tab each for the role,
 the memory files, working hours, heartbeat checks with their last

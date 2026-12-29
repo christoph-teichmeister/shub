@@ -33,7 +33,6 @@
   import {
     app,
     botSession,
-    freshStart,
     loadBots,
     openBot,
     openedChat,
@@ -47,6 +46,8 @@
   import { toastError } from '../stores/toasts.svelte.ts';
   import { store } from '../stored.ts';
   import BotDesk from './BotDesk.svelte';
+  import BotMenu from './BotMenu.svelte';
+  import type { Bot } from '../../../../shared/api.ts';
 
   let { slug }: { slug: string } = $props();
 
@@ -57,6 +58,7 @@
   let width = $state(0);
   const narrow = $derived(ui.phone || (width > 0 && width < 900));
   let deskOpen = $state(false);
+  let menu = $state<{ bot: Bot; x: number; y: number } | null>(null);
   let waking = $state(false);
   // What is typed to a bot that has no chat to show yet.
   let first = $state('');
@@ -133,6 +135,16 @@
           >Desk{open ? ` · ${open}` : ''}</Button
         >
       {/if}
+      {#if bot}
+        <IconButton
+          label="{bot.name} menu"
+          icon="more"
+          onclick={(e: MouseEvent) => {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            menu = { bot, x: r.right, y: r.bottom + 4 };
+          }}
+        />
+      {/if}
     </header>
     {#if ui.phone}<ConnectionBanner />{/if}
 
@@ -194,8 +206,6 @@
                 unread={bot.unread}
                 onseen={(at) => void openedChat(slug, at)}
                 onread={() => void readReport(slug, report!.at)}
-                busy={session.status === 'working' || !!session.pendingPermission}
-                onfresh={asleep ? undefined : () => void freshStart(session)}
               />
             </ChatView>
           {/key}
@@ -220,6 +230,8 @@
     <aside class="right" aria-label="Desk">{@render desk()}</aside>
   {/if}
 </div>
+
+<BotMenu bind:menu />
 
 {#if narrow}
   <Drawer open={deskOpen} title="Desk" onclose={() => (deskOpen = false)}>{@render desk()}</Drawer>
