@@ -24,7 +24,8 @@ export type Block =
   | { kind: 'p'; text: Span[] }
   | { kind: 'quote'; blocks: Block[] }
   | { kind: 'code'; text: string; lang: string }
-  | { kind: 'list'; ordered: boolean; items: Item[] }
+  /** `start`: the number an ordered list begins at, when it is not 1. */
+  | { kind: 'list'; ordered: boolean; start?: number; items: Item[] }
   | { kind: 'table'; align: Align[]; head: Span[][]; rows: Span[][][] }
   | { kind: 'rule' };
 export type Align = 'left' | 'center' | 'right' | undefined;
@@ -75,6 +76,8 @@ export function parseDraft(md: string, first = 0): Block[] {
     const raw = lines[i];
     const line = raw.trim();
     const last = blocks.at(-1);
+    // The block before any blank lines: a list stays one list across them.
+    const open = blocks.findLast((b) => b.kind !== 'p' || b.text.length);
     const fence = /^```\s*([\w+-]*)/.exec(line);
     const heading = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line);
     const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(raw);
@@ -110,8 +113,15 @@ export function parseDraft(md: string, first = 0): Block[] {
         depth: Math.min(3, Math.floor(item[1].replace(/\t/g, '  ').length / 2)),
         ...(task && { checked: task[1] !== ' ', line: first + i }),
       };
-      if (last?.kind === 'list' && last.ordered === ordered) last.items.push(next);
-      else blocks.push({ kind: 'list', ordered, items: [next] });
+      const start = ordered ? parseInt(item[2], 10) : 1;
+      if (open?.kind === 'list' && open.ordered === ordered) {
+        open.items.push(next);
+        blocks.length = blocks.lastIndexOf(open) + 1; // drop the blank lines between them
+      } else blocks.push({ kind: 'list', ordered, ...(start !== 1 && { start }), items: [next] });
+    } else if (open?.kind === 'list' && /^(\t| {2})/.test(raw)) {
+      // An indented line goes on with the last item; after a blank line it starts a new line there.
+      open.items.at(-1)!.text.push({ text: last === open ? ' ' : '\n' }, ...spans(line));
+      blocks.length = blocks.lastIndexOf(open) + 1;
     } else if (last?.kind === 'p' && last.text.length) last.text.push({ text: ' ' }, ...spans(line));
     else if (last?.kind === 'p') last.text = spans(line);
     else blocks.push({ kind: 'p', text: spans(line) });

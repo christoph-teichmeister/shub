@@ -61,7 +61,7 @@
     {:else if b.kind === 'rule'}
       <hr />
     {:else}
-      <svelte:element this={b.ordered ? 'ol' : 'ul'}>
+      <svelte:element this={b.ordered ? 'ol' : 'ul'} start={b.start}>
         {#each b.items as item, j (j)}
           <li style:margin-left="{item.depth * 1.25}em" class:task={item.checked !== undefined}>
             {#if item.checked !== undefined}
@@ -142,6 +142,11 @@
 
   .preview :is(ul, ol) {
     padding-left: var(--space-5);
+  }
+
+  /* A paragraph break inside a list item is a "\n" span. */
+  .preview li {
+    white-space: pre-line;
   }
 
   .preview li.task {

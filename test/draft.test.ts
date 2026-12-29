@@ -124,3 +124,19 @@ test('a quote holds Markdown of its own: blocks, nested quotes, task lines, typi
   assert.equal(countWords([quote]), 6);
   assert.equal(countWords(cutWords([quote], 3)), 3);
 });
+
+test('ordered lists keep counting across blank lines, item paragraphs, text between them and in quotes', () => {
+  const lists = (md: string) => parseDraft(md).filter((b) => b.kind === 'list');
+  const [one, ...rest] = lists('1. apple\n\n1. pear\n  still pear\n\n  more pear\n\n1. plum');
+  assert.equal(rest.length, 0);
+  assert.equal(one.items.length, 3);
+  assert.equal(one.items[1].text.map((s) => s.text).join(''), 'pear still pear\nmore pear');
+  assert.deepEqual(
+    lists('1. apple\n\nbetween\n\n2. pear').map((l) => l.start),
+    [undefined, 2],
+  );
+  const [quote] = parseDraft('> 3. fig\n>\n> 4. kiwi');
+  assert.ok(quote.kind === 'quote' && quote.blocks[0].kind === 'list');
+  assert.equal(quote.blocks[0].start, 3);
+  assert.equal(quote.blocks[0].items.length, 2);
+});
