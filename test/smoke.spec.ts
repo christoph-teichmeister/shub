@@ -2566,6 +2566,11 @@ test('a chat takes a picture on the desktop, sends it alone and shows it in the 
   const log = page.getByRole('log', { name: 'Conversation' });
   await expect(log.getByRole('img', { name: 'Your attachment' })).toHaveAttribute('src', /^blob:/);
   await expect(log).not.toContainText('[Image #1]');
+  // A tap shows the whole picture.
+  await log.getByRole('img', { name: 'Your attachment' }).click();
+  const viewer = page.getByRole('dialog', { name: 'Image' });
+  await expect(viewer.getByRole('img')).toHaveAttribute('src', /^blob:/);
+  await viewer.getByRole('button', { name: 'Close' }).click();
 
   await page.locator('input[accept="image/*"]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
   await expect(page.getByLabel('Attached').getByRole('img', { name: 'shot.png' })).toBeVisible();
@@ -2773,7 +2778,13 @@ test('a chat stays at the end while its content grows, and clicking it again goe
   const log = page.getByRole('log', { name: 'Conversation' });
   const gap = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
   const image = log.getByRole('img', { name: 'Your attachment' });
-  await expect.poll(() => image.evaluate((el) => el.clientHeight)).toBeGreaterThan(100);
+  // Its place is there before it is: nothing jumps when it loads.
+  const height = () => image.evaluate((el) => el.closest('.user')!.clientHeight);
+  await expect(image).not.toHaveAttribute('src');
+  const reserved = await height();
+  expect(reserved).toBeGreaterThan(100);
+  await expect(image).toHaveAttribute('src', /^blob:/);
+  expect(await height()).toBe(reserved);
   await expect.poll(gap).toBeLessThan(2);
 
   // Up to read: wait for the scroll event, as a reader's scroll has long fired it when the next message arrives.
