@@ -109,8 +109,10 @@ appearing while Claude writes it (Claude Code's `MessageDisplay` hook, so line b
 Claude Code versions show each reply when it is complete).
 
 **The bot page** has two columns, the chat and the desk; the header (picture and name) opens the bot's profile page. On
-a phone or in a narrow window the chat stands alone and "Desk" opens on demand. It has no terminal: in the sessions view a bot's session is
-listed in its project like any other, marked with the bot's avatar, with terminal and tabs. "Open session" on the profile
+a phone or in a narrow window the chat stands alone and "Desk" opens on demand. "Open in terminal" on a command Claude
+hands over opens a shell inside the chat; hiding it leaves it running, `exit` ends it. The bot's own terminal is not
+there: in the sessions view a bot's session is listed in its project like any other, marked with the bot's avatar, with
+terminal and tabs. "Open session" on the profile
 page leads there. A bot that is asleep shows its last chat; sending a message (or the Wake button) wakes it, and the
 bot list keeps the sleeping ones at its end, under "Asleep". It wakes into a new chat, however it was woken: it has its memory and desk, reads how the old chat ended
 with your first message, and the sessions it started still report to it. The old conversation stays on disk.

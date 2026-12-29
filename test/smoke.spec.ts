@@ -3959,3 +3959,42 @@ test('a question of a bot job lies on its desk, and its jobs are switched in the
   await page.getByRole('checkbox', { name: 'Jobs on' }).click();
   await expect.poll(() => calls.find((c) => c.path === '/api/bots/ada/jobs')?.body).toEqual({ do: 'on' });
 });
+
+for (const [device, size] of [
+  ['desktop', { width: 1280, height: 860 }],
+  ['phone', { width: 390, height: 844 }],
+] as const) {
+  test(`a handed command opens its terminal inside the bot chat on the ${device}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+    const chat = { ...session, bot: 'ada', pendingCommands: [{ command: 'sudo true' }] };
+    const shell = { ...session, id: 'sh1', kind: 'shell', name: 'Terminal 1', parentId: 's1', status: 'idle' };
+    const { errors, calls } = await mockApi(page, {
+      '/api/bots': [bot],
+      '/api/sessions': [chat],
+      'POST /api/sessions': { status: 200, json: shell },
+    });
+    const typed: string[] = [];
+    await page.routeWebSocket('**/api/terminals/sh1**', (ws) => {
+      ws.onMessage((m) => typed.push(String(m)));
+      ws.send('[sudo] password:');
+    });
+    await page.goto('/#/bot/ada');
+    await page.getByRole('button', { name: 'Open in terminal' }).click();
+    const panel = page.getByRole('region', { name: 'Terminal in this chat' });
+    await expect(panel.locator('.xterm')).toBeVisible();
+    await expect(page).toHaveURL(/#\/bot\/ada$/);
+    await expect.poll(() => calls.find((c) => c.path === '/api/sessions/sh1/paste')).toBeTruthy();
+    await panel.locator('.xterm').click();
+    await page.keyboard.type('pw');
+    await expect.poll(() => typed.join('')).toContain('pw');
+    await expect(panel.getByRole('link', { name: 'Open as tab' })).toHaveAttribute('href', '#/p/ai-portal/sh1');
+    // Hiding keeps the shell: nothing closes it, and it can be shown again.
+    await panel.getByRole('button', { name: 'Hide terminal, it keeps running' }).click();
+    await expect(panel).toBeHidden();
+    await page.getByRole('button', { name: 'Show Terminal 1' }).click();
+    await expect(panel).toBeVisible();
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    expect(errors).toEqual([]);
+  });
+}
