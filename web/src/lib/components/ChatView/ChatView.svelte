@@ -1045,7 +1045,8 @@
   }
 
   @media (hover: hover) {
-    :is(.user, .assistant):hover .acts {
+    /* Anywhere in the message's row, the empty space beside the bubble included. */
+    :is(.mine, .row, .assistant):hover .acts {
       opacity: 1;
       pointer-events: auto;
     }
@@ -1317,9 +1318,14 @@
     color: var(--own-fg, var(--primary-fg));
   }
 
-  /* Your own message has no row of its own. */
+  /* Your own message: a row as wide as the chat, so the pointer finds its buttons from the side too. */
   .mine {
-    display: contents;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .mine .user {
+    min-width: 0;
   }
 
   .sender {
