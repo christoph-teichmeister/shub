@@ -23,6 +23,7 @@
   import Preview from '../NotesPanel/Preview.svelte';
   import type { Snippet } from 'svelte';
   import { tick } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import { fade, scale, slide } from 'svelte/transition';
   import { motionMs } from '../../motion.ts';
   import { store, stored, storedJson } from '../../stored.ts';
@@ -51,6 +52,16 @@
     img.src = src;
   });
   const own = $derived(bot?.color || sampled);
+
+  // Another bot's message carries only its name (as `botMessage` cleans it). Unknown: plain bubble, stand-in avatar.
+  const senderOf = (from: string) => app.bots.find((b) => b.name.replace(/["<>\n]/g, '') === from);
+  /** The colour of a sender who picked none, read from its avatar once that is drawn. */
+  const tints = new SvelteMap<string, string>();
+  function tint(e: Event) {
+    const img = e.currentTarget as HTMLImageElement;
+    const color = pictureColor(img);
+    if (color) tints.set(img.getAttribute('src')!, color);
+  }
 
   let messages = $state<ChatMessage[]>([]);
   let loaded = $state(false);
@@ -650,29 +661,43 @@
           </p>
         {:else if m.role === 'user'}
           {@const body = unquoted(m.text)}
+          {@const sender = m.from ? senderOf(m.from) : undefined}
+          <!-- Another bot's avatar and name once per run of its messages. -->
+          {@const before = items.slice(0, i).findLast((x) => x.role !== 'tools' && x.role !== 'event')}
+          {@const next = !!m.from && !(before?.role === 'user' && before.from === m.from)}
           <div
-            class="user"
-            class:from={!!m.from}
-            class:fresh={arrived.has(m.id)}
-            class:paged={paged.has(m.id)}
-            class:flash={flash === m.id}
-            class:reacted={botReactions.has(m.id) || reactions[m.id]}
-            data-id={m.id}
-            {@attach swipe(body)}
-            {@attach hold(m.id)}
+            class={m.from ? 'row' : 'mine'}
+            style:--sender={sender && (sender.color || (sender.avatar && tints.get(sender.avatar)))}
           >
-            {#if m.from}<span class="sender">{m.from}</span>{/if}
-            {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
-            {#each splitQuotes(m.text) as b, n (n)}
-              {#if b.quote}
-                {@const quote = b.quote}
-                <button type="button" class="quote" class:whole={whole(quote)} onclick={() => jump(plain(quote), i)}
-                  >{quote}</button
-                >
-              {/if}
-              <p>{m.images ? b.text.replace(/\[Image #\d+\]\s*/g, '') : b.text}</p>
-            {/each}
-            {@render actions(m.id, body, true, m.at)}
+            {#if next}
+              <BotAvatar bot={sender} onload={tint} />
+            {:else if m.from}
+              <span class="gap"></span>
+            {/if}
+            <div
+              class="user"
+              class:from={!!m.from}
+              class:fresh={arrived.has(m.id)}
+              class:paged={paged.has(m.id)}
+              class:flash={flash === m.id}
+              class:reacted={botReactions.has(m.id) || reactions[m.id]}
+              data-id={m.id}
+              {@attach swipe(body)}
+              {@attach hold(m.id)}
+            >
+              {#if next}<span class="sender">{m.from}</span>{/if}
+              {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
+              {#each splitQuotes(m.text) as b, n (n)}
+                {#if b.quote}
+                  {@const quote = b.quote}
+                  <button type="button" class="quote" class:whole={whole(quote)} onclick={() => jump(plain(quote), i)}
+                    >{quote}</button
+                  >
+                {/if}
+                <p>{m.images ? b.text.replace(/\[Image #\d+\]\s*/g, '') : b.text}</p>
+              {/each}
+              {@render actions(m.id, body, !m.from, m.at)}
+            </div>
           </div>
         {:else if m.role === 'assistant' && bot}
           <!-- The avatar once per turn: at the first message after yours. -->
@@ -1292,12 +1317,9 @@
     color: var(--own-fg, var(--primary-fg));
   }
 
-  /* Another bot's message: not yours, so on the other side and not in your colour. */
-  .list .user.from {
-    align-self: flex-start;
-    background: var(--raised);
-    color: inherit;
-    border-radius: var(--radius-xs) var(--radius-xl) var(--radius-xl) var(--radius-xl);
+  /* Your own message has no row of its own. */
+  .mine {
+    display: contents;
   }
 
   .sender {
@@ -1311,12 +1333,19 @@
     gap: var(--space-2);
   }
 
+  /* Another bot's message: laid out like a reply, tinted in the sender's colour (none known: plain). */
+  .list .row .user.from {
+    align-self: flex-start;
+    background: color-mix(in srgb, var(--sender, var(--raised)) 18%, var(--raised));
+    color: inherit;
+  }
+
   .gap {
     flex: none;
     width: var(--size-tile-lg);
   }
 
-  .row .assistant {
+  .row :is(.assistant, .user.from) {
     --acts-room: 7rem;
 
     min-width: 0;
@@ -1329,17 +1358,17 @@
   /* Nothing may reach past the right edge of the list, not even unseen buttons: it would scroll sideways. With a mouse
      the bubble leaves room for them (the time under the buttons); with a finger they sit on the bubble's corner. */
   @media (hover: none), (width <= 699px) {
-    .row .assistant .acts {
+    .row :is(.assistant, .user.from) .acts {
       inset: calc(-1 * var(--space-2)) 0 auto auto;
     }
   }
 
   @media (hover: hover) and (width > 699px) {
-    .row .assistant {
+    .row :is(.assistant, .user.from) {
       max-width: min(85%, calc(100% - var(--size-tile-lg) - var(--space-2) - var(--acts-room)));
     }
 
-    .row .assistant .acts {
+    .row :is(.assistant, .user.from) .acts {
       inset: 0 auto 0 100%;
       flex-wrap: wrap;
       align-content: flex-start;
@@ -1347,7 +1376,7 @@
     }
 
     /* Two sticky lines would land on each other. */
-    .row .assistant .acts time {
+    .row :is(.assistant, .user.from) .acts time {
       position: static;
     }
   }
