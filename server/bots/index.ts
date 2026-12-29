@@ -176,6 +176,7 @@ export function create(
   type Told = {
     text?: unknown;
     message?: unknown;
+    answer?: unknown;
     question?: unknown;
     todo?: unknown;
     ask?: unknown;
@@ -237,8 +238,11 @@ export function create(
     }
     const found = readDesk(bot(slug).dir)?.decisions.find((d) => d.question === body.question);
     if (found && body.choice === 'explain') return explain(found.question);
-    if (!found || !found.choices.includes(body.choice as string)) throw changedDesk();
-    return `Antwort vom Desk auf "${found.question}": ${body.choice}`;
+    // In the user's own words, or one of the choices.
+    const own = typeof body.answer === 'string' ? body.answer.trim() : '';
+    if (own.length > 4000) throw new HttpError(400, 'an answer has 1 to 4000 characters');
+    if (!found || (!own && !found.choices.includes(body.choice as string))) throw changedDesk();
+    return `Antwort vom Desk auf "${found.question}": ${own || body.choice}`;
   }
 
   const changed = () => ctx.bus.emit({ type: 'bots.changed' });

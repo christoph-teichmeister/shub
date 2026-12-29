@@ -2682,11 +2682,16 @@ for (const [device, size] of [
     await page.getByRole('button', { name: /^Für dich · 2/ }).click();
     await page.getByRole('button', { name: 'Erledigt' }).click();
     await expect(page.getByRole('button', { name: 'Später' })).toBeDisabled();
-    await page.getByRole('button', { name: 'Ship', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Wait', exact: true })).toBeDisabled();
+    const own = page.getByRole('textbox', { name: /^Your own answer/ });
+    await own.fill('Ship it on Friday');
+    // Not before the to-do above is through: nothing is sent while something is under way.
+    await expect(page.locator('form.own').getByRole('button', { name: 'Send' })).toBeEnabled();
+    await own.press('Enter');
+    await expect(page.getByRole('button', { name: 'Ship', exact: true })).toBeDisabled();
+    await expect(own).toHaveCount(0);
     expect(calls.filter((c) => c.path === '/api/bots/ada/tell').map((c) => c.body)).toEqual([
       { todo: 'Upload the menu photo', choice: 'done' },
-      { question: desk.decisions[0]!.question, choice: 'Ship' },
+      { question: desk.decisions[0]!.question, answer: 'Ship it on Friday' },
     ]);
   });
 }
@@ -3654,6 +3659,7 @@ test('a bot is put to sleep from its profile and woken again', async ({ page }) 
     '/api/sessions': [chat],
     'POST /api/sessions/s1/pause': { status: 200, json: { ...chat, status: 'paused' } },
     'POST /api/bots/mira/tell': { status: 200, json: { ok: true } },
+    'POST /api/bots/mira/wake': { status: 200, json: chat },
   };
   const { errors, calls } = await mockApi(page, mocks);
   await page.setViewportSize({ width: 1400, height: 800 });
