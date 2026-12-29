@@ -1,7 +1,8 @@
 <script lang="ts">
-  // What a bot and its crew wait on, shown in the bot's chat: permission dialogs and questions, answered from here.
+  // What a bot and its crew wait on, shown in the bot's chat and answered from here.
   import { botAsking } from '../../bots.ts';
-  import { app, sessionHref } from '../../stores/state.svelte.ts';
+  import { app, sessionHref, startSession, ui } from '../../stores/state.svelte.ts';
+  import CommandChip from '../CommandChip/CommandChip.svelte';
   import PermissionCard from '../PermissionCard/PermissionCard.svelte';
   import QuestionForm from '../QuestionForm/QuestionForm.svelte';
 
@@ -18,6 +19,17 @@
       <PermissionCard session={s} href={sessionHref(s)}>
         {#if s.pendingPermission?.questions}
           <QuestionForm session={s} questions={s.pendingPermission.questions} quoted={s.bot === slug} />
+        {:else if s.pendingCommands?.length}
+          <CommandChip
+            session={s}
+            phone={ui.phone}
+            onterminal={async (cwd) => {
+              const parentId = s.parentId ?? s.id;
+              const shell = await startSession({ projectId: s.projectId, kind: 'shell', parentId, cwd });
+              if (shell) location.hash = sessionHref(shell);
+              return shell?.id;
+            }}
+          />
         {/if}
       </PermissionCard>
     {/each}

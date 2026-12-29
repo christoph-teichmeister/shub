@@ -207,16 +207,14 @@ export class NotifyService implements Notify {
   }
 
   needsYou(session: Session, text: string): void {
-    // One notification for a crew's question, in the bot's name; its chat shows the card, or the bot is told.
+    // One notification for a crew's question, in the bot's name, to the bot's chat: its card answers it.
     const crew = this.#crewOf(session);
-    if (crew) this.#ctx.bus.emit({ type: 'session.asks', sessionId: session.id, bot: crew, text });
     if (this.#services.breaks?.locked()) return;
     const settings = this.#services.config.get().notifications;
     const folder = crew && readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), crew);
     const title = folder ? `${folder.name}: ${session.name}` : session.name;
     const bot = crew ?? session.bot;
-    // The bot's chat has the card for a dialog only; handed-over commands are in the session itself.
-    const url = crew && session.pendingPermission ? `/?bot=${crew}` : sessionUrl(session);
+    const url = crew ? `/?bot=${crew}` : sessionUrl(session);
     if (settings.desktopNeedsYou) this.#desktop(title, text, bot);
     if (settings.pushNeedsYou && !this.#phoneQuiet())
       void this.push({ title, body: text, url, tag: `session-${session.id}`, bot });
@@ -230,8 +228,6 @@ export class NotifyService implements Notify {
     const all = this.#services.sessions.list();
     // A bot's replaced session finishing its handoff is nothing for the user.
     if (session.bot && all.filter((s) => s.bot === session.bot).at(-1)?.id !== session.id) return;
-    // A bot passing on its crew's question: the question was pushed already.
-    if (session.bot && all.some((s) => s.startedBy === `session:${session.id}` && s.status === 'needs-you')) return;
     const notYours =
       !session.todos?.length &&
       (!!session.board ||

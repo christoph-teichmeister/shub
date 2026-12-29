@@ -99,10 +99,10 @@ follows your permission mode. A bot's context takes care of itself: from 150k to
 shub types `/compact` once the bot has been idle for two minutes. "Fresh start" (in the bot's menu) opens a new session at once; the old one writes `memory/handoff.md` out of sight, the new one gets it with
 your next message, and the old one is closed. Without a handoff (interrupted, a permission question, five minutes) the
 old chat is kept as a session of the project. Code work it hands to crew sessions.
-When one of them needs you, you get that session's notification in the bot's name. A permission dialog or question
-opens the bot's chat and shows there as a card: the session, what it asks for, the dialog's own choices to answer with,
-and the time left where Claude Code would decline it by itself. For anything else (a handed-over command) the bot is
-told, woken if it sleeps, so it can say so. It never answers for you.
+When one of them needs you, you get that session's notification in the bot's name. It opens the bot's chat, where the
+wait shows as a card: a permission dialog with its own choices (and the time left where Claude Code would decline it by
+itself), a question with its options, handed-over commands, or else what the session last said with a reply field. The
+bot never answers for you.
 After a shub update or an edit of `bot.json` or `bot.md`, a running bot restarts on the same conversation once it is
 idle, so it picks the change up by itself.
 
