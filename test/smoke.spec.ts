@@ -2711,6 +2711,17 @@ for (const [device, size] of [
       { todo: 'Upload the menu photo', choice: 'done' },
       { question: desk.decisions[0]!.question, answer: 'Ship it on Friday' },
     ]);
+
+    // A to-do of the user's own, with a note.
+    await page.getByRole('textbox', { name: 'New to-do' }).fill('Call the printer');
+    await page.getByRole('textbox', { name: 'Note' }).fill('After lunch');
+    await page.screenshot({ path: `test-results/desk-add-${device}.png` });
+    await page.getByRole('textbox', { name: 'New to-do' }).press('Enter');
+    await expect(page.getByRole('textbox', { name: 'New to-do' })).toHaveValue('');
+    expect(calls.findLast((c) => c.path === '/api/bots/ada/tell')!.body).toEqual({
+      add: 'Call the printer',
+      note: 'After lunch',
+    });
   });
 }
 

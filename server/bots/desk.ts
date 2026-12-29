@@ -1,11 +1,16 @@
 // The bot's desk (desk.md in its folder): what the user reads instead of chatting. The text may quote strangers, so
 // it is only ever parsed into data here; the app renders the sections as elements (no HTML, http and mailto links).
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BotDecision, BotDesk, BotTodo } from '../../shared/api.ts';
 
 export const DECISIONS_MAX = 3;
 const DESK_MAX = 200_000;
+/** Ends the line of a to-do the user filed themselves; the bot keeps it (USER_TODOS). */
+const MINE = '<!-- user -->';
+const ITEM = /^[-*]\s+(?:\[([ xX])\]\s+)?(.*\S)\s*$/;
+/** What the bot is told about them, in its chat and in unattended runs. */
+export const USER_TODOS = `A to-do under "## Zu tun" that ends with ${MINE} was filed by the user: keep its line, mark and note as they are through every rewrite and tidying, until it is ticked or the user removes it. It is a note of the user for themselves: do not work on it unless they ask.`;
 
 /** References a bot may put after a line: `(#12)`, `([PR](url))`, `[[Note]]`, `[PR](url)`, `#12`, `!12`. */
 const REFS = /(?:\s+(?:\((?:[^()]|\([^()]*\))*\)|\[\[[^\]]*\]\]|\[[^\]]*\]\([^()]*\)|[#!]\d+))*$/;
@@ -33,9 +38,11 @@ function todoList(lines: string[]): BotTodo[] {
   const todos: BotTodo[] = [];
   let open: BotTodo | undefined;
   for (const line of lines) {
-    const item = /^[-*]\s+(?:\[([ xX])\]\s+)?(.*\S)\s*$/.exec(line);
+    const item = ITEM.exec(line);
     if (item) {
-      open = item[1]?.trim() ? undefined : { text: item[2], note: '' };
+      const mine = item[2].endsWith(MINE);
+      const text = mine ? item[2].slice(0, -MINE.length).trimEnd() : item[2];
+      open = item[1]?.trim() ? undefined : { text, note: '', ...(mine && { mine }) };
       if (open) todos.push(open);
     } else if (open && /^\s+\S/.test(line)) open.note = `${open.note}\n${line.trim()}`.trim();
     else if (line.trim()) open = undefined;
@@ -94,4 +101,69 @@ export function readDesk(dir: string): BotDesk | null {
   } catch {
     return null;
   }
+}
+
+/** The lines of desk.md, [] when there is none; null when it must not be written over (a link, a huge file). */
+function deskLines(file: string): string[] | null {
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return [];
+  return stat.isFile() && stat.size <= DESK_MAX ? readFileSync(file, 'utf8').split(/\r\n?|\n/) : null;
+}
+
+/** By a rename, so the bot never reads half a desk; false when it would grow too big. */
+function writeDesk(file: string, lines: string[]): boolean {
+  const text = `${lines.join('\n').trimEnd()}\n`;
+  if (Buffer.byteLength(text) > DESK_MAX) return false;
+  writeFileSync(`${file}.tmp`, text);
+  renameSync(`${file}.tmp`, file);
+  return true;
+}
+
+/** The lines below "## Zu tun": where they start and end. */
+function todoSection(lines: string[]): { from: number; to: number } | null {
+  const head = lines.findIndex((l) => /^##\s+Zu tun\s*$/.test(l));
+  if (head < 0) return null;
+  const next = lines.findIndex((l, i) => i > head && /^##\s/.test(l));
+  return { from: head + 1, to: next < 0 ? lines.length : next };
+}
+
+/** Files a to-do of the user's own under "## Zu tun"; false when desk.md cannot take it. */
+export function addTodo(dir: string, text: string, note: string): boolean {
+  const file = join(dir, 'desk.md');
+  const lines = deskLines(file);
+  if (!lines) return false;
+  const item = [`- ${text} ${MINE}`, ...note.split('\n').flatMap((l) => (l.trim() ? [`  ${l.trim()}`] : []))];
+  if (!lines.some((l) => l.trim())) lines.splice(0, lines.length, '# Desk', '');
+  const found = todoSection(lines);
+  if (found) {
+    let at = found.to;
+    while (at > found.from && !lines[at - 1].trim()) at--;
+    lines.splice(at, 0, ...item);
+  } else {
+    // Before what stands below "Zu tun" on a desk, else at the end.
+    const next = lines.findIndex((l) => /^##\s+(Vorbereitet|In Arbeit)\s*$/.test(l));
+    if (next >= 0) lines.splice(next, 0, '## Zu tun', ...item, '');
+    else {
+      while (lines.length && !lines.at(-1)!.trim()) lines.pop();
+      lines.push('', '## Zu tun', ...item);
+    }
+  }
+  return writeDesk(file, lines);
+}
+
+/** Takes a to-do of the user's own off the desk, with its note. */
+export function removeTodo(dir: string, text: string): boolean {
+  const file = join(dir, 'desk.md');
+  const lines = deskLines(file);
+  const found = lines && todoSection(lines);
+  if (!found) return false;
+  const at = lines.findIndex((l, i) => {
+    const item = i >= found.from && i < found.to ? ITEM.exec(l)?.[2] : undefined;
+    return !!item?.endsWith(MINE) && item.slice(0, -MINE.length).trimEnd() === text;
+  });
+  if (at < 0) return false;
+  let end = at + 1;
+  for (let i = end; i < found.to && (!lines[i].trim() || /^\s/.test(lines[i])); i++) if (lines[i].trim()) end = i + 1;
+  lines.splice(at, end - at);
+  return writeDesk(file, lines);
 }
