@@ -1,6 +1,6 @@
 <!-- A bot's page (#/bot/<slug>): the chat with it under a header (its picture and name, which lead to its profile
      page) and its desk. Where the two do not fit (phone, narrow window) the chat stands alone and the desk opens on
-     demand. No terminal here: the Sessions view has it. -->
+     demand. No terminal of its own session here (the Sessions view has it); a shell for a handed command opens inline. -->
 <script module lang="ts">
   // What the columns of another bot show first: read before the switch, so none of them collapses.
   botSwitch.prepare = (slug) => {
@@ -26,6 +26,7 @@
   import EmptyState from '../components/EmptyState/EmptyState.svelte';
   import Icon from '../components/Icon/Icon.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
+  import InlineTerminal from '../components/InlineTerminal/InlineTerminal.svelte';
   import PausedPanel from '../components/PausedPanel/PausedPanel.svelte';
   import TextField from '../components/TextField/TextField.svelte';
   import { api, preload } from '../stores/api.ts';
@@ -38,7 +39,6 @@
     openedChat,
     openOtherChat,
     readReport,
-    sessionHref,
     startSession,
     ui,
     upsert,
@@ -62,6 +62,11 @@
   let waking = $state(false);
   // What is typed to a bot that has no chat to show yet.
   let first = $state('');
+  // The shell open inside the chat, and all this chat's shells (hidden ones keep running).
+  let shellShown = $state<string | null>(null);
+  const shells = $derived(
+    app.sessions.filter((s) => s.parentId === session?.id && s.kind === 'shell' && s.status !== 'exited'),
+  );
   // Which view comes back with the sidebar's "Bots".
   $effect(() => {
     if (bot) store('shub.bot.last', slug);
@@ -73,6 +78,7 @@
     deskOpen = false;
     waking = false;
     first = '';
+    shellShown = null;
   });
 
   async function takeChat() {
@@ -194,9 +200,14 @@
                     parentId: session.id,
                     cwd,
                   });
-                  if (shell) location.hash = sessionHref(shell);
+                  if (shell) shellShown = shell.id;
                   return shell?.id;
                 }}
+              />
+              <InlineTerminal
+                {shells}
+                bind:shown={shellShown}
+                accent={app.projects.find((p) => p.id === session.projectId)?.accent}
               />
               <BotPrompts {slug} />
               <!-- The report is in the desk panel; in one column it shows here, where it is seen. -->
