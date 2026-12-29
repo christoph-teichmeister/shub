@@ -1,7 +1,10 @@
 <script lang="ts">
-  // One session that waits: who, what it asks, and the dialog's own options as buttons.
+  // One session that waits: who, what it wants in plain words, the command on demand, and the dialog's own options
+  // as buttons. Buttons only with a dialog read off its screen; the answer carries that text and the server refuses
+  // it when the dialog reads otherwise by then.
   import type { Snippet } from 'svelte';
   import type { PermissionDialog, Session } from '../../../../../shared/api.ts';
+  import { asksTo, describes } from '../../permissionDialog.ts';
   import { api } from '../../stores/api.ts';
   import { app } from '../../stores/state.svelte.ts';
   import { toastError } from '../../stores/toasts.svelte.ts';
@@ -17,6 +20,18 @@
   let sending = $state(false);
   // Answered in the terminal: the dialog is gone from the screen before any hook says so.
   const gone = $derived(!question && seen && !dialog);
+  const pending = $derived(session.pendingPermission);
+  const title = $derived.by(() => {
+    const said = pending?.description;
+    return said && (!dialog || describes(dialog, said)) ? said : asksTo(pending?.tool ?? 'a tool');
+  });
+  // The whole command the hook told, where the dialog's text does not hold all of it (Claude cuts long ones short).
+  // Only when the dialog starts the same: a newer one must not stand under an older command.
+  const whole = $derived.by(() => {
+    const command = pending?.command;
+    if (!command || !dialog) return command;
+    return describes(dialog, command.slice(0, 80)) && !describes(dialog, command) ? command : undefined;
+  });
 
   async function load() {
     try {
@@ -62,9 +77,13 @@
       <p class="text">{session.pendingPermission?.summary}</p>
       <p class="text">This question can't be answered here: open the session and answer in the terminal.</p>
     {:else}
-      <p class="text">
-        {dialog?.text ?? `${session.pendingPermission?.tool} · ${session.pendingPermission?.summary}`}
-      </p>
+      <p class="title">{title}</p>
+      <details>
+        <summary>Show the command</summary>
+        {#if whole}<pre class="text">{whole}</pre>{/if}
+        {#if dialog}<pre class="text">{dialog.text}</pre>
+        {:else if !whole}<pre class="text">{pending?.summary}</pre>{/if}
+      </details>
       {#if dialog}
         <div class="options">
           {#each dialog.options as o (o.key)}
@@ -73,6 +92,8 @@
             >
           {/each}
         </div>
+      {:else}
+        <p class="title">Open the session to answer.</p>
       {/if}
     {/if}
   </section>
@@ -112,6 +133,23 @@
     font-size: var(--text-sm);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  .title {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  summary {
+    min-height: var(--size-touch);
+    align-content: center;
+    cursor: pointer;
+    font-size: var(--text-sm);
+  }
+
+  pre {
+    max-height: 30dvh;
+    overflow: auto;
   }
 
   .options {
