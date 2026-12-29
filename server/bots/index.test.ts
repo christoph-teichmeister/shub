@@ -303,6 +303,20 @@ test('a question of a job lies on the desk until the user takes it off', async (
   assert.equal((await deskNow())?.asks, undefined);
 });
 
+test("a bot's chat reads its own jobs, and nothing more", async () => {
+  sessions.push({ id: 'chat-ada', bot: 'ada', status: 'your-turn' } as Session);
+  const read = async (id: string, path: string) => {
+    const found = router.match('GET', path.split('?')[0])!;
+    const query = new URLSearchParams(path.split('?')[1]);
+    const req = { caller: { kind: 'session', id, rights: ['read'] }, params: found.params, query };
+    return found.route.handler(req as never, undefined as never);
+  };
+  assert.equal(((await read('session:chat-ada', '/api/bots/ada/jobs')) as { on: boolean }).on, false);
+  await assert.rejects(async () => read('session:chat-ada', '/api/bots/ada/jobs?dryRun=1'), /only the user/);
+  await assert.rejects(async () => read('session:other', '/api/bots/ada/jobs'), /only the user/);
+  sessions.pop();
+});
+
 test('a crew question is told to the bot once, held while the bot cannot take it, and dropped once answered', async () => {
   const bot = sessions.filter((s) => s.bot === 'ada' && s.status !== 'exited').at(-1)!;
   const crew = { id: 'asker', name: 'Fix it', status: 'needs-you', startedBy: `session:${bot.id}` } as Session;

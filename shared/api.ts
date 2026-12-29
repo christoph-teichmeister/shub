@@ -419,6 +419,10 @@ export interface BotJobs {
   running: { action: string; lock: string; session: string; held: boolean }[];
   paused: string[];
   asks: BotAsk[];
+  /** Per action its newest run; missing from a machine on an older shub, like `problems`. */
+  last?: { action: string; lock: string; outcome: 'ok' | 'failed'; at: string }[];
+  /** What is wrong, in German; also on the desk. */
+  problems?: string[];
 }
 
 /** A bot's desk.md, taken apart. The strings are Markdown that may quote strangers. */
@@ -428,6 +432,8 @@ export interface BotDesk {
   decisions: BotDecision[];
   /** Open questions of the bot's jobs (not from desk.md). */
   asks?: BotAsk[];
+  /** What is wrong with the bot's jobs (not from desk.md), shown under "Zu tun"; gone once fixed. */
+  health?: { text: string; note: string }[];
   /** Whatever else stands under "Für dich". */
   notes: string;
   todos: BotTodo[];

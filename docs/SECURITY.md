@@ -51,7 +51,8 @@ instance) steers the bot. Its session may read the bot folder and edit its desk 
 widened, and only the user wakes or replaces a bot, with one exception: `shub bot tell` from a bot's chat.
 
 **Bot to bot.** The session token of a bot's chat (not of its jobs, its crew or any other session) may send `{text}`
-to another bot, which wakes it. It opens nothing else (no desk answers, no pause, resume, retry or jobs). shub writes
+to another bot, which wakes it. It opens nothing else (no desk answers, no pause, resume, retry or jobs), except reading
+that bot's own job state (`GET …/jobs` without `dryRun`; its questions may quote strangers). shub writes
 the label with the sender's name, breaks the sender's closing tags and drops control characters, so the receiver reads
 it as a bot's message and not as yours or as an approval; it still is text a model wrote, possibly from what strangers
 wrote. After 5 such messages with none from you in between, a chat takes no more.

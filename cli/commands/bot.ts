@@ -5,14 +5,15 @@ export const usage = `shub bot tell <bot> <text>...
                 (typed into the bot's session as a call-in; a sleeping bot starts with it.
                 A bot's chat may run this too: the message is then labelled with that bot)
 shub bot jobs <bot> [on|off|--dry-run]
-                (its jobs from jobs.json: state and open questions; --dry-run: what would start now)
+                (its jobs from jobs.json: state, last runs, problems and open questions; --dry-run: what would start now)
 shub bot pause|resume <bot> <lock>
                 (no more jobs on one thing, and back)
 shub bot retry <bot> <key>
                 (run a job again that already ran for this state)
 shub bot answered <bot> <key>
                 (a run's question is settled: take it off the list)
-All but tell need the access token, so they do not work from inside a shub session.`;
+All but tell need the access token, so they do not work from inside a shub session, except that
+a bot's chat may read its own jobs (\`shub bot jobs <bot>\`).`;
 
 export async function run(args: string[], opts: { json: boolean }): Promise<void> {
   const [sub, slug, ...words] = args;
@@ -48,6 +49,8 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
       `jobs ${status.on ? 'on' : 'off'}${status.changed ? ', stopped: config changed, switch on again' : ''}`,
       ...status.running.map((r: any) => `running ${r.action} ${r.lock} (${r.session})${r.held ? ' held' : ''}`),
       ...status.paused.map((l: string) => `paused ${l}`),
+      ...(status.last ?? []).map((r: any) => `last ${r.action} ${r.lock}: ${r.outcome} ${r.at}`),
+      ...(status.problems ?? []).map((p: string) => `! ${p}`),
       ...status.asks.map((a: any) => `? ${a.text}${a.url ? ` ${a.url}` : ''}  [${a.key}]`),
     ].join('\n');
   });
