@@ -177,6 +177,24 @@ test('parseChat shows a prompt queued mid-turn, not queued notifications', () =>
   ]);
 });
 
+test('a turn the user does not see, answered with a lone ".", shows nothing', () => {
+  const peer = '<cross-session-message from="x">\ndone\n</cross-session-message>';
+  const out = parseChat(
+    jsonl(
+      user('u1', peer, { isMeta: true, origin: { kind: 'peer' } }),
+      assistant('a1', { type: 'text', text: '.' }),
+      {
+        type: 'attachment',
+        uuid: 'q1',
+        attachment: { type: 'queued_command', prompt: peer, origin: { kind: 'peer' } },
+      },
+      user('u2', '[Cross-session idle notice] "x" is idle now.', { isMeta: true }),
+      assistant('a2', { type: 'text', text: '.' }),
+    ),
+  );
+  assert.deepEqual(out, []);
+});
+
 test('chatSince without tools keeps the conversation behind a long run of calls', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'chat-')), 't.jsonl');
   const calls = Array.from({ length: 90 }, (_, i) =>

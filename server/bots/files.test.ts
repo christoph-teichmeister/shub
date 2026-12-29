@@ -104,6 +104,7 @@ test('the prompt carries role, memory and delegation; memory is writable without
   assert.match(prompt, /memory\/facts\.md\n\nThe user likes tea\./);
   assert.match(prompt, /shub session start demo /);
   assert.match(prompt, /# How you chat[\s\S]*replaces every style/);
+  assert.match(prompt, /# What the user does not see[\s\S]*lone "\."/);
   const settings = withBotAccess({ permissions: { deny: ['Read(//secret)'] } }, ada);
   assert.deepEqual(settings.permissions.deny, [
     'Read(//secret)',
