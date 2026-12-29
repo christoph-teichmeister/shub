@@ -2684,6 +2684,8 @@ for (const [device, size] of [
     await expect(page.getByRole('button', { name: 'Später' })).toBeDisabled();
     const own = page.getByRole('textbox', { name: /^Your own answer/ });
     await own.fill('Ship it on Friday');
+    // Not before the to-do above is through: nothing is sent while something is under way.
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
     await own.press('Enter');
     await expect(page.getByRole('button', { name: 'Ship', exact: true })).toBeDisabled();
     await expect(own).toHaveCount(0);
