@@ -3,6 +3,9 @@
   type Shot = { name: string; url?: string };
   // Kept across session switches (the prompt keeps the paths too). ponytail: a reload forgets the thumbnails.
   const kept = new Map<string, Shot[]>();
+  // Sent pictures by path: a chat opened again shows them at once.
+  // ponytail: blob URLs live as long as the page; an LRU if a long-lived tab ever gets heavy.
+  const pictures = new Map<string, string | Promise<string>>();
 </script>
 
 <script lang="ts">
@@ -20,6 +23,7 @@
   import { app, sendKeys } from '../../stores/state.svelte.ts';
   import { toastError } from '../../stores/toasts.svelte.ts';
   import Icon from '../Icon/Icon.svelte';
+  import ImageViewer from '../ImageViewer/ImageViewer.svelte';
   import Preview from '../NotesPanel/Preview.svelte';
   import type { Snippet } from 'svelte';
   import { tick } from 'svelte';
@@ -92,8 +96,10 @@
     attaching++;
     try {
       for (const body of files) {
-        await api('sessionPaste', { params: { id: session.id }, body });
-        shots.push({ name: body.name, url: body.type.startsWith('image/') ? URL.createObjectURL(body) : undefined });
+        const { path } = await api<{ path: string }>('sessionPaste', { params: { id: session.id }, body });
+        const url = body.type.startsWith('image/') ? URL.createObjectURL(body) : undefined;
+        if (url) pictures.set(path, url); // the sent message shows it without loading it back
+        shots.push({ name: body.name, url });
       }
     } catch (err) {
       toastError(err);
@@ -109,18 +115,39 @@
     void attach([...data.files]);
   }
   // A sent picture, loaded through the API (a phone app's other machine needs its token).
+  function load(path: string) {
+    let url = pictures.get(path);
+    if (!url) {
+      url = api<Blob>('image', { query: { path }, blob: true }).then(
+        (blob) => {
+          const loaded = URL.createObjectURL(blob);
+          pictures.set(path, loaded);
+          return loaded;
+        },
+        (err) => {
+          pictures.delete(path);
+          throw err;
+        },
+      );
+      pictures.set(path, url);
+    }
+    return url;
+  }
   const picture = (path: string) => (img: HTMLImageElement) => {
-    let url = '';
-    let gone = false;
-    api<Blob>('image', { query: { path }, blob: true }).then(
-      (blob) => !gone && (img.src = url = URL.createObjectURL(blob)),
-      () => (img.alt = 'Picture no longer there'),
-    );
-    return () => {
-      gone = true;
-      if (url) URL.revokeObjectURL(url);
-    };
+    const url = load(path);
+    if (typeof url === 'string') img.src = url;
+    else
+      url.then(
+        (src) => (img.src = src),
+        () => (img.alt = 'Picture no longer there'),
+      );
   };
+  let viewer = $state<{ paths: string[]; index: number; src: string | null } | null>(null);
+  async function view(paths: string[], index: number) {
+    viewer = { paths, index, src: null };
+    const src = await Promise.resolve(load(paths[index])).catch(() => '');
+    if (viewer?.paths === paths && viewer.index === index) viewer.src = src;
+  }
 
   /** Sent from here but not in the transcript yet (Claude Code writes it after the prompt hooks): shown at once.
    *  ponytail: matched by text; a prompt a hook swallows for good stays until the chat is reopened. */
@@ -224,7 +251,7 @@
         for (const m of loaded ? prompts.filter((p) => !messages.some((x) => x.id === p.id)) : prompts.slice(-1)) {
           const i = pending.findIndex((p) => isSent(m.text, p.text));
           if (i < 0) continue;
-          for (const s of pending.splice(i, 1)[0].shots) if (s.url) URL.revokeObjectURL(s.url);
+          pending.splice(i, 1);
           arrived.delete(m.id);
         }
         if (d.reset) start = d.start ?? 0;
@@ -547,6 +574,14 @@
   onkeydown={(e) => e.key === 'Escape' && (picking = undefined)}
 />
 
+<ImageViewer
+  paths={viewer?.paths ?? null}
+  index={viewer?.index ?? 0}
+  src={viewer?.src ?? null}
+  onstep={(i) => viewer && view(viewer.paths, i)}
+  onclose={() => (viewer = null)}
+/>
+
 {#snippet thumbs(list: Shot[])}
   {#each list as s, i (i)}
     {#if s.url}<img src={s.url} alt={s.name} />{:else}<span class="file">{s.name}</span>{/if}
@@ -676,6 +711,7 @@
             {/if}
             <div
               class="user"
+              class:pics={m.images}
               class:from={!!m.from}
               class:fresh={arrived.has(m.id)}
               class:paged={paged.has(m.id)}
@@ -686,7 +722,16 @@
               {@attach hold(m.id)}
             >
               {#if next}<span class="sender">{m.from}</span>{/if}
-              {#each m.images ?? [] as path (path)}<img {@attach picture(path)} alt="Your attachment" />{/each}
+              {#if m.images}
+                {@const paths = m.images}
+                <div class="shots">
+                  {#each paths as path, n (path)}
+                    <button type="button" class="shot" onclick={() => view(paths, n)}>
+                      <img {@attach picture(path)} alt="Your attachment" />
+                    </button>
+                  {/each}
+                </div>
+              {/if}
               {#each splitQuotes(m.text) as b, n (n)}
                 {#if b.quote}
                   {@const quote = b.quote}
@@ -766,8 +811,14 @@
           </p>{/if}
       {/each}
       {#each pending as p (p.key)}
-        <div class="user fresh">
-          {@render thumbs(p.shots)}
+        {@const shown = p.shots.filter((s) => s.url)}
+        <div class="user fresh" class:pics={shown.length}>
+          {#if shown.length}
+            <div class="shots">
+              {#each shown as s, n (n)}<span class="shot"><img src={s.url} alt={s.name} /></span>{/each}
+            </div>
+          {/if}
+          {@render thumbs(p.shots.filter((s) => !s.url))}
           {#each splitQuotes(p.text) as b, n (n)}
             {#if b.quote}<span class="quote" class:whole={whole(b.quote)}>{b.quote}</span>{/if}
             <p>{b.text}</p>
@@ -960,11 +1011,41 @@
     display: none;
   }
 
-  .user img {
-    align-self: flex-end;
-    max-width: 100%;
-    max-height: 40dvh;
+  /* A bubble with pictures has a set width and the pictures a set shape: nothing moves when they load. */
+  .user.pics {
+    width: min(20rem, 85%);
+  }
+
+  .shots {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-1);
+    margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) 0;
+  }
+
+  .shot {
+    width: 100%;
+    aspect-ratio: 1;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
     border-radius: var(--radius-md);
+    background: color-mix(in srgb, currentcolor 10%, transparent);
+    color: inherit;
+  }
+
+  /* One on its own takes the whole width. */
+  .shot:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    aspect-ratio: 4 / 3;
+    max-height: 40dvh;
+  }
+
+  .shot img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
   .user,
