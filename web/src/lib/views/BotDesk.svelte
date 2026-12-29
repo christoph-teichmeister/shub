@@ -385,30 +385,41 @@
     border-color: var(--on-stage);
   }
 
+  /* Pages lying on each other, seen from the front: every further one peeks out up and to the right. */
   .stack {
-    display: flex;
-    flex-direction: column-reverse;
-    align-items: center;
-    width: 100%;
-    min-height: var(--space-3);
+    display: grid;
+    place-items: end center;
+    min-height: var(--space-6);
+    transition: translate var(--duration-fast) var(--ease-standard);
   }
 
-  /* A sheet seen from the edge: paper with a line of writing. */
+  .tray:is(:hover, :focus-visible) .stack {
+    translate: 0 calc(-1 * var(--space-0-5));
+  }
+
   .sheet {
-    width: 70%;
-    height: var(--space-1);
-    margin-top: var(--hairline);
-    border-bottom: var(--hairline) solid var(--desk-ink);
-    background: var(--desk-paper);
-    transition: translate var(--duration-fast) steps(3);
+    grid-area: 1 / 1;
+    width: var(--space-5);
+    height: var(--space-5);
+    padding: var(--space-1) var(--space-0-5);
+    border: var(--hairline) solid var(--desk-wood-dark);
+
+    /* The lines of writing, inside the margins. */
+    background:
+      repeating-linear-gradient(var(--desk-ink) 0 var(--space-0-5), transparent 0 var(--space-1)) content-box,
+      var(--desk-paper);
   }
 
-  .tray:is(:hover, :focus-visible) .sheet:nth-child(odd) {
+  .sheet:nth-child(2) {
+    translate: var(--space-0-5) calc(-1 * var(--space-0-5));
+  }
+
+  .sheet:nth-child(3) {
     translate: var(--space-1) calc(-1 * var(--space-1));
   }
 
-  .tray:is(:hover, :focus-visible) .sheet:nth-child(even) {
-    translate: calc(-1 * var(--space-1)) calc(-1 * var(--space-0-5));
+  .sheet:nth-child(4) {
+    translate: var(--space-1-5) calc(-1 * var(--space-1-5));
   }
 
   .tag {
