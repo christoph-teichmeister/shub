@@ -2891,9 +2891,9 @@ test('a bot chat answers the permission dialog of a crew session', async ({ page
     name: 'Deploy helper',
     status: 'needs-you',
     startedBy: 'session:b1',
-    pendingPermission: { tool: 'Bash', summary: 'deploy.sh' },
+    pendingPermission: { tool: 'Bash', summary: 'deploy.sh', description: 'Deploys the demo site' },
   };
-  const text = `Bash command\ndeploy.sh ${'--with-a-long-flag '.repeat(20)}\nDo you want to proceed?`;
+  const text = `Bash command\nDeploys the demo site\ndeploy.sh ${'--with-a-long-flag '.repeat(20)}\nDo you want to proceed?`;
   const dialog = {
     text,
     options: [
@@ -2912,8 +2912,12 @@ test('a bot chat answers the permission dialog of a crew session', async ({ page
   await page.goto('/#/p/ai-portal');
   await openBotChat(page);
   const card = page.getByRole('region', { name: 'Deploy helper needs you' });
-  await expect(card).toContainText('Do you want to proceed?');
+  // In words first; the command only on demand.
+  await expect(card.getByText('Deploys the demo site', { exact: true })).toBeVisible();
+  await expect(card.getByText('Do you want to proceed?')).toBeHidden();
   await expect(card.getByRole('link', { name: 'Open session' })).toBeVisible();
+  await card.getByText('Show the command').click();
+  await expect(card.getByText('Do you want to proceed?')).toBeVisible();
   await page.screenshot({ path: 'test-results/bot-permission.png' });
   await card.getByRole('button', { name: 'No', exact: true }).click();
   await expect

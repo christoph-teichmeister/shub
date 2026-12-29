@@ -103,7 +103,17 @@ test('servers and watchers in the background do not hold the turn', () => {
 test('permission request carries tool and command summary', () => {
   const t = transition('working', 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'rm -rf  x\n' } });
   assert.equal(t?.status, 'needs-you');
-  assert.deepEqual(t?.pendingPermission, { tool: 'Bash', summary: 'rm -rf x' });
+  assert.deepEqual(t?.pendingPermission, { tool: 'Bash', summary: 'rm -rf x', command: 'rm -rf  x' });
+  const said = { command: 'ls', description: 'List the files' };
+  assert.deepEqual(
+    transition('working', 'PermissionRequest', { tool_name: 'Bash', tool_input: said })?.pendingPermission,
+    {
+      tool: 'Bash',
+      summary: 'ls',
+      description: 'List the files',
+      command: 'ls',
+    },
+  );
   assert.deepEqual(t?.notify, { kind: 'needsYou', text: 'Bash: rm -rf x' });
 });
 

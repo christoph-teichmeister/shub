@@ -533,7 +533,14 @@ export interface Session {
   /** Permission question waiting on the phone, if any. */
   /** `questions`: an AskUserQuestion's form for the phone (up to 4 questions of 2-9 options): option i is key i + 1,
    *  a multi-select takes the keys to toggle, then Right; the review step takes 1 to submit. */
-  pendingPermission?: { tool: string; summary: string; questions?: AskedQuestion[] } | null;
+  /** `description`: what the call says it does, in Claude's words; `command`: the whole command, path or address. */
+  pendingPermission?: {
+    tool: string;
+    summary: string;
+    description?: string;
+    command?: string;
+    questions?: AskedQuestion[];
+  } | null;
   /** What the session waits for, e.g. "Kai's answer on the MR". While set, a finished turn lands on "waiting"
    *  instead of "your-turn"; cleared by the user or by the session (`shub session ready`). */
   waitingFor?: string | null;

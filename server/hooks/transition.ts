@@ -80,6 +80,7 @@ export interface Transition {
 }
 
 const SUMMARY_MAX = 200;
+const COMMAND_MAX = 8_000;
 // The question form shows its texts in full; these only stop a huge payload from reaching the clients.
 const QUESTION_MAX = 4000;
 const LABEL_MAX = 500;
@@ -109,6 +110,15 @@ export function summarizeTool(input: unknown): string {
     if (typeof fields[key] === 'string') return truncate(fields[key]);
   }
   return truncate(JSON.stringify(input));
+}
+
+/** What a permission card shows beside the one-line summary: the call's own description and what it acts on. */
+function permissionDetail(input: unknown): { description?: string; command?: string } {
+  const fields = (input ?? {}) as Record<string, unknown>;
+  const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? cap(v.trim(), max) : undefined);
+  const description = text(fields.description, SUMMARY_MAX);
+  const command = text(fields.command ?? fields.file_path ?? fields.url, COMMAND_MAX);
+  return { ...(description && { description }), ...(command && { command }) };
 }
 
 /** AskUserQuestion: "Question? (A / B)", plus how many more follow. */
@@ -281,7 +291,9 @@ export function transition(
       const questions = tool === 'AskUserQuestion' ? askedQuestions(payload.tool_input) : undefined;
       return {
         status: 'needs-you',
-        pendingPermission: questions ? { tool, summary, questions } : { tool, summary },
+        pendingPermission: questions
+          ? { tool, summary, questions }
+          : { tool, summary, ...permissionDetail(payload.tool_input) },
         notify: {
           kind: 'needsYou',
           text: tool === 'AskUserQuestion' && summary ? summary : summary ? `${tool}: ${summary}` : tool,
