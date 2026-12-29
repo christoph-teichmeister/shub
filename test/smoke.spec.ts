@@ -4020,12 +4020,20 @@ for (const [device, size] of [
     await page.keyboard.type('pw');
     await expect.poll(() => typed.join('')).toContain('pw');
     await expect(panel.getByRole('link', { name: 'Open as tab' })).toHaveAttribute('href', '#/p/ai-portal/sh1');
-    // Hiding keeps the shell: nothing closes it, and it can be shown again.
-    await panel.getByRole('button', { name: 'Hide terminal, it keeps running' }).click();
+    // Minimizing keeps the shell: nothing closes it, and it can be shown again.
+    await panel.getByRole('button', { name: 'Minimize terminal, it keeps running' }).click();
     await expect(panel).toBeHidden();
     await page.getByRole('button', { name: 'Show Terminal 1' }).click();
     await expect(panel).toBeVisible();
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    await page.screenshot({ path: `test-results/bot-terminal-buttons-${device}.png` });
+    // Closing ends the shell and takes the panel with it.
+    await panel.getByRole('button', { name: 'Close terminal, ends the shell' }).click();
+    await expect(panel).toBeHidden();
+    await expect
+      .poll(() => calls.filter((c) => c.method === 'DELETE').map((c) => c.path))
+      .toEqual(['/api/sessions/sh1']);
+    await expect(page.getByRole('button', { name: 'Show Terminal 1' })).toBeHidden();
     expect(errors).toEqual([]);
   });
 }

@@ -1,8 +1,8 @@
-<!-- A session's shells inside a chat: one shown live above the composer, the others a line each. Hiding never ends
-     the shell, so a running command goes on; `exit` in it (or closing its tab) does. -->
+<!-- A session's shells inside a chat: one shown live above the composer, the others a line each. Minimizing never
+     ends the shell, so a running command goes on; close, `exit` in it or closing its tab does. -->
 <script lang="ts">
   import type { Session } from '../../../../../shared/api.ts';
-  import { sessionHref } from '../../stores/state.svelte.ts';
+  import { closeSession, sessionHref } from '../../stores/state.svelte.ts';
   import Button from '../Button/Button.svelte';
   import Icon from '../Icon/Icon.svelte';
   import IconButton from '../IconButton/IconButton.svelte';
@@ -34,7 +34,18 @@
       <span class="name">{open.name}</span>
       <span class="hint">exit ends it</span>
       <IconButton label="Open as tab" icon="open" tone="muted" href={sessionHref(open)} />
-      <IconButton label="Hide terminal, it keeps running" icon="close" tone="muted" onclick={() => (shown = null)} />
+      <IconButton
+        label="Minimize terminal, it keeps running"
+        icon="minus"
+        tone="muted"
+        onclick={() => (shown = null)}
+      />
+      <IconButton
+        label="Close terminal, ends the shell"
+        icon="close"
+        tone="muted"
+        onclick={() => closeSession(open.id)}
+      />
     </header>
     {#key open.id}
       <TerminalView sessionId={open.id} {accent} label={open.name} focused />
