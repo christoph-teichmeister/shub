@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { avatarUrl, readBot } from './files.ts';
+import { AVATAR_MAX, avatarUrl, readBot, tinted } from './files.ts';
+import { portraitFor } from './portrait.ts';
 import { reportsDir } from './heartbeat.ts';
 import { botProfile, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
 
@@ -125,4 +126,15 @@ test('an avatar is a small picture, shown as a data: URL only', () => {
   assert.throws(() => saveAvatar(bot(), 'image/png', Buffer.alloc(300_000)), { status: 413 });
   saveAvatar(bot(), 'image/svg+xml', Buffer.from('<svg/>'));
   assert.match(avatarUrl(bot())!, /^data:image\/svg\+xml;base64,/);
+});
+
+test('a new bot gets a portrait: the same id the same face, the colour tints its background', () => {
+  assert.equal(portraitFor('ada'), portraitFor('ada'));
+  assert.notEqual(portraitFor('ada'), portraitFor('bob'));
+  for (const id of ['a', 'ada', 'some-rather-long-bot-id-0123456789']) {
+    const svg = portraitFor(id);
+    assert.doesNotMatch(svg, /undefined|NaN/, id);
+    assert.notEqual(tinted(svg, '#000000'), svg, id);
+    assert.ok(Buffer.byteLength(svg) < AVATAR_MAX, id);
+  }
 });

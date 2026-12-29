@@ -24,6 +24,7 @@ import {
 import { HttpError } from '../api/router.ts';
 import { AVATAR_MAX, type BotFolder, COLOR, parseHours, SLUG } from './files.ts';
 import { readState, reportsDir } from './heartbeat.ts';
+import { portraitFor } from './portrait.ts';
 
 /** A longer file is neither shown nor editable: saving a cut-off text would lose the rest. */
 export const FILE_MAX = 200_000;
@@ -174,7 +175,7 @@ function validChecks(checks: unknown): BotCheckEdit[] {
   return out;
 }
 
-/** A new bot's folder: bot.json, bot.md and memory/. The id is the folder name, so nothing but a plain slug. */
+/** A new bot's folder: bot.json, bot.md, its portrait and memory/. The id is the folder name, so nothing but a plain slug. */
 export function createBot(dir: string, body: Partial<NewBot>, projects: { id: string; name: string }[]): string {
   const id = typeof body.id === 'string' ? body.id : '';
   const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -194,12 +195,13 @@ export function createBot(dir: string, body: Partial<NewBot>, projects: { id: st
   }
   mkdirSync(join(folder, 'memory'));
   if (role) write(join(folder, 'bot.md'), role + '\n');
+  write(join(folder, 'avatar.svg'), portraitFor(id));
   // The name reads better and travels between machines; the id when two projects share it.
   const unique = projects.filter((p) => p.name === project.name).length === 1;
   // Last: without bot.json the folder is no bot yet.
   write(
     join(folder, 'bot.json'),
-    JSON.stringify({ name, project: unique ? project.name : project.id }, null, 2) + '\n',
+    JSON.stringify({ name, project: unique ? project.name : project.id, avatar: 'avatar.svg' }, null, 2) + '\n',
   );
   return id;
 }

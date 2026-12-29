@@ -1,48 +1,50 @@
 // The sleep looks of a bot's SVG avatar, drawn into the picture: an <img> cannot be styled from outside.
-// They lean on the classes the animated avatars share (.breathe, .head, .lids) on a 64x64 canvas.
+// They lean on the classes the portraits share (server/bots/portrait.ts: .breathe, .head, .lids, .shut) on 64x64.
 
 export const NAPS = ['nap', 'doze', 'night'] as const;
 export type Nap = (typeof NAPS)[number];
 
-const STYLE = `.head{transform-origin:32px 43px}
-.breathe{animation:nap-breathe 5.5s ease-in-out infinite}
-@keyframes nap-breathe{45%{transform:translateY(-1.4px)}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}.z{opacity:1}.bubble{transform:scale(.8)}}`;
+// Pixel art: everything moves in whole cells (2 units) and jumps there, nothing rotates.
+const STYLE = `.breathe{animation:nap-breathe 5.5s steps(1) infinite}
+@keyframes nap-breathe{50%{transform:translateY(2px)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.z{opacity:1}}`;
 
-const z = (x: number, y: number, size: number, delay: number) =>
-  `<path class="z" style="animation-delay:${delay}s" d="M${x} ${y}h${size}l-${size} ${size}h${size}" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+const z = (x: number, y: number, delay: number) =>
+  `<path class="z" style="animation-delay:${delay}s" d="M${x} ${y}h8v2h-2v2h-2v2h4v2h-8v-2h2v-2h2v-2h-4z" fill="#fff"/>`;
 
-const star = (x: number, y: number, r: number, delay: number) =>
-  `<circle class="star" style="animation-delay:${delay}s" cx="${x}" cy="${y}" r="${r}" fill="#fff"/>`;
+const star = (x: number, y: number, delay: number) =>
+  `<path class="star" style="animation-delay:${delay}s" d="M${x} ${y}h2v2h2v2h-2v2h-2v-2h-2v-2h2z" fill="#fff"/>`;
 
 /** `css` for the avatar, `head` moves with its head, `front` lies over the whole picture. */
 const LOOKS: Record<Nap, { css: string; head: string; front: string }> = {
   // Rising z's.
   nap: {
-    css: `.head{animation:none;transform:rotate(7deg)}
-.z{opacity:0;animation:nap-rise 4.5s ease-out infinite;transform-box:fill-box;transform-origin:center}
-@keyframes nap-rise{0%{opacity:0;transform:translate(0,4px) scale(.5)}25%{opacity:1}75%{opacity:.8}100%{opacity:0;transform:translate(7px,-13px) scale(1.15)}}`,
+    css: `.head{animation:none;transform:translateY(2px)}
+.z{opacity:0;animation:nap-rise 4.5s steps(1) infinite}
+@keyframes nap-rise{0%{opacity:0}10%{opacity:1;transform:translate(0,0)}40%{opacity:1;transform:translate(2px,-4px)}70%{opacity:.7;transform:translate(4px,-8px)}90%{opacity:0}}`,
     head: '',
-    front: z(43, 27, 4, 0) + z(44, 26, 5, 1.5) + z(43, 27, 4.5, 3),
+    front: z(44, 20, 0) + z(46, 22, 1.5) + z(44, 24, 3),
   },
   // The head nods off and jerks back up, with a snore bubble.
   doze: {
-    css: `.head{animation:nap-doze 7s cubic-bezier(.5,0,.6,1) infinite}
-@keyframes nap-doze{0%{transform:translateY(0) rotate(0)}70%{transform:translateY(3.5px) rotate(11deg)}76%{transform:translateY(-.8px) rotate(-1deg)}82%,100%{transform:translateY(0) rotate(0)}}
-.bubble{transform-origin:34px 35px;animation:nap-snore 3.5s ease-in-out infinite}
-@keyframes nap-snore{0%,100%{transform:scale(.25)}55%{transform:scale(1)}}`,
-    head: '<g class="bubble"><circle cx="40" cy="40" r="6.5" fill="#dff4ff" fill-opacity=".55" stroke="#fff" stroke-width=".8"/><circle cx="38" cy="38" r="1.4" fill="#fff"/></g>',
+    css: `.head{animation:nap-doze 7s steps(1) infinite}
+@keyframes nap-doze{0%{transform:translateY(0)}35%{transform:translateY(2px)}65%{transform:translateY(4px)}80%{transform:translateY(0)}}
+.small{animation:nap-snore 3.5s steps(1) infinite}
+.big{opacity:0;animation:nap-swell 3.5s steps(1) infinite}
+@keyframes nap-snore{50%{opacity:0}}
+@keyframes nap-swell{50%{opacity:1}}`,
+    head: '<path class="small" d="M36 36h4v4h-4z" fill="#dff4ff"/><g class="big" fill="#dff4ff"><path d="M38 36h8v2h2v8h-2v2h-8v-2h-2v-8h2z" opacity=".8"/><path d="M40 38h2v2h-2z" fill="#fff"/></g>',
     front: '',
   },
   // Nightcap, moon and stars.
   night: {
-    css: `.head{animation:none;transform:rotate(5deg)}
-.star{animation:nap-twinkle 3s ease-in-out infinite}
+    css: `.head{animation:none;transform:translateY(2px)}
+.star{animation:nap-twinkle 3s steps(1) infinite}
 @keyframes nap-twinkle{50%{opacity:.2}}
-.pom{transform-origin:47px 14px;animation:nap-swing 5.5s ease-in-out infinite}
-@keyframes nap-swing{50%{transform:rotate(7deg)}}`,
-    head: '<path d="M15 21C17 8 27 4 36 6c9 2 12 6 13 12-4-4-7-4-9-2-6-3-17-2-25 5z" fill="#5566b8"/><path d="M15 21c8-7 19-8 25-5" fill="none" stroke="#f4f1ea" stroke-width="3.4" stroke-linecap="round"/><g class="pom"><circle cx="49" cy="19" r="3.6" fill="#f4f1ea"/></g>',
-    front: `<rect width="64" height="64" fill="#0f1650" opacity=".26"/><path d="M13 12a8 8 0 1 0 6 13a6.5 6.5 0 0 1-6-13z" fill="#ffe9a6"/>${star(55, 33, 1.3, 0)}${star(8, 34, 1, 1.1)}${star(54, 47, 0.9, 2)}`,
+.pom{animation:nap-swing 5.5s steps(1) infinite}
+@keyframes nap-swing{50%{transform:translateX(-2px)}}`,
+    head: '<path d="M22 6h16v2h6v4h4v4h-6v-2h-28v-4h4v-2h4z" fill="#5566b8"/><path d="M14 14h32v6h-32z" fill="#f4f1ea"/><path class="pom" d="M46 16h4v2h2v4h-2v2h-4v-2h-2v-4h2z" fill="#f4f1ea"/>',
+    front: `<path d="M0 0h64v64h-64z" fill="#0f1650" opacity=".26"/><path d="M10 12h6v2h-2v6h2v2h4v-2h2v4h-2v2h-8v-2h-2v-10h2z" fill="#ffe9a6"/>${star(54, 28, 0)}${star(8, 34, 1.1)}${star(54, 46, 2)}`,
   },
 };
 
@@ -53,22 +55,11 @@ export function napFor(seed: string): Nap {
   return NAPS[(hash >>> 0) % NAPS.length];
 }
 
-/** Closed eyes where the avatar's open ones are; art without the two eye whites just squeezes `.lids` shut. */
-function eyes(svg: string): { css: string; head: string } {
-  const lids = svg.indexOf('class="lids"');
-  if (lids < 0) return { css: '', head: '' };
-  const whites = [...svg.slice(lids).matchAll(/<ellipse cx="([\d.]+)" cy="([\d.]+)"/g)].slice(0, 2);
-  if (whites.length < 2) return { css: '.lids{animation:none;transform:scaleY(.08)}', head: '' };
-  return {
-    css: '.lids{display:none}',
-    head: whites
-      .map(
-        ([, x, y]) =>
-          `<path d="M${Number(x) - 3.5} ${Number(y) + 0.5}q3.5 3 7 0" fill="none" stroke="#241a20" stroke-width="1.5" stroke-linecap="round"/>`,
-      )
-      .join(''),
-  };
-}
+/** A portrait brings its closed eyes in `.shut`; other art just squeezes `.lids` shut. */
+const eyes = (svg: string): string =>
+  svg.includes('class="shut"')
+    ? '.lids{display:none}.shut{display:inline}'
+    : '.lids{animation:none;transform:scaleY(.08)}';
 
 /** The SVG (as a data URL) asleep; anything it cannot draw into stays as it is. */
 export function napping(avatar: string, nap: Nap): string {
@@ -79,7 +70,6 @@ export function napping(avatar: string, nap: Nap): string {
   const end = svg.lastIndexOf('</svg>');
   if (end < 0) return avatar;
   const look = LOOKS[nap];
-  const shut = eyes(svg);
-  const art = `<svg viewBox="0 0 64 64"><g class="breathe"><g class="head">${shut.head}${look.head}</g></g>${look.front}</svg>`;
-  return prefix + btoa(`${svg.slice(0, end)}${art}<style>${STYLE}${look.css}${shut.css}</style></svg>`);
+  const art = `<svg viewBox="0 0 64 64" shape-rendering="crispEdges"><g class="breathe"><g class="head">${look.head}</g></g>${look.front}</svg>`;
+  return prefix + btoa(`${svg.slice(0, end)}${art}<style>${STYLE}${look.css}${eyes(svg)}</style></svg>`);
 }

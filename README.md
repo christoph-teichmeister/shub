@@ -115,6 +115,7 @@ page leads there. A bot that is asleep shows its last chat; sending a message (o
 bot list keeps the sleeping ones at its end, under "Asleep". It wakes into a new chat, however it was woken: it has its memory and desk, reads how the old chat ended
 with your first message, and the sessions it started still report to it. The old conversation stays on disk.
 
+A new bot starts with a pixel portrait picked by its id (32 cells: keep your own on that grid, or show it at any size if it is smooth art).
 An SVG avatar may move: its own CSS animations run (switch them off under `prefers-reduced-motion`), and while the bot
 works it can show that with an empty `<g id="working"/>` before the drawing and `#working:target ~ …` rules.
 While it sleeps, shub draws one of three looks into the picture (closed eyes, rising z's; nodding off; nightcap), a
