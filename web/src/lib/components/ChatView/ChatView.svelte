@@ -750,16 +750,26 @@
             items.slice(0, i).findLast((x) => x.role !== 'tools' && x.role !== 'event')?.role !== 'assistant'}
           <!-- The bot's reply to a message: nothing when no loaded one has those words. -->
           {@const from = m.quote ? quotedFrom(plain(m.quote), i) : undefined}
+          <!-- What the bot sent another one, tinted like that bot's own messages. -->
+          {@const peer = m.to ? app.bots.find((b) => b.slug === m.to) : undefined}
           <div class="row" class:fresh={arrived.has(m.id)} class:paged={paged.has(m.id)}>
             {#if first}{@render face()}{:else}<span class="gap"></span>{/if}
             <div
               class="assistant"
+              class:told={!!m.to}
+              style:--sender={peer && (peer.color || (peer.avatar && tints.get(peer.avatar)))}
               class:flash={flash === m.id}
               class:reacted={reactions[m.id]}
               data-id={m.id}
               {@attach swipe(m.text)}
               {@attach hold(m.id)}
             >
+              {#if m.to}
+                <span class="sender">
+                  {#if peer?.avatar}<img src={peer.avatar} alt="" onload={tint} />{/if}
+                  to {peer?.name ?? m.to}
+                </span>
+              {/if}
               {#if from}
                 {@const quote = quoteOf(bodyOf(from))}
                 <button type="button" class="quote" onclick={() => jump(quote, i)}>{quote}</button>
@@ -1425,6 +1435,21 @@
     align-self: flex-start;
     background: color-mix(in srgb, var(--sender, var(--raised)) 18%, var(--raised));
     color: inherit;
+  }
+
+  .list .row .assistant.told {
+    background: color-mix(in srgb, var(--sender, var(--raised)) 18%, var(--raised));
+  }
+
+  .told .sender {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .told .sender img {
+    width: 1.25em;
+    height: 1.25em;
   }
 
   .gap {

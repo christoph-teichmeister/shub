@@ -1270,8 +1270,8 @@ export type ChatMessage =
   // from: the bot that sent it with `shub bot tell`; images: paths of the pictures sent along; queued: typed while Claude worked, taken in mid-turn
   // at: when the transcript line was written (ISO)
   | { id: string; role: 'user'; text: string; images?: string[]; queued?: true; at?: string; from?: string }
-  // quote: words of the earlier message a bot replies to
-  | { id: string; role: 'assistant'; text: string; at?: string; quote?: string }
+  // quote: words of the earlier message a bot replies to; to: the folder name of the bot it sent this with `shub bot tell`
+  | { id: string; role: 'assistant'; text: string; at?: string; quote?: string; to?: string }
   // The bot's emoji on the last user message before it, or on the one `quote` is from. Never a bubble of its own.
   | { id: string; role: 'reaction'; emoji: string; quote?: string }
   // Something Claude Code told Claude, not the user: a background task ended or a monitor saw something.
