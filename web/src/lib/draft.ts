@@ -22,7 +22,7 @@ export interface Item {
 export type Block =
   | { kind: 'heading'; level: number; text: Span[] }
   | { kind: 'p'; text: Span[] }
-  | { kind: 'quote'; text: Span[] }
+  | { kind: 'quote'; blocks: Block[] }
   | { kind: 'code'; text: string; lang: string }
   | { kind: 'list'; ordered: boolean; items: Item[] }
   | { kind: 'table'; align: Align[]; head: Span[][]; rows: Span[][][] }
@@ -67,7 +67,8 @@ function tableAlign(head: string, rule = ''): Align[] | null {
   );
 }
 
-export function parseDraft(md: string): Block[] {
+/** `first`: the source line `md` starts at (inside a quote). */
+export function parseDraft(md: string, first = 0): Block[] {
   const blocks: Block[] = [];
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   for (let i = 0; i < lines.length; i++) {
@@ -95,16 +96,19 @@ export function parseDraft(md: string): Block[] {
     else if (heading) blocks.push({ kind: 'heading', level: heading[1].length, text: spans(heading[2]) });
     else if (/^([-*_])(\s*\1){2,}$/.test(line)) blocks.push({ kind: 'rule' });
     else if (line.startsWith('>')) {
-      const text = spans(line.replace(/^>\s?/, ''));
-      if (last?.kind === 'quote') last.text.push({ text: ' ' }, ...text);
-      else blocks.push({ kind: 'quote', text });
+      // The whole run of ">" lines is a document of its own.
+      const start = i;
+      const inner = [];
+      for (; lines[i]?.trim().startsWith('>'); i++) inner.push(lines[i].trimStart().replace(/^> ?/, ''));
+      i--;
+      blocks.push({ kind: 'quote', blocks: parseDraft(inner.join('\n'), first + start) });
     } else if (item) {
       const ordered = /\d/.test(item[2]);
       const task = /^\[([ xX])\]\s+(.*)$/.exec(item[3]);
       const next: Item = {
         text: spans(task ? task[2] : item[3]),
         depth: Math.min(3, Math.floor(item[1].replace(/\t/g, '  ').length / 2)),
-        ...(task && { checked: task[1] !== ' ', line: i }),
+        ...(task && { checked: task[1] !== ' ', line: first + i }),
       };
       if (last?.kind === 'list' && last.ordered === ordered) last.items.push(next);
       else blocks.push({ kind: 'list', ordered, items: [next] });
@@ -118,7 +122,7 @@ export function parseDraft(md: string): Block[] {
 /** Flips the box of the task line `line` (0-based); anything that is not a task line comes back unchanged. */
 export function toggleTask(md: string, line: number): string {
   const lines = md.split('\n');
-  const m = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s)/.exec(lines[line] ?? '');
+  const m = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s)/.exec(lines[line] ?? '');
   if (!m) return md;
   lines[line] = m[1] + (m[2] === ' ' ? 'x' : ' ') + lines[line].slice(m[0].length - 2);
   return lines.join('\n');
