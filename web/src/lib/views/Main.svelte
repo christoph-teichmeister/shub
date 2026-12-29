@@ -435,7 +435,8 @@
   <BotBar
     {report}
     unread={bot?.unread}
-    onseen={(at) => void openedChat(s.bot!, at)}
+    marked={bot?.marked}
+    onseen={(at, mark) => void openedChat(s.bot!, at, mark)}
     onread={() => void readReport(s.bot!, report!.at)}
     terminal={botTerminals[s.id]}
     onview={() => (botTerminals[s.id] = !botTerminals[s.id])}

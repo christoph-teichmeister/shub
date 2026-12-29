@@ -561,6 +561,7 @@ export function create(
             color: b.color,
             report: readState(ctx.paths.stateDir, b.slug).report,
             unread: readState(ctx.paths.stateDir, b.slug).unread,
+            marked: readState(ctx.paths.stateDir, b.slug).marked,
             last: lastOf(b.slug),
             decisions: openCount(deskOf(b.slug, b.dir)),
             sessionIds: services.sessions.idsOfBot(b.slug),
@@ -600,14 +601,24 @@ export function create(
           // Only what the user saw: a report that arrived meanwhile stays.
           const report = state.report && state.report.at === req.query.get('at');
           const unread = state.unread && state.unread === req.query.get('unread');
-          if (report || unread) {
+          const marked = state.marked && state.marked === req.query.get('marked');
+          if (report || unread || marked) {
             writeState(ctx.paths.stateDir, slug, {
               ...state,
               report: report ? undefined : state.report,
               unread: unread ? undefined : state.unread,
+              marked: marked ? undefined : state.marked,
             });
             changed();
           }
+          return { ok: true };
+        });
+        router.add(ROUTES.botUnread, (req) => {
+          requireUser(req.caller);
+          const { slug } = bot(req.params.slug);
+          const state = readState(ctx.paths.stateDir, slug);
+          writeState(ctx.paths.stateDir, slug, { ...state, marked: new Date().toISOString() });
+          changed();
           return { ok: true };
         });
         // The user only, reading too: asks may quote what others wrote.

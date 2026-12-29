@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from '../Button/Button.svelte';
 
   interface Props {
@@ -10,13 +11,17 @@
     onread?: () => void;
     /** `Bot.unread`: this bar is only there while the chat is open, so it counts as seen once visible. */
     unread?: string;
-    onseen?: (unread: string) => void;
+    /** `Bot.marked`: seen only if it was there when the chat was opened, so marking the open chat sticks. */
+    marked?: string;
+    onseen?: (unread?: string, marked?: string) => void;
   }
-  let { onview, terminal = false, report, onread, unread, onseen }: Props = $props();
+  let { onview, terminal = false, report, onread, unread, marked, onseen }: Props = $props();
+
+  const opened = untrack(() => marked);
 
   let visibility = $state<DocumentVisibilityState>('visible');
   $effect(() => {
-    if (unread && visibility === 'visible') onseen?.(unread);
+    if ((unread || opened) && visibility === 'visible') onseen?.(unread, opened);
   });
 </script>
 

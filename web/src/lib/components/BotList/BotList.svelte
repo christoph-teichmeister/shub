@@ -28,13 +28,13 @@
       <button
         type="button"
         class="bot {state}"
-        class:unread={bot.unread}
+        class:unread={bot.unread || bot.marked}
         onclick={() => onopen(bot)}
         oncontextmenu={onmenu ? (e) => (e.preventDefault(), onmenu(bot, { x: e.clientX, y: e.clientY })) : undefined}
         {@attach longPress((at) => onmenu?.(bot, at))}
         aria-current={bot.slug === selected ? 'page' : undefined}
       >
-        {#if bot.unread}<span class="dot" role="img" aria-label="Unread messages"></span>{/if}
+        {#if bot.unread || bot.marked}<span class="dot" role="img" aria-label="Unread messages"></span>{/if}
         {#if bot.avatar}<img src={avatarSrc(bot.avatar, look ?? '')} alt="" />{:else}<span class="fallback"
             ><Icon name="sparkle" /></span
           >{/if}

@@ -404,7 +404,8 @@
         <BotBar
           {report}
           unread={bot?.unread}
-          onseen={(at) => void openedChat(open.bot!, at)}
+          marked={bot?.marked}
+          onseen={(at, mark) => void openedChat(open.bot!, at, mark)}
           onread={() => void readReport(open.bot!, report!.at)}
         />
         <BotPrompts slug={open.bot} />

@@ -2592,6 +2592,31 @@ test('an unread bot message is marked until its chat is opened', async ({ page }
   await expect.poll(() => calls.some((c) => c.path.startsWith('/api/bots/ada/seen'))).toBe(true);
 });
 
+test('a chat marked unread stays marked while open, until it is opened again', async ({ page }) => {
+  const bot = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const awake = { ...session, id: 'b1', name: 'Ada', status: 'your-turn', bot: 'ada' };
+  let marked: string | undefined;
+  const { calls } = await mockApi(page, {
+    '/api/sessions': [awake],
+    'POST /api/bots/ada/wake': { status: 200, json: awake },
+    '/api/bots/ada/desk': { desk: null },
+  });
+  await page.route('**/api/bots', (r) => r.fulfill({ json: [{ ...bot, marked }] }));
+  await page.route('**/api/bots/ada/unread', (r) => {
+    marked = '2026-01-01T00:00:00.000Z';
+    return r.fulfill({ json: { ok: true } });
+  });
+  const seen = () => calls.filter((c) => c.path.startsWith('/api/bots/ada/seen')).length;
+  await page.goto('/#/bot/ada');
+  await page.getByRole('button', { name: 'Ada menu' }).click();
+  await page.getByRole('menuitem', { name: 'Mark as unread' }).click();
+  // The mocks send no event: the reload both fetches the mark and opens the chat again.
+  await expect.poll(() => marked).toBeTruthy();
+  expect(seen()).toBe(0);
+  await page.reload();
+  await expect.poll(seen).toBeGreaterThan(0);
+});
+
 for (const [device, size] of [
   ['desktop', { width: 1280, height: 860 }],
   ['phone', { width: 390, height: 844 }],
@@ -3839,7 +3864,7 @@ test.describe('bot list on a touch screen', () => {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
     const menu = page.getByRole('menu', { name: 'Ada menu' });
-    await expect(menu.getByRole('menuitem')).toHaveText(['Wake', 'Open profile']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Wake', 'Open profile', 'Mark as unread']);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await page.screenshot({ path: 'test-results/bot-menu-longpress.png' });
     await expect(page).toHaveURL(/#\/bots$/);
