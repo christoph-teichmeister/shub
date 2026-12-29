@@ -59,16 +59,18 @@ test('a sleeping bot keeps one look per sleep, drawn into its picture', () => {
   assert.deepEqual([...looks].sort(), [...NAPS].sort());
   assert.equal(botLook(bot, [session({})]), '');
 
-  // Umlauts stay whole; open eyes give way to closed ones where the eye whites are.
-  const art =
-    '<svg><title>Müde</title><g class="lids"><ellipse cx="25.6" cy="29.5"/><ellipse cx="38.4" cy="29.5"/></g></svg>';
-  for (const nap of NAPS) {
-    const src = avatarSrc(`data:image/svg+xml;base64,${Buffer.from(art).toString('base64')}`, nap);
-    const svg = Buffer.from(src.split(',')[1], 'base64').toString('utf8');
-    assert.match(svg, /<title>Müde<\/title>/);
-    assert.match(svg, /M22\.1 30q/);
-    assert.match(svg, /\.lids\{display:none\}<\/style><\/svg>$/);
-  }
+  // Umlauts stay whole; a portrait's open eyes give way to its closed ones, other art squeezes them shut.
+  for (const [eyes, css] of [
+    ['<g class="lids"/><g class="shut"/>', /\.lids\{display:none\}\.shut\{display:inline\}<\/style><\/svg>$/],
+    ['<g class="lids"/>', /\.lids\{animation:none;transform:scaleY\(\.08\)\}<\/style><\/svg>$/],
+  ] as const)
+    for (const nap of NAPS) {
+      const art = Buffer.from(`<svg><title>Müde</title>${eyes}</svg>`).toString('base64');
+      const src = avatarSrc(`data:image/svg+xml;base64,${art}`, nap);
+      const svg = Buffer.from(src.split(',')[1]!, 'base64').toString('utf8');
+      assert.match(svg, /<title>Müde<\/title>/);
+      assert.match(svg, css);
+    }
 });
 
 test('a bot shows what its own session and its crew wait on, nobody else', () => {

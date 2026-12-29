@@ -386,7 +386,7 @@
   }
 
   .head {
-    --bot-size: var(--size-control-lg);
+    --bot-size: var(--size-tile-lg);
 
     display: flex;
     align-items: center;

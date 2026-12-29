@@ -128,17 +128,14 @@
     <p class="muted">The desk is empty: the bot writes desk.md on its next run. Ask for one in the chat to start.</p>
   {:else}
     <div class="stage">
-      <div class="scene">
-        <p class="bubble">{open ? 'Nichts blockiert. Die Zettel haben Zeit.' : 'Alles abgelegt. Nichts wartet.'}</p>
-        <BotAvatar {bot} />
-      </div>
+      <BotAvatar {bot} />
+      <p class="bubble">{open ? 'Nichts blockiert. Die Zettel haben Zeit.' : 'Alles abgelegt. Nichts wartet.'}</p>
       <div class="table" role="group" aria-label="Ablagen">
         {#each trays as t (t.id)}
           <button type="button" class="tray" aria-pressed={tray === t.id} onclick={() => (tray = t.id)}>
             <span class="stack" aria-hidden="true">
               {#each { length: Math.min(t.count, 4) }, i (i)}<span class="sheet"></span>{/each}
             </span>
-            <span class="crate" aria-hidden="true"></span>
             <span class="tag">{t.name} · {t.count}</span>
           </button>
         {/each}
@@ -286,36 +283,46 @@
     min-width: 0;
   }
 
+  /* The head stays flat: the figure stands beside its bubble and trays, not above them. */
   .stage {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: end;
+    column-gap: var(--space-1);
+    padding: var(--space-1-5) var(--space-1) 0 var(--space-1-5);
     background: var(--raised);
+
+    /* Twice the portrait's 32 cells, and square: the desk has no round corners. */
+    --bot-size: calc(2 * var(--size-tile-lg));
   }
 
-  .scene {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-6) 0 var(--space-3);
+  .stage :global(.bot-avatar) {
+    grid-row: 1 / span 2;
+    align-self: center;
+    margin-bottom: var(--space-2);
+  }
 
-    --bot-size: var(--size-phone-key);
+  .stage :global(.face) {
+    border-radius: 0;
   }
 
   .bubble {
-    margin-bottom: var(--space-2);
-    padding: var(--space-2) var(--space-2-5);
+    justify-self: start;
+    margin-bottom: var(--space-1-5);
+    padding: var(--space-0-5) var(--space-1-5);
     background: var(--fg);
     color: var(--bg);
     box-shadow: var(--pixel) var(--pixel) 0 var(--primary);
-    font-size: var(--text-md);
+    font-size: var(--text-sm);
   }
 
   .table {
     display: flex;
-    gap: var(--space-1);
-    padding: var(--space-2);
+    gap: var(--space-0-5);
+    padding: var(--space-0-5) 0 0;
     background: var(--desk-wood);
-    border-top: var(--space-1-5) solid var(--desk-wood-light);
-    border-bottom: var(--space-2-5) solid var(--desk-wood-dark);
+    border-top: var(--space-1) solid var(--desk-wood-light);
+    border-bottom: var(--space-1-5) solid var(--desk-wood-dark);
   }
 
   .tray {
@@ -325,8 +332,9 @@
     align-items: center;
     justify-content: flex-end;
     min-width: 0;
-    padding: var(--space-1);
-    border: var(--pixel) dashed transparent;
+    min-height: var(--size-touch);
+    padding: 0;
+    border: var(--space-0-5) dashed transparent;
     background: none;
     cursor: pointer;
   }
@@ -340,15 +348,15 @@
     flex-direction: column-reverse;
     align-items: center;
     width: 100%;
-    min-height: var(--size-control-lg);
+    min-height: var(--space-3);
   }
 
   /* A sheet seen from the edge: paper with a line of writing. */
   .sheet {
     width: 70%;
-    height: var(--space-2);
-    margin-top: var(--space-0-5);
-    border-bottom: var(--pixel) solid var(--desk-ink);
+    height: var(--space-1);
+    margin-top: var(--hairline);
+    border-bottom: var(--hairline) solid var(--desk-ink);
     background: var(--desk-paper);
     transition: translate var(--duration-fast) steps(3);
   }
@@ -361,21 +369,13 @@
     translate: calc(-1 * var(--space-1)) calc(-1 * var(--space-0-5));
   }
 
-  .crate {
-    width: 90%;
-    height: var(--space-3);
-    border: var(--pixel) solid var(--desk-wood-dark);
-    border-top: 0;
-    background: var(--desk-wood-light);
-  }
-
   .tag {
     max-width: 100%;
-    margin-top: var(--space-1);
-    padding: var(--space-0-5) var(--space-1);
+    margin-top: var(--space-0-5);
+    padding: 0 var(--space-0-5);
     background: var(--brand-on-tile);
     color: var(--on-stage);
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
     white-space: nowrap;
     font-weight: var(--weight-semibold);
   }
