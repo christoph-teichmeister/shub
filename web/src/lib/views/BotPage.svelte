@@ -14,7 +14,6 @@
 
 <script lang="ts">
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
-  import { DESK_RUNS, type DeskRun } from '../../../../shared/chat.ts';
   import { botLook, botState, chatBot } from '../bots.ts';
   import BotBar from '../components/BotBar/BotBar.svelte';
   import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
@@ -40,12 +39,11 @@
     openedChat,
     openOtherChat,
     readReport,
-    resumeRefused,
     startSession,
     ui,
     upsert,
   } from '../stores/state.svelte.ts';
-  import { toast, toastError } from '../stores/toasts.svelte.ts';
+  import { toastError } from '../stores/toasts.svelte.ts';
   import { store } from '../stored.ts';
   import BotDesk from './BotDesk.svelte';
   import BotMenu from './BotMenu.svelte';
@@ -135,20 +133,6 @@
     waking = false;
   }
 
-  let running = $state(false);
-  /** One of the two fixed requests into the chat; the server wakes a sleeping bot for it. */
-  async function run(which: DeskRun) {
-    running = true;
-    try {
-      await api('botTell', { params: { slug }, body: { run: which } });
-      toast(`Sent to ${bot?.name ?? 'the bot'}`);
-      await loadBots();
-    } catch (err) {
-      resumeRefused(err, bot?.elsewhere ? undefined : botSession(slug));
-    }
-    running = false;
-  }
-
   async function sendFirst(e: SubmitEvent) {
     e.preventDefault();
     const message = first.trim();
@@ -168,7 +152,7 @@
 
 <svelte:window onkeydowncapture={onkeydown} />
 
-{#snippet desk()}{#key slug}<BotDesk {slug} onexplain={() => (deskOpen = false)} />{/key}{/snippet}
+{#snippet desk()}{#key slug}<BotDesk {slug} onchat={() => (deskOpen = false)} />{/key}{/snippet}
 
 <div class="bot-page nav-page" class:columns={!narrow} bind:clientWidth={width}>
   <section class="middle" aria-label="Chat">
@@ -208,14 +192,6 @@
       {/if}
     </header>
     {#if ui.phone}<ConnectionBanner />{/if}
-    {#if bot}
-      <div class="runs">
-        {#each Object.entries(DESK_RUNS) as [id, r] (id)}
-          <Button size={ui.phone ? 'md' : 'sm'} disabled={running} onclick={() => run(id as DeskRun)}>{r.label}</Button>
-        {/each}
-      </div>
-    {/if}
-
     {#key slug}
       {#if !app.ready}
         <p class="muted">Loading…</p>
@@ -339,15 +315,6 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-  }
-
-  .runs {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--space-2);
-    padding: var(--space-1-5) var(--space-3);
-    border-bottom: var(--hairline) solid var(--line);
   }
 
   .bar {

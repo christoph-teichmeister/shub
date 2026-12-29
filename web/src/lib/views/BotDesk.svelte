@@ -2,6 +2,7 @@
      what desk.md holds (parked there, nothing waits on it), then the sessions it started. -->
 <script lang="ts">
   import type { BotDesk } from '../../../../shared/api.ts';
+  import { DESK_RUNS, type DeskRun } from '../../../../shared/chat.ts';
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
   import Button from '../components/Button/Button.svelte';
   import Preview from '../components/NotesPanel/Preview.svelte';
@@ -17,11 +18,12 @@
     resumeRefused,
     rolledUp,
     sessionHref,
+    ui,
   } from '../stores/state.svelte.ts';
   import { toast, toastError } from '../stores/toasts.svelte.ts';
 
-  // onexplain: the answer comes in the chat, so whatever covers it has to go.
-  let { slug, onexplain }: { slug: string; onexplain?: () => void } = $props();
+  // onchat: the answer comes in the chat, so whatever covers it has to go.
+  let { slug, onchat }: { slug: string; onchat?: () => void } = $props();
 
   const bot = $derived(app.bots.find((b) => b.slug === slug));
   // What the bot's sessions started: earlier ones count too, their crew keeps running after they are closed.
@@ -116,10 +118,25 @@
     }
   }
   const explain = (card: { question: string } | { todo: string }) =>
-    tell({ ...card, choice: 'explain' }, () => onexplain?.());
+    tell({ ...card, choice: 'explain' }, () => onchat?.());
   const park = (todo: string, choice: 'later' | 'back') => tell({ todo, choice });
   const settle = (ask: string) => tell({ ask, choice: 'done' });
-  const explainAsk = (ask: string) => tell({ ask, choice: 'explain' }, () => onexplain?.());
+  const explainAsk = (ask: string) => tell({ ask, choice: 'explain' }, () => onchat?.());
+
+  let running = $state(false);
+  /** One of the two fixed requests into the chat; the server wakes a sleeping bot for it. */
+  async function run(which: DeskRun) {
+    running = true;
+    try {
+      await api('botTell', { params: { slug }, body: { run: which } });
+      toast(`Sent to ${bot?.name ?? 'the bot'}`);
+      onchat?.();
+      await loadBots();
+    } catch (err) {
+      resumeRefused(err, bot?.elsewhere ? undefined : botSession(slug));
+    }
+    running = false;
+  }
 
   const when = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
 </script>
@@ -307,10 +324,19 @@
   {/if}
   {#if desk?.updated}<span class="muted">Updated: {desk.updated}</span>{/if}
 </div>
+<!-- Outside the scroller: always in sight, and it covers no entry. -->
+{#if bot}
+  <div class="runs">
+    {#each Object.entries(DESK_RUNS) as [id, r] (id)}
+      <Button size={ui.phone ? 'md' : 'sm'} disabled={running} onclick={() => run(id as DeskRun)}>{r.label}</Button>
+    {/each}
+  </div>
+{/if}
 
 <style>
   .desk {
-    height: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -320,6 +346,16 @@
 
   .desk > * {
     flex: none;
+  }
+
+  .runs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding: var(--space-1-5) var(--space-3);
+    padding-bottom: max(var(--space-1-5), env(safe-area-inset-bottom));
+    border-top: var(--hairline) solid var(--line);
   }
 
   .choices {
