@@ -207,7 +207,7 @@ export class NotifyService implements Notify {
   }
 
   needsYou(session: Session, text: string): void {
-    // One notification for a crew's question, in the bot's name; the bot itself is told and says so in its chat.
+    // One notification for a crew's question, in the bot's name; its chat shows the card, or the bot is told.
     const crew = this.#crewOf(session);
     if (crew) this.#ctx.bus.emit({ type: 'session.asks', sessionId: session.id, bot: crew, text });
     if (this.#services.breaks?.locked()) return;

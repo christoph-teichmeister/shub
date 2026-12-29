@@ -78,6 +78,8 @@
       <p class="text">This question can't be answered here: open the session and answer in the terminal.</p>
     {:else}
       <p class="title">{title}</p>
+      {#if pending?.summary}<p class="text short">{pending.summary}</p>{/if}
+      {#if dialog?.blocksIn}<p class="title">Claude Code declines it by itself in {dialog.blocksIn}.</p>{/if}
       <details>
         <summary>Show the command</summary>
         {#if whole}<pre class="text">{whole}</pre>{/if}
@@ -133,6 +135,12 @@
     font-size: var(--text-sm);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  .short {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .title {

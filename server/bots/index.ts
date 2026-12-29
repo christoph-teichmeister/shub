@@ -184,9 +184,9 @@ export function create(
     if (!questions || waking.has(slug) || session?.booting || session?.pendingPermission) return;
     owed.delete(slug);
     const all = services.sessions.list();
-    // Answered meanwhile: nothing to tell.
+    // Answered meanwhile: nothing to tell. A permission dialog or question is a card in the bot's chat already.
     const open = [...questions].flatMap(([id, text]) => {
-      const crew = all.find((s) => s.id === id && s.status === 'needs-you');
+      const crew = all.find((s) => s.id === id && s.status === 'needs-you' && !s.pendingPermission);
       // One line, quoted: the text is the crew's, not an instruction to the bot.
       return crew ? [`- ${crew.name} (${id}): ${JSON.stringify(preview(text))}`] : [];
     });

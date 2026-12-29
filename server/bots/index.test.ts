@@ -346,6 +346,13 @@ test('a crew question is told to the bot once, held while the bot cannot take it
   turn(bot, 'your-turn');
   await settle();
   assert.equal(told().length, 1);
+
+  // A permission dialog is a card in the bot's chat: nothing for the bot to say.
+  crew.status = 'needs-you';
+  crew.pendingPermission = { tool: 'Bash' } as Session['pendingPermission'];
+  ask();
+  await settle();
+  assert.equal(told().length, 1);
 });
 
 test('a crew question wakes a sleeping bot', async () => {

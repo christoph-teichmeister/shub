@@ -2936,6 +2936,7 @@ test('a bot chat answers the permission dialog of a crew session', async ({ page
       { key: '1', label: 'Yes' },
       { key: '2', label: 'No' },
     ],
+    blocksIn: '1:57',
   };
   const { errors, calls } = await mockApi(page, {
     '/api/bots': [bot],
@@ -2950,6 +2951,8 @@ test('a bot chat answers the permission dialog of a crew session', async ({ page
   const card = page.getByRole('region', { name: 'Deploy helper needs you' });
   // In words first; the command only on demand.
   await expect(card.getByText('Deploys the demo site', { exact: true })).toBeVisible();
+  await expect(card.getByText('deploy.sh', { exact: true })).toBeVisible();
+  await expect(card.getByText('declines it by itself in 1:57')).toBeVisible();
   await expect(card.getByText('Do you want to proceed?')).toBeHidden();
   await expect(card.getByRole('link', { name: 'Open session' })).toBeVisible();
   await card.getByText('Show the command').click();

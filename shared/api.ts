@@ -501,6 +501,8 @@ export interface BotProfile {
 export interface PermissionDialog {
   text: string;
   options: { key: string; label: string }[];
+  /** Claude Code declines it by itself when this time ("1:57") is up. */
+  blocksIn?: string;
 }
 
 export interface Session {
