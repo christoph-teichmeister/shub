@@ -53,6 +53,19 @@ export function takeReactions(text: string): {
   return { text: isSilent(rest) ? '' : rest.trim(), reactions, ...(replyTo && { quote: replyTo }) };
 }
 
+/**
+ * The turn Claude Code injects when a background task ends or a monitor reports: its summary and how it ended. Also
+ * typed as a user line in the transcript and sent to the UserPromptSubmit hook, but nobody wrote it.
+ */
+export function takeTaskNotification(text: string): { text: string; status?: string } | undefined {
+  if (!text.startsWith('<task-notification>') || !text.endsWith('</task-notification>')) return;
+  // Only the tags before <result>: an agent's answer may hold anything.
+  const head = text.split('<result>')[0];
+  const tag = (name: string) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(head)?.[1].trim();
+  const status = tag('status');
+  return { text: tag('summary') || 'Background task', ...(status && { status }) };
+}
+
 /** The tag around the turn that tells a bot about a reaction: never shown in the chat. */
 export const REACTION_TAG = 'shub-reaction';
 

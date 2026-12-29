@@ -6,7 +6,7 @@
 // command wrappers (`<command-name>`, `<local-command-stdout>`); a prompt like "<div> breaks" is real.
 import { closeSync, openSync, readSync, statSync, watch, type FSWatcher } from 'node:fs';
 import type { ChatDelta, ChatMessage } from '../../shared/api.ts';
-import { prependChat, takeBotMessage, takeReactions } from '../../shared/chat.ts';
+import { prependChat, takeBotMessage, takeReactions, takeTaskNotification } from '../../shared/chat.ts';
 
 // Transcripts carry big non-message lines (attachments, request logs): 512 KB lost the first prompt of a new chat.
 const TAIL = 2 * 1024 * 1024;
@@ -21,7 +21,9 @@ const SUMMARY_MAX = 120;
 const RESULT_MAX = 2000;
 /** Wrapper tags Claude Code puts around commands and injected context; any other prompt starting with "<" is real. */
 const WRAPPER =
-  /^<(shub-reaction|command-name|command-message|command-args|local-command-stdout|local-command-stderr|system-reminder)\b/;
+  /^<(shub-reaction|command-name|command-message|command-args|local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|system-reminder)\b/;
+/** A `!` command the user ran at the prompt. */
+const BASH_INPUT = /^<bash-input>([\s\S]*)<\/bash-input>$/;
 /**
  * A prompt without the `<pasted_content id="…">` lines Claude Code puts around long pasted input; the pasted text
  * stays. Only a pair with the same id counts, so a prompt that mentions the tag keeps it.
@@ -102,9 +104,16 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
       const id = `${entry.uuid}:${i}`;
       if (b.type === 'text' && typeof b.text === 'string') {
         const raw = (entry.type === 'user' ? unwrapPaste(b.text) : b.text).trim();
+        const event = entry.type === 'user' ? takeTaskNotification(raw) : undefined;
+        if (event) {
+          out.push({ id, role: 'event', ...event, ...(at && { at }) });
+          return;
+        }
         const bot = entry.type === 'user' ? takeBotMessage(raw) : undefined;
         const { text, reactions, quote } =
-          entry.type === 'assistant' ? takeReactions(raw) : { text: bot?.text ?? raw, reactions: [], quote: undefined };
+          entry.type === 'assistant'
+            ? takeReactions(raw)
+            : { text: bot?.text ?? raw.replace(BASH_INPUT, '!$1'), reactions: [], quote: undefined };
         if (text && !(entry.type === 'user' && WRAPPER.test(text)))
           out.push({
             id,

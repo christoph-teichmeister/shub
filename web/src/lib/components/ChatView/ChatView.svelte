@@ -643,7 +643,12 @@
   >
     <div class="feed" {@attach follow}>
       {#each items as m, i (m.id)}
-        {#if m.role === 'user'}
+        {#if m.role === 'event'}
+          <p class="event" class:failed={m.status === 'failed'} class:paged={paged.has(m.id)}>
+            {#if m.status}<span class="how">{m.status}</span>{/if}
+            {m.text}
+          </p>
+        {:else if m.role === 'user'}
           {@const body = unquoted(m.text)}
           <div
             class="user"
@@ -671,7 +676,8 @@
           </div>
         {:else if m.role === 'assistant' && bot}
           <!-- The avatar once per turn: at the first message after yours. -->
-          {@const first = items.slice(0, i).findLast((x) => x.role !== 'tools')?.role !== 'assistant'}
+          {@const first =
+            items.slice(0, i).findLast((x) => x.role !== 'tools' && x.role !== 'event')?.role !== 'assistant'}
           <!-- The bot's reply to a message: nothing when no loaded one has those words. -->
           {@const from = m.quote ? quotedFrom(plain(m.quote), i) : undefined}
           <div class="row" class:fresh={arrived.has(m.id)} class:paged={paged.has(m.id)}>
@@ -942,6 +948,26 @@
     transition:
       margin-bottom var(--duration-base) var(--ease-standard),
       translate var(--duration-fast) var(--ease-standard);
+  }
+
+  /* Claude Code's own news: a quiet line between the messages, never a bubble. */
+  .event {
+    align-self: center;
+    max-width: 100%;
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-align: center;
+    color: var(--fg-2);
+    font-size: var(--text-sm);
+  }
+
+  .event .how {
+    margin-right: var(--space-1);
+    font-weight: 600;
+  }
+
+  .event.failed {
+    color: var(--danger);
   }
 
   .paged {
