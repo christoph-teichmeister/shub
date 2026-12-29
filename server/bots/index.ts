@@ -225,16 +225,15 @@ export function create(
   /** A to-do the user files for themselves: straight into desk.md, the bot is not woken. */
   function add(slug: string, body: Told): void {
     const { dir } = bot(slug);
-    // One line, and no ticked box or comment of its own that would hide it.
+    // One line, and no ticked box of its own that would hide it.
     const text =
       typeof body.add === 'string'
         ? body.add
-            .replace(/<!--|-->/g, '')
             .replace(/\s+/g, ' ')
             .replace(/^\s*(\[[ xX]?\]\s*)+/, '')
             .trim()
         : '';
-    const note = typeof body.note === 'string' ? body.note.replace(/<!--|-->/g, '').trim() : '';
+    const note = typeof body.note === 'string' ? body.note.trim() : '';
     if (!text || text.length > 500 || note.length > 2000)
       throw new HttpError(400, 'a to-do has 1 to 500 characters, its note up to 2000');
     // A to-do is known by its text.
