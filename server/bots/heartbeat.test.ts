@@ -4,7 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { BotFolder } from './files.ts';
-import { fitNews, Heartbeat, readState, runCheck, unattendedArgs, wakePrompt } from './heartbeat.ts';
+import {
+  fitNews,
+  Heartbeat,
+  isNothing,
+  readState,
+  runCheck,
+  unattendedArgs,
+  wakePrompt,
+  writeState,
+} from './heartbeat.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'shub-heartbeat-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -106,6 +115,21 @@ test('news that does not fit the prompt is not handed over', () => {
     ]),
     [{ name: 'a', lines: [long] }],
   );
+});
+
+test('NOTHING on the last line means no report, stored ones are hidden', () => {
+  assert.ok(isNothing('Desk tidied. Journal written.\n\n**NOTHING.**\n'));
+  assert.ok(isNothing('`NOTHING`'));
+  assert.ok(!isNothing('NOTHING\nbut one mail needs you'));
+  assert.ok(!isNothing('There is NOTHING'));
+  const stateDir = join(root, 'stored');
+  const state = readState(stateDir, 'ada');
+  const at = noon.toISOString();
+  writeState(stateDir, 'ada', { ...state, unread: at, report: { at, text: 'Tidied.\nNOTHING\n\n---\n\nReal news' } });
+  assert.equal(readState(stateDir, 'ada').report?.text, 'Real news');
+  writeState(stateDir, 'ada', { ...state, unread: at, report: { at, text: 'Tidied.\nNOTHING' } });
+  assert.equal(readState(stateDir, 'ada').report, undefined);
+  assert.equal(readState(stateDir, 'ada').unread, undefined);
 });
 
 test('runCheck: lines, null on failure', async () => {

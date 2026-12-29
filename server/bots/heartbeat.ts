@@ -28,6 +28,11 @@ const SECRETS = ['.env', '.env.*', '*.pem', '*.key', '.ssh/**', '.aws/**', '.net
 const RUN_TIMEOUT_MS = 15 * 60_000;
 /** The answer that means: nothing worth telling the user. */
 const NOTHING = 'NOTHING';
+const REPORT_SEPARATOR = '\n\n---\n\n';
+
+/** A run that says on its last line there is nothing, whatever it narrated before that. */
+export const isNothing = (answer: string): boolean =>
+  /^[\W_]*NOTHING[\W_]*$/.test(answer.trimEnd().split('\n').at(-1)!);
 
 export interface HeartbeatState {
   /** Per check, what it printed last. */
@@ -66,11 +71,25 @@ export function stateFile(stateDir: string, slug: string): string {
 
 export function readState(stateDir: string, slug: string): HeartbeatState {
   const empty = { seen: {}, pending: {}, fails: {}, day: '', wakes: 0 };
+  let state: HeartbeatState;
   try {
-    return { ...empty, ...JSON.parse(readFileSync(stateFile(stateDir, slug), 'utf8')) };
+    state = { ...empty, ...JSON.parse(readFileSync(stateFile(stateDir, slug), 'utf8')) };
   } catch {
     return empty;
   }
+  // Reports stored before narrated NOTHING answers were recognised.
+  if (state.report) {
+    const text = state.report.text
+      .split(REPORT_SEPARATOR)
+      .filter((part) => !isNothing(part))
+      .join(REPORT_SEPARATOR);
+    if (text) state.report.text = text;
+    else {
+      if (state.unread === state.report.at) delete state.unread;
+      delete state.report;
+    }
+  }
+  return state;
 }
 
 export function writeState(stateDir: string, slug: string, state: HeartbeatState): void {
@@ -212,7 +231,7 @@ ${jobs ? `\nThe state of your jobs, from shub (shub shows its problems on your d
 Your loop: read desk.md and the work files that fit; triage each item (ignore, note, work); for work, keep a topic file and, where it pays off, start short-lived helpers to read, analyse and draft (they have your limits; wait for them); then tidy the desk and update it and the journal.
 Tidy the desk in every run: remove finished, answered or outdated entries from every section ("Für dich", "Zu tun", "Vorbereitet", "In Arbeit", any other) and update the "Stand" line. Never list something as done there; finished things go into the journal at most. State lives in the files, this session is gone afterwards.
 ${briefing ? '\nThis is the first run of your shift: the news below may have piled up since the last one. Put a short briefing at the top of the desk.\n' : ''}
-Your answer is shown to the user above your chat: a few lines in German, plain text without Markdown, on what is new and what they should look at. If nothing is worth their attention, answer exactly ${NOTHING}.
+Your answer is shown to the user above your chat: a few lines in German, plain text without Markdown, on what is new and what they should look at. If nothing is worth their attention, your whole answer is the single word ${NOTHING}: no word before or after it, nothing about what you read, tidied or wrote.
 
 # Your role (bot.md)
 
@@ -233,7 +252,7 @@ ${
 ${fence}
 ${found}
 ${fence}`
-    : `Nothing new. This is the daily run that only tidies your desk: do that, write a short journal line and answer exactly ${NOTHING}, unless something on the desk needs the user right now.`
+    : `Nothing new. This is the daily run that only tidies your desk: do that, write a short journal line and answer with only the word ${NOTHING}, unless something on the desk needs the user right now.`
 }`;
 }
 
@@ -343,7 +362,7 @@ export class Heartbeat {
         const shown = new Set(lines);
         after.pending[name] = after.pending[name].filter((l) => !shown.has(l));
       }
-      if (/^\W*NOTHING\W*$/.test(answer)) return writeState(stateDir, bot.slug, after);
+      if (isNothing(answer)) return writeState(stateDir, bot.slug, after);
       const at = now.toISOString();
       const dir = reportsDir(stateDir, bot.slug);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -352,7 +371,7 @@ export class Heartbeat {
       // Unread reports add up, the newest first.
       after.report = {
         at,
-        text: [answer, after.report?.text].filter(Boolean).join('\n\n---\n\n').slice(0, REPORT_MAX),
+        text: [answer, after.report?.text].filter(Boolean).join(REPORT_SEPARATOR).slice(0, REPORT_MAX),
       };
       writeState(stateDir, bot.slug, after);
       const from = told.map((n) => n.name).join(', ');

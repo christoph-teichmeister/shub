@@ -23,7 +23,7 @@ import {
 } from '../../shared/api.ts';
 import { HttpError } from '../api/router.ts';
 import { AVATAR_MAX, type BotFolder, COLOR, parseHours, SLUG } from './files.ts';
-import { readState, reportsDir } from './heartbeat.ts';
+import { isNothing, readState, reportsDir } from './heartbeat.ts';
 import { portraitFor } from './portrait.ts';
 
 /** A longer file is neither shown nor editable: saving a cut-off text would lose the rest. */
@@ -121,7 +121,8 @@ export function botProfile(bot: BotFolder, stateDir: string, now = new Date()): 
         // The file name is the time with "-" for ":".
         at: f.slice(0, -3).replace(/T(\d\d)-(\d\d)-/, 'T$1:$2:'),
         text: readFileSync(join(reports, f), 'utf8'),
-      })),
+      }))
+      .filter((r) => !isNothing(r.text)),
   };
 }
 
