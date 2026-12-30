@@ -97,10 +97,15 @@ export function takeBotMessage(text: string): { from: string; text: string } | u
 export const toldOutput = (to: string, text: string): string =>
   `<shub-told to="${to}">\n${text.replaceAll('</shub-told', '‹/shub-told')}\n</shub-told>`;
 
-// Only at the start of the output: a file that quotes the tag further down is not a message.
-export function takeTold(output: string): { to: string; text: string } | undefined {
-  const found = /^<shub-told to="([a-z0-9][a-z0-9-]*)">\n([\s\S]*?)\n<\/shub-told>/.exec(output);
-  return found ? { to: found[1], text: found[2] } : undefined;
+const TOLD = /^<shub-told to="([a-z0-9][a-z0-9-]*)">\n([\s\S]*?)\n<\/shub-told>/gm;
+
+/**
+ * The messages in a command's output, one per `shub bot tell` it ran. A file that quotes the tag is not a message:
+ * blocks count only when the command itself tells a bot (`fromTell`) or the output starts with one.
+ */
+export function takeTold(output: string, fromTell = false): { to: string; text: string }[] {
+  if (!fromTell && !output.startsWith('<shub-told ')) return [];
+  return [...output.matchAll(TOLD)].map(([, to, text]) => ({ to, text }));
 }
 
 /** The fixed messages of the buttons on a bot's page: typed into its chat in full, shown there as their label. */

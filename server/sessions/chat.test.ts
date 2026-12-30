@@ -207,8 +207,37 @@ test('what a bot sent another is its own message to that bot, also without tool 
     ),
   );
   assert.deepEqual(chatSince(file, undefined, false).messages, [
-    { id: 't1:told', role: 'assistant', to: 'ada', text: 'Build is green ‹/shub-told>' },
+    { id: 't1:told:0', role: 'assistant', to: 'ada', text: 'Build is green ‹/shub-told>' },
   ]);
+});
+
+test('one command that tells several bots gives one bubble each, noise and a failed tell between included', () => {
+  const [ada, bob] = [toldOutput('ada', 'one'), toldOutput('bob', 'two')];
+  const file = join(mkdtempSync(join(tmpdir(), 'chat-')), 't.jsonl');
+  const call = jsonl(
+    assistant('a1', { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'for b in x; shub bot tell $b' } }),
+  );
+  const result = jsonl(
+    user('u1', [
+      {
+        type: 'tool_result',
+        tool_use_id: 't1',
+        is_error: true,
+        content: `Exit code 1\n== ada\n${ada}\nshub: no bot "x"\n${bob}`,
+      },
+    ]),
+    user('u2', [{ type: 'tool_result', tool_use_id: 't2', content: `${ada}\n---\n${bob}` }]),
+  );
+  writeFileSync(file, call + result);
+  const bubbles = (after?: number) => chatSince(file, after, false).messages.map((m) => [m.id, 'to' in m && m.to]);
+  const expected = [
+    ['t1:told:0', 'ada'],
+    ['t1:told:1', 'bob'],
+    ['t2:told:0', 'ada'],
+    ['t2:told:1', 'bob'],
+  ];
+  assert.deepEqual(bubbles(), expected);
+  assert.deepEqual(bubbles(Buffer.byteLength(call)), expected); // a poll that has the result, not the call
 });
 
 test('chatSince without tools keeps the conversation behind a long run of calls', () => {

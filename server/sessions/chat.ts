@@ -72,9 +72,9 @@ function answered(id: string, result: any, at?: string): ChatMessage[] {
 /**
  * Messages of the transcript lines in `jsonl` (oldest first, at most `limit`); a tool call shows its result's status
  * and text. With `patches`, a result whose call is not in `jsonl` (an earlier chunk) comes out as a nameless tool
- * message for the client to merge into the call it already has.
+ * message for the client to merge into the call it already has. `tells` are the calls that run `shub bot tell`.
  */
-export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMessage[] {
+export function parseChat(jsonl: string, limit = LIMIT, patches = false, tells = new Set<string>()): ChatMessage[] {
   const out: ChatMessage[] = [];
   const tools = new Map<string, Extract<ChatMessage, { role: 'tool' }>>();
   for (const line of jsonl.split('\n')) {
@@ -146,6 +146,7 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
         } as const;
         tools.set(tool.id, tool);
         out.push(tool);
+        if (/\bbot\s+tell\b/.test(String(b.input?.command ?? ''))) tells.add(tool.id);
         const text = tool.name === 'AskUserQuestion' ? questionTexts(b.input?.questions).join('\n\n') : '';
         if (text) out.push({ id: `${tool.id}:question`, role: 'assistant', text, ...(at && { at }) });
       } else if (b.type === 'tool_result') {
@@ -154,8 +155,10 @@ export function parseChat(jsonl: string, limit = LIMIT, patches = false): ChatMe
         const result = resultText(b.content);
         if (tool) Object.assign(tool, { status, result });
         else if (patches) out.push({ id: b.tool_use_id, role: 'tool', name: '', summary: '', status, result });
-        const told = b.is_error ? undefined : takeTold(resultText(b.content, Infinity));
-        if (told) out.push({ id: `${b.tool_use_id}:told`, role: 'assistant', ...told, ...(at && { at }) });
+        // Also of a failed command: the tells before (or after) the failing one were delivered.
+        takeTold(resultText(b.content, Infinity), tells.has(b.tool_use_id)).forEach((told, n) =>
+          out.push({ id: `${b.tool_use_id}:told:${n}`, role: 'assistant', ...told, ...(at && { at }) }),
+        );
         out.push(...answered(b.tool_use_id, entry.toolUseResult, at));
       }
     });
@@ -168,6 +171,14 @@ function lines(fd: number, start: number, end: number): Buffer {
   const buf = Buffer.alloc(end - start);
   readSync(fd, buf, 0, buf.length, start);
   return buf;
+}
+
+/** `parseChat` of `text`, which starts at byte `begin`: a result's call, and so its command, may be just before. */
+function parseAt(fd: number, begin: number, text: string): ChatMessage[] {
+  const tells = new Set<string>();
+  if (begin > 0 && text.includes('<shub-told'))
+    parseChat(lines(fd, Math.max(0, begin - CHUNK), begin).toString('utf8'), Infinity, true, tells);
+  return parseChat(text, Infinity, true, tells);
 }
 
 /**
@@ -183,7 +194,7 @@ function page(fd: number, end: number, tools: boolean, max: number): { messages:
     // A line is never cut: a huge one (a prompt with a picture) would be lost whole.
     let begin = pos > 0 ? lineStart(fd, pos) : 0;
     if (begin < 0) begin = pos; // longer than LINE_MAX: given up on
-    const chunk = parseChat(lines(fd, begin, start).toString('utf8'), Infinity, true).filter(
+    const chunk = parseAt(fd, begin, lines(fd, begin, start).toString('utf8')).filter(
       (m) => tools || m.role !== 'tool',
     );
     found += chunk.filter((m) => (m.role === 'tool' ? m.name : m.role !== 'reaction')).length;
@@ -210,7 +221,7 @@ export function chatSince(file: string, after?: number, tools = true, max = PAGE
     const buf = lines(fd, after, size);
     const to = buf.lastIndexOf(10) + 1;
     return {
-      messages: parseChat(buf.toString('utf8', 0, to), Infinity, true).filter((m) => tools || m.role !== 'tool'),
+      messages: parseAt(fd, after, buf.toString('utf8', 0, to)).filter((m) => tools || m.role !== 'tool'),
       offset: after + to,
       reset: false,
     };
