@@ -1031,6 +1031,10 @@
     max-height: 40dvh;
   }
 
+  button.shot {
+    cursor: pointer;
+  }
+
   .shot img {
     display: block;
     width: 100%;
