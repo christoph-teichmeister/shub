@@ -724,10 +724,14 @@ test('a chat message with submit is pasted and submitted in one call', async () 
   const calls: string[] = [];
   const { tell, ensureClaude } = sessionsService;
   sessionsService.ensureClaude = async () => {};
-  sessionsService.tell = (id, _actor, text) => void calls.push(`${id}:${text}`);
+  sessionsService.tell = (id, _actor, text, files = []) => void calls.push([`${id}:${text}`, ...files].join(' '));
   try {
     assert.equal((await asUser('POST', '/api/sessions/s1/paste', { text: 'hi', submit: true })).status, 200);
-    assert.deepEqual(calls, ['s1:hi']);
+    const withFiles = { text: 'look', submit: true, files: ['/s/pastes/a.png'] };
+    assert.equal((await asUser('POST', '/api/sessions/s1/paste', withFiles)).status, 200);
+    assert.deepEqual(calls, ['s1:hi', 's1:look /s/pastes/a.png']);
+    const bad = { text: 'x', submit: true, files: [1] };
+    assert.equal((await asUser('POST', '/api/sessions/s1/paste', bad)).status, 400);
   } finally {
     sessionsService.tell = tell;
     sessionsService.ensureClaude = ensureClaude;

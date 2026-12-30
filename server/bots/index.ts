@@ -4,6 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROUTES, type Bot, type BotJobs, type Session, type SessionStatus } from '../../shared/api.ts';
 import { HttpError, isUser, requireRight, requireUser } from '../api/router.ts';
+import { checkFiles } from '../sessions/paste.ts';
 import type { Context } from '../context.ts';
 import { botMessage, DESK_RUNS, isSilent, type DeskRun } from '../../shared/chat.ts';
 import { chatSince, lastSaid } from '../sessions/chat.ts';
@@ -132,19 +133,20 @@ export function create(
   }
 
   /** What the user says at the desk, typed into the bot's session; a sleeping bot starts with it. */
-  async function tell(slug: string, actor: string, text: string): Promise<Session> {
+  async function tell(slug: string, actor: string, text: string, files: string[] = []): Promise<Session> {
     const before = sessionOf(slug);
     // Enter would answer the dialog instead.
     if (before?.pendingPermission) throw new HttpError(409, 'the bot waits for a permission: open the chat first');
     // A wake under way does not carry this text.
     await waking.get(slug);
     const running = sessionOf(slug);
-    if (!running) return wakeOnce(slug, actor, text);
+    // A chat that starts with its prompt gets the files as paths in it (Claude reads them from there).
+    if (!running) return wakeOnce(slug, actor, [...files, text].join(' ').trim());
     // Resuming here would make a second chat of the bot.
     const other = !services.sessions.isRunning(running.id) && elsewhere(slug);
     if (other) throw new HttpError(423, `${bot(slug).name} chats on ${other.host}: take that chat over`);
     await services.sessions.ensureClaude(running.id);
-    services.sessions.tell(running.id, actor, text);
+    services.sessions.tell(running.id, actor, text, files);
     return running;
   }
 
@@ -185,6 +187,7 @@ export function create(
     ask?: unknown;
     choice?: unknown;
     run?: unknown;
+    files?: unknown;
   };
   const changedDesk = () => new HttpError(409, 'the desk changed meanwhile: look again');
 
@@ -258,8 +261,11 @@ export function create(
   /** A chat message to a sleeping bot (as typed), `shub bot tell` text, or the answer to a question or to-do that still stands on the desk. */
   function said(slug: string, body: Told): string {
     if (body.message !== undefined) {
-      if (typeof body.message !== 'string' || !body.message.trim()) throw new HttpError(400, 'message: text');
-      return body.message;
+      // Attached files may stand alone.
+      const files = checkFiles(body.files);
+      if (typeof body.message !== 'string' || (!body.message.trim() && !files.length))
+        throw new HttpError(400, 'message: text');
+      return body.message.trim() ? body.message : ' ';
     }
     if (body.run !== undefined) {
       if (!Object.hasOwn(DESK_RUNS, body.run as string)) throw new HttpError(400, 'run: summary or tidy');
@@ -657,7 +663,7 @@ export function create(
           else if (body.ask !== undefined && body.choice === 'done') setJobs(slug, { do: 'answered', arg: body.ask });
           else if (body.todo !== undefined && (body.choice === 'later' || body.choice === 'back'))
             park(slug, body.todo, body.choice === 'later');
-          else await tell(slug, req.caller.id, said(slug, body));
+          else await tell(slug, req.caller.id, said(slug, body), checkFiles(body.files));
           return { ok: true };
         });
         router.add(ROUTES.botWake, (req) => {

@@ -66,6 +66,17 @@ export function checkText(text: string): void {
   if (!text || text.length > TEXT_PASTE_MAX) throw new HttpError(400, 'text must be 1 byte to 1 MB');
 }
 
+/** Claude Code turns a pasted picture path into [Image #n]; any other path needs a space before what follows. */
+export const pastedPath = (file: string) => (/\.(png|jpe?g|gif|webp)$/i.test(file) ? file : `${file} `);
+
+/** The `files` of a message: paths of saved pastes to type in front of it. */
+export function checkFiles(files: unknown): string[] {
+  if (files === undefined) return [];
+  if (!Array.isArray(files) || !files.every((f) => typeof f === 'string' && f.length > 0 && f.length <= LITERAL_MAX))
+    throw new HttpError(400, 'files: paths');
+  return files as string[];
+}
+
 /** Streams any file to <stateDir>/pastes and returns its absolute path (Claude picks up image paths). */
 export async function savePaste(stateDir: string, contentType: string, body: Readable, name: string): Promise<string> {
   const nameExt = extname(name).slice(1).toLowerCase();

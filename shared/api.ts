@@ -1112,7 +1112,7 @@ export const ROUTES = {
   bots: 'GET /api/bots', // -> Bot[]
   botCreate: 'POST /api/bots', // NewBot, writes the bot folder; user only
   botDesk: 'GET /api/bots/:slug/desk', // -> { desk: BotDesk | null }; user only
-  botTell: 'POST /api/bots/:slug/tell', // { message } (chat box of a sleeping bot, typed as is), { text } (`shub bot tell`), { run: 'summary' | 'tidy' } (a button of the bot page: a fixed message), { question, choice } or { question, answer } (free text), { ask, choice: 'done' | 'explain' } or { todo, choice: 'done' } (choice 'explain' on either asks about the card): typed into the bot's session; { todo, choice: 'later' | 'back' } puts a to-do off or back; { add, note? } files a to-do of the user's own in desk.md (bot not woken; 'done' on it takes it off, also without waking); user only, except { text } from another bot's chat session (typed in labelled with that bot)
+  botTell: 'POST /api/bots/:slug/tell', // { message, files? } (chat box of a sleeping bot, typed as is; `files` as in sessionPaste), { text } (`shub bot tell`), { run: 'summary' | 'tidy' } (a button of the bot page: a fixed message), { question, choice } or { question, answer } (free text), { ask, choice: 'done' | 'explain' } or { todo, choice: 'done' } (choice 'explain' on either asks about the card): typed into the bot's session; { todo, choice: 'later' | 'back' } puts a to-do off or back; { add, note? } files a to-do of the user's own in desk.md (bot not woken; 'done' on it takes it off, also without waking); user only, except { text } from another bot's chat session (typed in labelled with that bot)
   botSeen: 'POST /api/bots/:slug/seen', // ?at=<report.at>: the user read the report; ?unread=<Bot.unread>&marked=<Bot.marked>: opened the chat; user only
   botUnread: 'POST /api/bots/:slug/unread', // the user marks the chat as unread: sets Bot.marked, no sound, no push; user only
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
@@ -1139,8 +1139,8 @@ export const ROUTES = {
   sessionKeys: 'POST /api/sessions/:id/keys', // { keys: "1" | "Escape" | ... } phone quick keys
   sessionPermission: 'GET /api/sessions/:id/permission', // { dialog: PermissionDialog | null } read off the terminal
   sessionPermissionAnswer: 'POST /api/sessions/:id/permission', // { key, text }; 409 when the dialog no longer reads `text`
-  sessionPaste: 'POST /api/sessions/:id/paste', // text (with `submit: true`: pressed Enter, once more if a hook dropped it; wakes a paused session first) or multipart image -> path inserted
-  pasteSave: 'POST /api/pastes', // a file body (X-Filename) -> { path }: saved like a session paste, nothing typed (new-session dialog)
+  sessionPaste: 'POST /api/sessions/:id/paste', // text (with `submit: true`: `files` (paths from pasteSave) are typed in front of it, pressed Enter, once more if a hook dropped it; wakes a paused session first) or multipart image -> path inserted
+  pasteSave: 'POST /api/pastes', // a file body (X-Filename) -> { path }: saved like a session paste, nothing typed (new-session dialog, chat composers)
   sessionMessages: 'GET /api/sessions/:id/messages', // -> ChatMessage[]: the last messages of the Claude transcript (phone chat view); with ?after=<offset> (empty: first call) -> ChatDelta; with ?before=<start> the page of older messages -> ChatDelta
   sessionReact: 'POST /api/sessions/:id/reactions', // { message, emoji (null removes), quote, own } a bot chat; a new reaction is a turn for the bot
   sessionLink: 'POST /api/sessions/:id/links', // SessionLink

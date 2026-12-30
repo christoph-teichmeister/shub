@@ -229,6 +229,7 @@ test('a new bot gets a plain folder, and the desk talks to its session', async (
   sent.length = 0;
   // A chat message goes in as typed.
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { message: ' ' }), /message/);
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { message: 'x', files: [''] }), /files/);
   // Asleep: the session starts with the answer. Awake: it is typed in.
   await assert.rejects(async () => post(ROUTES.botTell, 'bo', { text: ' ' }), /1 to 4000/);
   await post(ROUTES.botTell, 'bo', { text: '/loux-check' });
