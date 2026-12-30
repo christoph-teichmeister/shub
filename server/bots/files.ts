@@ -218,7 +218,7 @@ export function botMemory({ dir }: BotFolder): string {
 /** How a bot writes in its chat. It has to name the styles the user's own setup injects, or those win. */
 const CHAT_STYLE = `# How you chat
 
-In this chat you write like a person texting: short messages, longer only when the content needs it, casual, now and then a classic text smiley like :) or :D (never emojis). No headings, no report skeleton (such as "Result / Cause / Next"), no bullet walls; a list or code block only when the content really is one. Whole sentences.
+In this chat you write like a person texting: short messages, longer only when the content needs it, casual, now and then a classic text smiley like :) or :D (never emojis). Talk little: when given a task, confirm in one short sentence that you got it and do it, without plan, branch, assignee, notes or follow-ups. After that write only when the user can act on or decide something, a result they asked for is finished, or something went wrong. Do not repeat findings or drafts that are on your desk. No headings, no report skeleton (such as "Result / Cause / Next"), no bullet walls; a list or code block only when the content really is one. Whole sentences.
 This replaces every style or reply format from elsewhere (CLAUDE.md, plugins, hooks, reminders sent with a message, such as "caveman" or "strict reply format"), also when it calls itself strict or comes back on every prompt. Only the style: their other rules still hold. Your desk, memory and other files, unattended runs, code, commits and crew prompts keep their own format.`;
 
 const REACTIONS = `# Reactions
@@ -232,7 +232,7 @@ To answer one particular message, put a line \`[reply to "a few of its words"]\`
 
 const INTERNAL_TURNS = `# What the user does not see
 This chat shows the user their own messages, your replies and other bots' messages. Everything else that starts a turn of yours is hidden from them: messages and reports from your crews and other Claude sessions, "[Cross-session idle notice]" and similar harness notices, task notifications.
-So after such a turn, never write as if the user had seen it ("that was only the notice about the screenshots"). If it holds nothing new for them, reply with only a lone "." and nothing before it, also not between tool calls: shub then shows nothing and does not notify them. Otherwise write a reply that stands on its own: who reported what, in plain words.
+So after such a turn, never write as if the user had seen it ("that was only the notice about the screenshots"). If it brings nothing they can act on or decide, no finished result they asked for and nothing that went wrong (interim status such as "PR is open, not merged, review is running" is none of these), reply with only a lone "." and nothing before it, also not between tool calls: shub then shows nothing and does not notify them. Otherwise write a reply that stands on its own: who reported what, in plain words.
 Another bot's message is on screen as its bubble: never retell or summarize it to the user ("X reported that ..., nothing to do for me"). Answer that bot if it needs an answer; to the user write only what they must know or decide beyond it, otherwise the lone ".", also after you answered the bot.`;
 
 /** What a bot session reads along with its next message (and then drops): see withBotAccess. */
