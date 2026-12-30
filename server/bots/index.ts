@@ -7,7 +7,7 @@ import { HttpError, isUser, requireRight, requireUser } from '../api/router.ts';
 import { checkFiles } from '../sessions/paste.ts';
 import type { Context } from '../context.ts';
 import { botMessage, DESK_RUNS, isSilent, type DeskRun } from '../../shared/chat.ts';
-import { chatSince, lastSaid } from '../sessions/chat.ts';
+import { chatBefore, chatSince, lastSaid } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
 import { botElsewhere, saidAt } from '../group/transcripts.ts';
 import type { ShubModule } from '../module.ts';
@@ -54,7 +54,7 @@ export const HANDOFF_PROMPT =
   'Fresh start: your session will be replaced. Save what you learned into memory/ now, and write memory/handoff.md (rewrite it): where we stand, what is open, what comes next. Say nothing else afterwards.';
 
 /** So many messages from bots a chat takes until the user writes there again: two bots cannot go on for ever. */
-const BOT_MESSAGES_MAX = 5;
+const BOT_MESSAGES_MAX = 20;
 
 const PREVIEW_MAX = 160;
 
@@ -154,8 +154,16 @@ export function create(
   function unanswered(session: Session | undefined): number {
     const found = session?.claudeSessionId ? findTranscript(session.claudeSessionId, session.cwd) : null;
     if (!found) return 0;
-    const said = chatSince(found.file, undefined, false).messages.filter((m) => m.role === 'user');
-    return said.length - 1 - said.findLastIndex((m) => !m.from);
+    let page = chatSince(found.file, undefined, false);
+    let count = 0;
+    // Long answers push older messages off the last page: read back until the user's, or enough from bots.
+    for (;;) {
+      const said = page.messages.filter((m) => m.role === 'user');
+      const mine = said.findLastIndex((m) => !m.from);
+      count += said.length - 1 - mine;
+      if (mine >= 0 || count >= BOT_MESSAGES_MAX || !page.start) return count;
+      page = chatBefore(found.file, page.start, false);
+    }
   }
 
   /** `shub bot tell` from inside a session: only a bot's chat may, not its jobs, its crew or any other session. */

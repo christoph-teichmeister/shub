@@ -380,7 +380,7 @@ test("a bot's chat may tell another bot, labelled by the server; no other sessio
   for (const route of [ROUTES.botWake, ROUTES.botJobsSet, ROUTES.botDesk])
     await assert.rejects(post(route, 'cy', 'ada-chat', {}), /only the user/);
 
-  // Five from bots and nothing from the user since: that is the end of it.
+  // Twenty from bots and nothing from the user since: that is the end of it.
   const claude = process.env.CLAUDE_CONFIG_DIR!;
   const line = (text: string, n: number) =>
     JSON.stringify({ type: 'user', uuid: `u${n}`, message: { content: [{ type: 'text', text }] } });
@@ -388,8 +388,21 @@ test("a bot's chat may tell another bot, labelled by the server; no other sessio
   Object.assign(chat, { claudeSessionId: 'cy1', cwd: '/demo' });
   const write = (texts: string[]) =>
     writeFileSync(join(claude, 'projects', '-demo', 'cy1.jsonl'), texts.map(line).join('\n') + '\n');
-  write(['hi', ...Array(5).fill(botMessage('Ada', 'ping'))]);
+  write(['hi', ...Array(20).fill(botMessage('Ada', 'ping'))]);
   await assert.rejects(post(ROUTES.botTell, 'cy', 'ada-chat', { text: 'x' }), /none from the user/);
-  write([...Array(5).fill(botMessage('Ada', 'ping')), 'go on']);
+  // Long answers push the early ones off the last page of the chat: they still count.
+  const answer = (n: number) =>
+    JSON.stringify({
+      type: 'assistant',
+      uuid: `a${n}`,
+      message: { content: [{ type: 'text', text: 'x'.repeat(4000) }] },
+    });
+  const turns = Array.from({ length: 20 }, (_, i) => [
+    line(botMessage('Ada', 'ping'), i),
+    ...Array.from({ length: 10 }, (_, j) => answer(i * 10 + j)),
+  ]).flat();
+  writeFileSync(join(claude, 'projects', '-demo', 'cy1.jsonl'), turns.join('\n') + '\n');
+  await assert.rejects(post(ROUTES.botTell, 'cy', 'ada-chat', { text: 'x' }), /none from the user/);
+  write([...Array(20).fill(botMessage('Ada', 'ping')), 'go on']);
   await post(ROUTES.botTell, 'cy', 'ada-chat', { text: 'x' });
 });
