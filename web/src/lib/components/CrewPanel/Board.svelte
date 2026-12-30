@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Board, BoardItem, BoardState } from '../../../../../shared/api.ts';
+  import Linked from '../Linked/Linked.svelte';
 
   interface Props {
     board: Board;
@@ -34,7 +35,7 @@
   {#if item.url && lead}{@render link(item.url, lead[1]!)}{lead[2]}{:else if item.url}{@render link(
       item.url,
       item.title,
-    )}{:else}{item.title}{/if}
+    )}{:else}<Linked text={item.title} />{/if}
 {/snippet}
 
 <div class="board">
@@ -55,7 +56,7 @@
       {#each now as item, i (i)}
         <li class="now {stateOf(item)}">
           {@render title(item)}
-          {#if item.status}<div class="note">{item.status}</div>{/if}
+          {#if item.status}<div class="note"><Linked text={item.status} /></div>{/if}
         </li>
       {/each}
     </ul>
@@ -78,7 +79,7 @@
           <tr title={item.status ? `${item.title} · ${item.status}` : item.title}>
             <td class="name">{@render title(item)}</td>
             {#if item.stage === undefined}
-              <td class="note" colspan={board.stages.length || 1}>{item.status ?? NAME[state]}</td>
+              <td class="note" colspan={board.stages.length || 1}><Linked text={item.status ?? NAME[state]} /></td>
             {:else}
               {#each board.stages as stage, n (n)}
                 <td class="cell">

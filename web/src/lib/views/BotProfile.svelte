@@ -11,6 +11,7 @@
   import { Field, type FieldOptions } from '../autosave.svelte.ts';
   import { BOT_COLORS, evenedHex, pictureColor, textOn } from '../botColor.ts';
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
+  import Linked from '../components/Linked/Linked.svelte';
   import {
     WEEKDAYS,
     type BotCheckEdit,
@@ -560,9 +561,9 @@
                 {#each jobs.closed as c (c.key + c.at)}
                   <details>
                     {@render more(when(c.at))}
-                    <!-- Plain text: the question may quote strangers. -->
-                    <p class="report">{c.text}</p>
-                    <p>Reason: {c.reason}</p>
+                    <!-- The question may quote strangers: verbatim, http(s) links only. -->
+                    <p class="report"><Linked text={c.text} /></p>
+                    <p>Reason: <Linked text={c.reason} /></p>
                   </details>
                 {/each}
               </div>
@@ -572,8 +573,8 @@
               {#each profile.reports as report (report.at)}
                 <details>
                   {@render more(when(report.at))}
-                  <!-- Plain text on purpose: it quotes what strangers wrote, so no links or images. -->
-                  <p class="report">{report.text}</p>
+                  <!-- It quotes what strangers wrote: verbatim, http(s) links only, no images. -->
+                  <p class="report"><Linked text={report.text} /></p>
                 </details>
               {:else}
                 <p class="muted">None.</p>

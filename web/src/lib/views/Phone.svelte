@@ -1,5 +1,6 @@
 <script lang="ts">
   import Attachments from '../components/Attachments/Attachments.svelte';
+  import Linked from '../components/Linked/Linked.svelte';
   import { setShots, shotsOf, upload, uploading } from '../stores/attachments.svelte.ts';
   import { slide } from 'svelte/transition';
   import { motionMs } from '../motion.ts';
@@ -592,9 +593,11 @@
                     <QuestionForm session={s} questions={s.pendingPermission.questions} />
                   {:else}
                     <p class="ask">
-                      {isQuestion
-                        ? s.pendingPermission.summary
-                        : `Allow: ${s.pendingPermission.tool} · ${s.pendingPermission.summary}?`}
+                      <Linked
+                        text={isQuestion
+                          ? s.pendingPermission.summary
+                          : `Allow: ${s.pendingPermission.tool} · ${s.pendingPermission.summary}?`}
+                      />
                     </p>
                   {/if}
                   <div class="card-actions">

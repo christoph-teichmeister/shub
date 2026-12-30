@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Linked from '../Linked/Linked.svelte';
 
   interface Props {
     open: boolean;
@@ -34,7 +35,7 @@
     <div class="content">
       <div class="head">
         <h2 id="{id}-title" class="title">{title}</h2>
-        {#if description}<p class="description">{description}</p>{/if}
+        {#if description}<p class="description"><Linked text={description} /></p>{/if}
       </div>
       {#if children}<div class="body">{@render children()}</div>{/if}
       {#if actions}<div class="actions">{@render actions()}</div>{/if}

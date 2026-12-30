@@ -4,6 +4,7 @@
   import { openReview } from '../../stores/chromePane.svelte.ts';
   import Board from './Board.svelte';
   import IconButton from '../IconButton/IconButton.svelte';
+  import Linked from '../Linked/Linked.svelte';
   import Resizer, { savedSize } from '../Resizer/Resizer.svelte';
   import StatusDot from '../StatusDot/StatusDot.svelte';
 
@@ -19,8 +20,6 @@
   let { sessionId, todos, crew, board, hrefFor, onhide }: Props = $props();
   let size = $state(savedSize('crew'));
 
-  // Text and http(s) links in turns: odd parts are the links. Trailing punctuation stays text.
-  const parts = (text: string) => text.split(/(https?:\/\/[^\s<>]*[^\s<>.,;:!?)\]'"])/);
   const sorted = $derived(
     [...crew].sort((a, b) => Number(b.status === 'needs-you') - Number(a.status === 'needs-you')),
   );
@@ -45,7 +44,7 @@
       <ul class="todos">
         {#each todos as todo, i (i)}
           <li>
-            {#each parts(todo) as part, j (j)}{#if j % 2}{@render link(part, part)}{:else}{part}{/if}{/each}
+            <Linked text={todo} onopen={(url, e) => openReview(sessionId, url) && e.preventDefault()} />
           </li>
         {/each}
       </ul>
