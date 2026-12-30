@@ -1220,6 +1220,8 @@ export type ServerEvent =
   | { type: 'session.silent'; sessionId: string }
   /** The transcript has new lines: refetch GET /api/sessions/:id/messages. */
   | { type: 'session.messages'; sessionId: string }
+  /** The user sent a message from the chat, at `at`; the transcript may only have it later. */
+  | { type: 'session.told'; sessionId: string; text: string; at: string }
   /** A bot's reply while Claude writes it: the next lines of message `messageId`, until the transcript has it. */
   | { type: 'session.stream'; sessionId: string; messageId: string; index: number; final: boolean; delta: string }
   | { type: 'projects.changed' }

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { WebSocket } from 'ws';
-import type { Approval, ProjectView, Session } from '../shared/api.ts';
+import type { Bot, Approval, ProjectView, Session } from '../shared/api.ts';
 
 const appDir = new URL('..', import.meta.url).pathname;
 const root = mkdtempSync(join(tmpdir(), 'shub-e2e-'));
@@ -396,5 +396,9 @@ test('bot fresh start: the new session is there at once, the old one hands off a
   await waitFor(async () => !(await session(old.id)) || (await session(old.id))!.status === 'exited', 'old closed');
   assert.ok(!tmuxHas(`shub-${old.id}`));
   assert.match(said(), /we were at the release/);
+  // The chat box: the bot list has the message at once, though no transcript line exists yet.
+  await json('POST', `/api/sessions/${next.id}/paste`, { text: 'are you there?', submit: true });
+  const [ada] = await json<Bot[]>('GET', '/api/bots');
+  assert.deepEqual([ada.last?.text, ada.last?.own], ['are you there?', true]);
   await json('DELETE', `/api/sessions/${next.id}`);
 });

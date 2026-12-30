@@ -298,8 +298,10 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
       if (typeof text !== 'string') throw new HttpError(400, 'text: string');
       // A sent message wakes a sleeping session; a mere paste needs a running one.
       if (submit === true) {
+        const at = new Date().toISOString();
         await sessions.ensureClaude(req.params.id);
         sessions.tell(req.params.id, req.caller.id, text, checkFiles(files));
+        ctx.bus.emit({ type: 'session.told', sessionId: req.params.id, text, at });
       } else sessions.pasteText(req.params.id, text);
       return { ok: true };
     }
