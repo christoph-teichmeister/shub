@@ -2,6 +2,7 @@
 // Plus one path route: /pair/<code> (the phone opens the QR link; the server serves index.html for it).
 // Settings: #/settings[/<area>], #/settings/project/<id|new>, #/settings/theme/<id|new>, #/settings/import.
 import { tick } from 'svelte';
+import { store, stored } from '../stored.ts';
 export type Route =
   | { name: 'home' }
   | { name: 'login' }
@@ -54,6 +55,22 @@ function current(): Route {
   const pair = /^\/pair\/([^/]+)\/?$/.exec(location.pathname);
   return pair ? { name: 'pair', code: decodeURIComponent(pair[1]) } : parseHash(location.hash);
 }
+
+/** The views shub can open with (Settings > Appearance); '' is the sessions view. Kept in this browser. */
+export const START_VIEWS = [
+  { value: '', label: 'Sessions' },
+  { value: 'bots', label: 'Bots' },
+  { value: 'overview', label: 'Overview' },
+  { value: 'stats', label: 'Stats' },
+  { value: 'game', label: 'Game' },
+];
+const START = 'shub.startView';
+export const startView = (): string => START_VIEWS.find((v) => v.value === stored(START))?.value ?? '';
+export const setStartView = (view: string) => store(START, view || null);
+
+// Only a bare address takes it: a hash, a path (/pair/…) or a query (a tapped notification) names its own target.
+if (startView() && location.pathname === '/' && !location.search && !location.hash)
+  history.replaceState(null, '', href(startView()));
 
 export const router = $state({ route: current() });
 
