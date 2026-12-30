@@ -405,7 +405,7 @@ export interface BotAsk {
   text: string;
   url?: string;
   at: string;
-  /** "run": asked at the end of a run, stays until the user takes it off; "plan": goes when the planner drops it. */
+  /** "run": asked at the end of a run, stays until answered or replaced by a newer run; "plan": goes when the planner drops it. */
   from: 'plan' | 'run';
 }
 

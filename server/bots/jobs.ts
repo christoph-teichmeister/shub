@@ -4,6 +4,12 @@
 // write. The planner reads text strangers wrote, so of its output only listed actions and values of a strict
 // character set get through: no free text ever reaches a prompt. Switching a bot's jobs on pins jobs.json, jobs/ and
 // checks/; a change to any of them stops the jobs until the user switches them on again.
+//
+// The planner prints one JSON object per line, `key` and `lock` of the strict character set:
+//   {"type":"job","action":…,"key":…,"lock"?:…,"vars"?:{…}}
+//   {"type":"ask","key":…,"text":…,"url"?:<http url>}: on the desk while the planner keeps saying it.
+//   {"type":"answered","key":<any>,"url":<http url>,"at":<ISO time of the answer>}: removes the questions of runs
+//   that name exactly this url and are older than `at`.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -34,6 +40,9 @@ const TEXT_MAX = 2000;
 const NAME = /^[a-z][a-z0-9_-]{0,39}$/;
 /** Keys, locks and values: no spaces, no quotes, nothing that starts like a flag. */
 const VALUE = /^[A-Za-z0-9#!][A-Za-z0-9._/@:#!-]{0,199}$/;
+const URL_VALUE = /^https?:\/\/\S{1,500}$/;
+/** With a zone: a local time would mean something else on another machine. */
+const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)$/;
 
 /** No job may do these, whatever its jobs.json says. */
 export const floorDeny = (dirs: string[]): string[] => [
@@ -90,6 +99,19 @@ export interface Ask {
   url?: string;
 }
 
+export interface Answered {
+  url: string;
+  /** When it was answered, in ms. */
+  at: number;
+}
+
+/** Whether `said` names exactly this url: only punctuation may follow, so #note_12 is not found in #note_123. */
+const names = (said: string, url: string): boolean =>
+  said
+    .split(url)
+    .slice(1)
+    .some((rest) => /^[.,;:!?)\]}>"'`*_|]*(\s|$)/.test(rest));
+
 interface Running {
   action: string;
   key: string;
@@ -111,7 +133,7 @@ export interface JobsState {
   /** Starts of the last day, for maxPerDay. */
   starts: { action: string; lock: string; at: number }[];
   /** Open questions by key: from the planner while it keeps saying them, from a run until answered. */
-  asks: Record<string, Ask & { from: 'plan' | 'run'; at: string; told?: boolean }>;
+  asks: Record<string, Ask & { from: 'plan' | 'run'; at: string; lock?: string; told?: boolean }>;
   failed: { lock: string; session: string; at: number }[];
   /** Per action, its newest run that was not called off. `gone`: the planner no longer lists a failed one. */
   last?: Record<string, { key: string; lock: string; outcome: 'ok' | 'failed'; at: string; gone?: boolean }>;
@@ -200,8 +222,9 @@ export function pin(botDir: string): string {
 }
 
 /** The planner's lines. What names no listed action or holds a value outside the character set is dropped. */
-export function parsePlan(out: string, config: JobsConfig): { jobs: Job[]; asks: Ask[] } {
+export function parsePlan(out: string, config: JobsConfig): { jobs: Job[]; asks: Ask[]; answered: Answered[] } {
   const jobs: Job[] = [];
+  const answered: Answered[] = [];
   const asks = new Map<string, Ask>();
   for (const line of out.split('\n')) {
     let raw: any;
@@ -211,9 +234,14 @@ export function parsePlan(out: string, config: JobsConfig): { jobs: Job[]; asks:
       continue;
     }
     if (typeof raw?.key !== 'string' || !VALUE.test(raw.key)) continue;
+    const url = typeof raw.url === 'string' && URL_VALUE.test(raw.url) ? raw.url : undefined;
+    if (raw.type === 'answered') {
+      const at = typeof raw.at === 'string' && ISO_TIME.test(raw.at) ? Date.parse(raw.at) : NaN;
+      if (url && !Number.isNaN(at)) answered.push({ url, at });
+      continue;
+    }
     if (raw.type === 'ask') {
       const said = text(raw.text)?.slice(0, TEXT_MAX);
-      const url = typeof raw.url === 'string' && /^https?:\/\/\S{1,500}$/.test(raw.url) ? raw.url : undefined;
       if (said && asks.size < ASKS_MAX) asks.set(raw.key, { key: raw.key, text: said, url });
       continue;
     }
@@ -230,7 +258,7 @@ export function parsePlan(out: string, config: JobsConfig): { jobs: Job[]; asks:
     });
     if (!missing) jobs.push({ action: raw.action, key: raw.key, lock, vars: values, prompt });
   }
-  return { jobs, asks: [...asks.values()] };
+  return { jobs, asks: [...asks.values()], answered };
 }
 
 /**
@@ -446,7 +474,9 @@ export class Jobs {
     delete state.planFails;
     delete state.planTold;
     const plan = parsePlan(out, config);
-    const kept = Object.entries(state.asks).filter(([, a]) => a.from === 'run');
+    const kept = Object.entries(state.asks).filter(
+      ([, a]) => a.from === 'run' && !plan.answered.some((d) => Date.parse(a.at) < d.at && names(a.text, d.url)),
+    );
     state.asks = Object.fromEntries([
       ...kept,
       ...plan.asks.map((a) => [
@@ -543,9 +573,13 @@ export class Jobs {
       }
       state.running.splice(state.running.indexOf(run), 1);
       const there = !!run.session && sessions.exists(run.session);
+      // A real result says all that is open about its thing: older runs' questions go.
+      if (result.outcome === 'ok')
+        for (const [key, a] of Object.entries(state.asks)) if (a.lock === run.lock) delete state.asks[key];
       result.questions.forEach((said, i) => {
         const key = `run:${run.key}:${i}`;
-        state.asks[key] = { key, text: said.slice(0, TEXT_MAX), from: 'run', at: now.toISOString() };
+        const { lock } = run;
+        state.asks[key] = { key, text: said.slice(0, TEXT_MAX), from: 'run', at: now.toISOString(), lock };
       });
       if (result.outcome === 'skip') forget(state, run);
       else {
