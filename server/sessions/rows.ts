@@ -25,6 +25,7 @@ export const MIGRATIONS = [
   'ALTER TABLE sessions ADD COLUMN bot TEXT',
   'ALTER TABLE sessions ADD COLUMN reported INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE sessions ADD COLUMN other_chat TEXT',
+  'ALTER TABLE sessions ADD COLUMN live TEXT',
 ];
 
 export interface Row {
@@ -61,6 +62,8 @@ export interface Row {
   bot: string | null;
   reported: number;
   other_chat: string | null;
+  /** JSON `{ activity?, tasks }`, see Session. */
+  live: string | null;
 }
 
 export const toSession = (r: Row): Session => ({
@@ -99,4 +102,5 @@ export const toSession = (r: Row): Session => ({
   ...(r.bot && { bot: r.bot }),
   ...(r.other_chat && { otherChat: JSON.parse(r.other_chat) }),
   ...(r.reported && { reported: true }),
+  ...(r.live && JSON.parse(r.live)),
 });

@@ -477,6 +477,31 @@ test('a finished turn remembers its running shells until the next status', async
   assert.equal(svc.get(s.id)?.shells, 0);
 });
 
+test('stop hands back a turn that only waits; an interrupt note in the transcript ends the dots', async () => {
+  const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  svc.setStatus(s.id, 'working', null, null, 60_000);
+  svc.setLive(s.id, { tasks: [{ id: 'b1', type: 'shell', text: 'Search' }] });
+  svc.stopTurn(s.id);
+  assert.deepEqual([svc.get(s.id)?.status, svc.get(s.id)?.shells, svc.get(s.id)?.tasks?.length], ['your-turn', 1, 1]);
+
+  svc.setStatus(s.id, 'working');
+  const configDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = join(root, 'claude-stop');
+  const dir = join(root, 'claude-stop', 'projects', encodeCwd(s.cwd));
+  mkdirSync(dir, { recursive: true });
+  const note = { type: 'user', message: { content: '[Request interrupted by user]' }, timestamp: '' };
+  const write = (timestamp: string) =>
+    writeFileSync(join(dir, `${s.claudeSessionId}.jsonl`), `${JSON.stringify({ ...note, timestamp })}\n`);
+  write('2000-01-01T00:00:00.000Z'); // an earlier turn's
+  svc.reconcile();
+  assert.equal(svc.get(s.id)?.status, 'working');
+  write(new Date(Date.now() + 1000).toISOString());
+  svc.reconcile();
+  assert.equal(svc.get(s.id)?.status, 'your-turn');
+  if (configDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = configDir;
+});
+
 test('statusSince moves only when the status changes', async () => {
   const tick = () => new Promise((r) => setTimeout(r, 5));
   const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');

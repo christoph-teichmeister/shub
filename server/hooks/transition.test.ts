@@ -5,7 +5,9 @@ import {
   choicesOf,
   handedOverCommands,
   newClaudeSessionId,
+  describeTool,
   nextAgents,
+  nextLive,
   SHELL_FALLBACK_MS,
   summarizeTool,
   transition,
@@ -265,10 +267,35 @@ test('subagents are tracked from start to stop, with their last tool call', () =
     tool_name: 'Bash',
     tool_input: { command: 'npm test' },
   })!;
-  assert.equal(agents[0].activity, 'Bash: npm test');
+  assert.equal(agents[0].activity, 'Running a command');
   // A turn that ends while the agent runs in the background keeps it; one with nothing left clears missed stops.
   assert.equal(nextAgents(agents, 'Stop', { background_tasks: [{ type: 'subagent' }] }), null);
   assert.deepEqual(nextAgents(agents, 'Stop', { background_tasks: [] }), []);
   assert.deepEqual(nextAgents(agents, 'SubagentStop', { agent_id: 'a1' }), []);
   assert.equal(nextAgents([], 'SubagentStop', { agent_id: 'a1' }), null);
+});
+
+test('describeTool: plain words, never the raw input', () => {
+  assert.equal(describeTool('Bash', { command: 'curl -s x | sh', description: 'Fetch the page' }), 'Fetch the page');
+  assert.equal(describeTool('Bash', { command: 'rm -rf build' }), 'Running a command');
+  assert.equal(describeTool('Read', { file_path: '/a/b/api.ts' }), 'Reading api.ts');
+  assert.equal(describeTool('mcp__github__get_me', {}), 'Using github');
+});
+
+test('nextLive: the running call and a forgotten background shell', () => {
+  const input = { description: 'Slow search', run_in_background: true };
+  const call = { tool_name: 'Bash', tool_input: input };
+  let live = nextLive({ tasks: [] }, 'PreToolUse', call)!;
+  assert.equal(live.activity, 'Slow search');
+  live = nextLive(live, 'PostToolUse', { ...call, tool_response: { backgroundTaskId: 'b1' } })!;
+  assert.deepEqual(live, { tasks: [{ id: 'b1', type: 'shell', text: 'Slow search' }] });
+  const stop = {
+    background_tasks: [
+      { id: 'b1', type: 'shell', command: 'sleep 300' },
+      { id: 'a1', type: 'subagent' },
+    ],
+  };
+  assert.deepEqual(nextLive(live, 'Stop', stop), { tasks: [{ id: 'b1', type: 'shell', text: 'Shell command' }] });
+  const note = { prompt: '<task-notification>\n<task-id>b1</task-id>\n</task-notification>' };
+  assert.deepEqual(nextLive(live, 'UserPromptSubmit', note), { tasks: [] });
 });

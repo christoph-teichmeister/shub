@@ -1,5 +1,6 @@
 // Interfaces the server modules offer each other. main.ts wires the implementations.
 // A module only depends on these interfaces, never on another module's internals.
+import type { Live } from './hooks/transition.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { IncomingMessage } from 'node:http';
 import type {
@@ -122,6 +123,9 @@ export interface Sessions {
   noteTurn(id: string, note: { message: string; tasks: string[] }): void;
   /** The subagents running inside the session changed (SubagentStart/Stop, their tool calls). */
   setAgents(id: string, agents: SubagentRun[]): void;
+  /** The running tool call and background work, from the hooks. */
+  setLive(id: string, live: Live): void;
+  stopTurn(id: string): void;
   setContext(id: string, context: ContextFill | null): void;
   /** Claude switched conversations (/clear, compact): remember the new id for resume. */
   setClaudeSessionId(id: string, claudeSessionId: string): void;

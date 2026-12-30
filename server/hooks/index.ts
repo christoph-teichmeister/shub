@@ -22,6 +22,7 @@ import {
   isHookEvent,
   newClaudeSessionId,
   nextAgents,
+  nextLive,
   transition,
 } from './transition.ts';
 
@@ -217,6 +218,9 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
             payload,
           );
           if (agents) services.sessions.setAgents(session.id, agents);
+          const now = services.sessions.get(session.id);
+          const live = nextLive({ activity: now?.activity, tasks: now?.tasks ?? [] }, req.params.event, payload);
+          if (live) services.sessions.setLive(session.id, live);
           // A subagent's events prove it still works: the fallback only fires after 10 minutes of silence.
           if (payload.agent_id) services.sessions.keepBackground(session.id, AGENT_FALLBACK_MS);
           // New input ends "done". A background task finishing is not input: the report still stands.

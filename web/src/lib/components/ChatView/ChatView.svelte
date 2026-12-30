@@ -21,7 +21,8 @@
   import { countWords, readingMs } from '../../typing.ts';
   import { parseDraft } from '../../draft.ts';
   import Typed from './Typed.svelte';
-  import { app, resumeSession, sendKeys } from '../../stores/state.svelte.ts';
+  import TypingBubble from './TypingBubble.svelte';
+  import { app, resumeSession } from '../../stores/state.svelte.ts';
   import { toastError } from '../../stores/toasts.svelte.ts';
   import Button from '../Button/Button.svelte';
   import Icon from '../Icon/Icon.svelte';
@@ -480,6 +481,11 @@
     }
   }
 
+  function stop() {
+    pending = []; // Stop hands a still queued message back to Claude's input: it was not sent
+    void api('sessionStop', { params: { id: session.id } }).catch(toastError);
+  }
+
   // With a mouse and keyboard Enter sends and Shift+Enter breaks the line; on a phone Enter is a new line.
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !matchMedia('(pointer: fine)').matches) return;
@@ -783,9 +789,7 @@
           </details>
         {/if}
       {:else}
-        {#if loaded && !live && !pending.length && !(bot && typing)}<p class="empty">
-            No messages yet. Write one below.
-          </p>{/if}
+        {#if loaded && !live && !pending.length && !typing}<p class="empty">No messages yet. Write one below.</p>{/if}
       {/each}
       {#each pending as p (p.key)}
         {@const shown = p.shots.filter((s) => s.image)}
@@ -807,11 +811,11 @@
           {@render face(true)}
           <div class="assistant"><Typed md={live} from={streamWords} onword={(n) => (streamWords = n)} /></div>
         </div>
-      {:else if bot && typing && !reading}
+      {:else if typing && !reading}
         <div class="row">
-          {@render face(true)}
-          <div class="assistant typing" role="status">
-            <span class="visually-hidden">{bot.name} is typing</span><i></i><i></i><i></i>
+          {#if bot}{@render face(true)}{/if}
+          <div class="assistant">
+            <TypingBubble {session} name={bot?.name ?? 'Claude'} onstop={stop} />
           </div>
         </div>
       {/if}
@@ -897,14 +901,8 @@
             {onkeydown}
             oninput={ontyping}></textarea>
           {#if session.status === 'working' && !text.trim() && !answered && !shots.length && !held && !sending}
-            <button
-              type="button"
-              class="composer-action stop"
-              aria-label="Stop Claude"
-              onclick={() => {
-                pending = []; // Stop hands a still queued message back to Claude's input: it was not sent
-                void sendKeys(session.id, ['Escape']);
-              }}><Icon name="stop" /></button
+            <button type="button" class="composer-action stop" aria-label="Stop Claude" onclick={stop}
+              ><Icon name="stop" /></button
             >
           {:else}
             <button
@@ -1459,35 +1457,9 @@
     }
   }
 
-  .typing {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-height: var(--size-tile-lg);
-  }
-
-  .typing i {
-    width: var(--space-1-5);
-    height: var(--space-1-5);
-    border-radius: var(--radius-round);
-    background: var(--muted);
-  }
-
   @media (prefers-reduced-motion: no-preference) {
     .messenger .fresh {
       animation: fly-in var(--duration-base) var(--ease-standard);
-    }
-
-    .typing i {
-      animation: typing 1.2s var(--ease-standard) infinite;
-    }
-
-    .typing i:nth-of-type(2) {
-      animation-delay: 0.15s;
-    }
-
-    .typing i:nth-of-type(3) {
-      animation-delay: 0.3s;
     }
   }
 
@@ -1495,13 +1467,6 @@
     from {
       opacity: 0;
       transform: translateY(var(--space-4)) scale(0.96);
-    }
-  }
-
-  @keyframes typing {
-    30% {
-      opacity: 0.4;
-      transform: translateY(calc(-1 * var(--space-1)));
     }
   }
 
