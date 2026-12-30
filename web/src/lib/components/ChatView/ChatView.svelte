@@ -5,6 +5,7 @@
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
   import {
+    attachable,
     loadPicture,
     picture,
     setShots,
@@ -91,11 +92,10 @@
   let picker = $state<HTMLInputElement>();
   const attach = (files: Iterable<File>) => upload(session.id, files);
   function take(e: Event, data: DataTransfer | null) {
-    // Copied cells or office text come with a picture of themselves: the text is what was meant.
-    if (!canType || asking || asleep || !data?.files.length || (e.type === 'paste' && data.getData('text/plain')))
-      return;
+    const files = canType && !asking ? attachable(e, data) : [];
+    if (!files.length) return;
     e.preventDefault();
-    void attach([...data.files]);
+    void attach(files);
   }
   let viewer = $state<{ paths: string[]; index: number; src: string | null } | null>(null);
   async function view(paths: string[], index: number) {
@@ -872,7 +872,7 @@
             type="button"
             class="composer-action"
             aria-label="Attach a picture"
-            disabled={attaching || asking || asleep}
+            disabled={attaching || asking}
             onclick={() => picker?.click()}><Icon name="paperclip" /></button
           >
           <input

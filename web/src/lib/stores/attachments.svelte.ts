@@ -18,6 +18,11 @@ export function setShots(id: string, list: Shot[]): void {
   store(key(id), list.length ? JSON.stringify(list) : null);
 }
 
+/** The files a paste or drop attaches. Copied cells or office text come with a picture of themselves: there the
+ *  text is what was meant. */
+export const attachable = (e: Event, data: DataTransfer | null): File[] =>
+  !data || (e.type === 'paste' && data.getData('text/plain')) ? [] : [...data.files];
+
 export async function upload(id: string, files: Iterable<File>): Promise<void> {
   busy[id] = (busy[id] ?? 0) + 1;
   try {
