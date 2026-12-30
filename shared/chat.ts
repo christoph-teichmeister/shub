@@ -118,7 +118,7 @@ export const DESK_RUNS = {
   tidy: {
     label: 'Desk aufräumen',
     prompt:
-      'Desk aufräumen: Prüfe jeden Eintrag in jedem Abschnitt deines Desks gegen die Wirklichkeit von jetzt (PRs, Sitzungen, Dateien, Termine: live nachsehen, nicht aus alten Notizen oder dem Gedächtnis). Entferne, was erledigt, beantwortet oder überholt ist. Was ich selbst hinzugefügt habe (die Zeile endet mit <!-- user -->), bleibt mit Markierung und Notiz, bis es nachweislich erledigt ist; bearbeite es nicht ungefragt. Was du nicht prüfen kannst, bleibt stehen. Aktualisiere die „Stand“-Zeile und sag mir im Chat kurz, was du entfernt hast, oder dass nichts wegkonnte.',
+      'Desk aufräumen: Prüfe jeden Eintrag in jedem Abschnitt deines Desks gegen die Wirklichkeit von jetzt (PRs, Sitzungen, Dateien, Termine: live nachsehen, nicht aus alten Notizen oder dem Gedächtnis). Entferne, was erledigt, beantwortet oder überholt ist. Was ich selbst hinzugefügt habe (die Zeile endet mit <!-- user -->), bleibt mit Markierung und Notiz, bis es nachweislich erledigt ist; bearbeite es nicht ungefragt. Was du nicht prüfen kannst, bleibt stehen. Hast du Jobs, prüfe auch die offenen Fragen deiner Läufe (`shub bot jobs`) und schließe überholte mit `shub bot answered <bot> <key> "<kurzer Grund>"`; was noch meine Entscheidung braucht, bleibt. Aktualisiere die „Stand“-Zeile und sag mir im Chat kurz, was du entfernt hast, oder dass nichts wegkonnte.',
   },
 } as const;
 export type DeskRun = keyof typeof DESK_RUNS;

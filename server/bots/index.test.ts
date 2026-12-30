@@ -380,6 +380,22 @@ test("a bot's chat may tell another bot, labelled by the server; no other sessio
   for (const route of [ROUTES.botWake, ROUTES.botJobsSet, ROUTES.botDesk])
     await assert.rejects(post(route, 'cy', 'ada-chat', {}), /only the user/);
 
+  // Its own run's question it may close, with a reason; nothing else of the jobs.
+  const run = { key: 'run:a:1', text: 'merge it?', from: 'run' as const, at: new Date().toISOString() };
+  const planned = { ...run, key: 'p', from: 'plan' as const };
+  const stateDir = join(root, 'state');
+  writeJobsState(stateDir, 'ada', { ...readJobsState(stateDir, 'ada'), asks: { [run.key]: run, p: planned } });
+  const close = (body: object, caller = 'ada-chat') => post(ROUTES.botJobsSet, 'ada', caller, body);
+  await assert.rejects(close({ do: 'answered', arg: run.key }), /reason/);
+  await assert.rejects(close({ do: 'on' }), /only the user/);
+  await assert.rejects(close({ do: 'answered', arg: 'p', reason: 'x' }), /no question of a run/);
+  await assert.rejects(close({ do: 'answered', arg: run.key, reason: 'x' }, 'job'), /only the user/);
+  sent.length = 0;
+  await close({ do: 'answered', arg: run.key, reason: 'PR is merged' });
+  const after = readJobsState(stateDir, 'ada');
+  assert.deepEqual(Object.keys(after.asks), ['p']);
+  assert.deepEqual([after.closed?.[0]?.reason, after.last, sent.length], ['PR is merged', undefined, 0]);
+
   // Twenty from bots and nothing from the user since: that is the end of it.
   const claude = process.env.CLAUDE_CONFIG_DIR!;
   const line = (text: string, n: number) =>

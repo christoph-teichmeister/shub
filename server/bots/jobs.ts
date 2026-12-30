@@ -36,6 +36,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const FAILS_NOTIFY = 3;
 const HANDLED_MAX = 2000;
 const ASKS_MAX = 50;
+export const CLOSED_MAX = 50;
 const TEXT_MAX = 2000;
 const NAME = /^[a-z][a-z0-9_-]{0,39}$/;
 /** Keys, locks and values: no spaces, no quotes, nothing that starts like a flag. */
@@ -135,6 +136,8 @@ export interface JobsState {
   /** Open questions by key: from the planner while it keeps saying them, from a run until answered. */
   asks: Record<string, Ask & { from: 'plan' | 'run'; at: string; lock?: string; told?: boolean }>;
   failed: { lock: string; session: string; at: number }[];
+  /** Questions of runs the bot closed itself, newest last, for the user to look up. */
+  closed?: { key: string; text: string; reason: string; at: string }[];
   /** Per action, its newest run that was not called off. `gone`: the planner no longer lists a failed one. */
   last?: Record<string, { key: string; lock: string; outcome: 'ok' | 'failed'; at: string; gone?: boolean }>;
   /** Planned, not running, yet never to start again: it ran for this state already. */

@@ -33,6 +33,7 @@ import {
   pin,
   readJobs,
   readJobsState,
+  CLOSED_MAX,
   writeJobsState,
 } from './jobs.ts';
 import { botProfile, createBot, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
@@ -165,6 +166,11 @@ export function create(
       page = chatBefore(found.file, page.start, false);
     }
   }
+
+  const ownChat = (callerId: string, slug: string): boolean => {
+    const id = /^session:(.+)$/.exec(callerId)?.[1];
+    return !!id && services.sessions.get(id)?.bot === slug;
+  };
 
   /** `shub bot tell` from inside a session: only a bot's chat may, not its jobs, its crew or any other session. */
   async function fromBot(callerId: string, slug: string, body: Told): Promise<void> {
@@ -582,6 +588,7 @@ export function create(
       running: state.running.map(({ action, lock, session, held }) => ({ action, lock, session, held: !!held })),
       paused: state.paused,
       asks: Object.values(state.asks).map(({ key, text, url, at, from }) => ({ key, text, url, at, from })),
+      closed: [...(state.closed ?? [])].reverse(),
       last: Object.entries(state.last ?? {}).map(([action, { lock, outcome, at }]) => ({ action, lock, outcome, at })),
       problems: jobProblems(found, state, !!botProject(found, services.config.get().projects)).map((p) => p.text),
     };
@@ -598,6 +605,24 @@ export function create(
       ...(s.problems ?? []).map((p) => `Problem: ${p}`),
       `Open questions of runs or the planner: ${s.asks.length}`,
     ].join('\n');
+  }
+
+  /**
+   * The bot's chat may take a question of its own runs off the list, with a reason. It only removes the card: nothing
+   * is typed or started, and a planner's question would be back with the next plan.
+   */
+  function closeAsk(slug: string, body: { do?: unknown; arg?: unknown; reason?: unknown }): void {
+    if (body.do !== 'answered') throw new HttpError(403, 'only the user may do this');
+    const reason = typeof body.reason === 'string' ? body.reason.replace(/[\s\p{Cc}]+/gu, ' ').trim() : '';
+    if (!reason || reason.length > 500) throw new HttpError(400, 'reason: 1 to 500 characters');
+    const state = readJobsState(ctx.paths.stateDir, slug);
+    const ask = typeof body.arg === 'string' ? state.asks[body.arg] : undefined;
+    if (ask?.from !== 'run') throw new HttpError(404, 'no question of a run with that key');
+    delete state.asks[ask.key];
+    const closed = { key: ask.key, text: ask.text, reason, at: new Date().toISOString() };
+    state.closed = [...(state.closed ?? []), closed].slice(-CLOSED_MAX);
+    writeJobsState(ctx.paths.stateDir, slug, state);
+    changed();
   }
 
   function setJobs(slug: string, body: { do?: unknown; arg?: unknown }): void {
@@ -728,8 +753,7 @@ export function create(
         });
         // The user, and the bot's own chat reading (never a dry run, which runs the planner).
         router.add(ROUTES.botJobs, async (req) => {
-          const id = /^session:(.+)$/.exec(req.caller.id)?.[1];
-          const own = !!id && services.sessions.get(id)?.bot === req.params.slug && !req.query.has('dryRun');
+          const own = ownChat(req.caller.id, req.params.slug) && !req.query.has('dryRun');
           if (!own) requireUser(req.caller);
           if (!req.query.has('dryRun')) return jobStatus(req.params.slug);
           try {
@@ -740,8 +764,11 @@ export function create(
           }
         });
         router.add(ROUTES.botJobsSet, async (req) => {
-          requireUser(req.caller);
-          setJobs(req.params.slug, (await req.json<object | null>()) ?? {});
+          const own = !isUser(req.caller) && ownChat(req.caller.id, req.params.slug);
+          if (!own) requireUser(req.caller);
+          const body = (await req.json<object | null>()) ?? {};
+          if (own) closeAsk(req.params.slug, body);
+          else setJobs(req.params.slug, body);
           return jobStatus(req.params.slug);
         });
         router.add(ROUTES.botProfile, (req) => {
