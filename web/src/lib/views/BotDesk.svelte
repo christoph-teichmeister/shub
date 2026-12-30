@@ -5,6 +5,7 @@
   import { DESK_RUNS, type DeskRun } from '../../../../shared/chat.ts';
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
   import Button from '../components/Button/Button.svelte';
+  import Linked from '../components/Linked/Linked.svelte';
   import Preview from '../components/NotesPanel/Preview.svelte';
   import SessionRow from '../components/SessionRow/SessionRow.svelte';
   import { spans } from '../draft.ts';
@@ -179,8 +180,8 @@
     {@const report = bot.report}
     <section class="box report" aria-label="Heartbeat report">
       <h2>Report · {when(report.at)}</h2>
-      <!-- Plain text on purpose: it quotes what strangers wrote, so no links or images. -->
-      <p>{report.text}</p>
+      <!-- It quotes what strangers wrote: verbatim, http(s) links only, no images. -->
+      <p><Linked text={report.text} /></p>
       <div class="choices">
         <Button size="sm" variant="primary" onclick={() => void readReport(slug, report.at)}>Got it</Button>
       </div>
@@ -259,8 +260,8 @@
         {#if health.length}<h2 lang="de">Zu tun</h2>{/if}
         {#each health as h (h.text)}
           <article class="box" lang="de">
-            <p class="title">{h.text}</p>
-            <p>{h.note}</p>
+            <p class="title"><Linked text={h.text} /></p>
+            <p><Linked text={h.note} /></p>
           </article>
         {/each}
         <h2>For you to do</h2>

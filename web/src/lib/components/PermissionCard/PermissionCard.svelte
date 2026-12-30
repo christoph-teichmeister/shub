@@ -10,6 +10,7 @@
   import { app } from '../../stores/state.svelte.ts';
   import { toastError } from '../../stores/toasts.svelte.ts';
   import Button from '../Button/Button.svelte';
+  import Linked from '../Linked/Linked.svelte';
   import Preview from '../NotesPanel/Preview.svelte';
   import TextField from '../TextField/TextField.svelte';
 
@@ -113,7 +114,7 @@
       {@render children?.()}
     {:else if !pending}
       {#if dialog}
-        <pre class="text">{dialog.text}</pre>
+        <pre class="text"><Linked text={dialog.text} /></pre>
         {@render options()}
       {:else}
         {#if said}<div class="said"><Preview md={said} bare /></div>{/if}
@@ -125,17 +126,17 @@
     {:else if question && session.pendingPermission?.questions}
       {@render children?.()}
     {:else if question}
-      <p class="text">{session.pendingPermission?.summary}</p>
+      <p class="text"><Linked text={session.pendingPermission?.summary ?? ''} /></p>
       <p class="text">This question can't be answered here: open the session and answer in the terminal.</p>
     {:else}
-      <p class="title">{title}</p>
-      {#if pending?.summary}<p class="text short">{pending.summary}</p>{/if}
+      <p class="title"><Linked text={title} /></p>
+      {#if pending?.summary}<p class="text short"><Linked text={pending.summary} /></p>{/if}
       {#if dialog?.blocksIn}<p class="title">Claude Code declines it by itself in {dialog.blocksIn}.</p>{/if}
       <details>
         <summary>Show the command</summary>
-        {#if whole}<pre class="text">{whole}</pre>{/if}
-        {#if dialog}<pre class="text">{dialog.text}</pre>
-        {:else if !whole}<pre class="text">{pending?.summary}</pre>{/if}
+        {#if whole}<pre class="text"><Linked text={whole} /></pre>{/if}
+        {#if dialog}<pre class="text"><Linked text={dialog.text} /></pre>
+        {:else if !whole}<pre class="text"><Linked text={pending?.summary ?? ''} /></pre>{/if}
       </details>
       {#if dialog}
         {@render options()}

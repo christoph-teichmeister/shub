@@ -2,6 +2,7 @@
   // Overlays every signed-in screen shares: search (Alt K), approvals, the shortcut overview (Alt ?).
   import type { Approval, OldSession, ProjectView, Session } from '../../../../shared/api.ts';
   import Button from '../components/Button/Button.svelte';
+  import Linked from '../components/Linked/Linked.svelte';
   import Dialog from '../components/Dialog/Dialog.svelte';
   import Icon from '../components/Icon/Icon.svelte';
   import Kbd from '../components/Kbd/Kbd.svelte';
@@ -310,7 +311,7 @@
     </dl>
     <div class="prompt">
       <span class="label">{approval.action === 'session.start' ? 'Full prompt' : 'Change'}</span>
-      <pre>{approval.detail}</pre>
+      <pre><Linked text={approval.detail} /></pre>
       <span class="muted">shub can't tell where a prompt came from. Read it before you start it.</span>
     </div>
     <p class="note">

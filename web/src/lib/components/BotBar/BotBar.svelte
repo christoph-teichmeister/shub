@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Button from '../Button/Button.svelte';
+  import Linked from '../Linked/Linked.svelte';
 
   interface Props {
     /** Toggle between chat and terminal; the phone has this in its menu. */
@@ -33,8 +34,8 @@
       <span>Report · {new Date(report.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
       <Button size="sm" variant="primary" onclick={onread}>Got it</Button>
     </header>
-    <!-- Plain text on purpose: it quotes what strangers wrote, so no links or images. -->
-    <p>{report.text}</p>
+    <!-- It quotes what strangers wrote: verbatim, http(s) links only, no images. -->
+    <p><Linked text={report.text} /></p>
   </section>
 {/if}
 {#if onview}

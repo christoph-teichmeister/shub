@@ -6,6 +6,7 @@
   import { sessionHref } from '../../stores/state.svelte.ts';
   import { toastError } from '../../stores/toasts.svelte.ts';
   import Button from '../Button/Button.svelte';
+  import Linked from '../Linked/Linked.svelte';
 
   let {
     session,
@@ -17,6 +18,7 @@
     /** The chat above shows the question in full. */ quoted?: boolean;
   } = $props();
 
+  const uid = $props.id();
   let step = $state(0);
   let answers = $state<QuestionAnswer[]>([]);
   let sending = $state(false);
@@ -69,19 +71,21 @@
 
 <div class="form" role="group" aria-label="Answer">
   {#if questions.length > 1}<p class="step">Question {step + 1} of {questions.length}</p>{/if}
-  <p class="q" class:quoted>{q.question}</p>
+  <p class="q" class:quoted><Linked text={q.question} /></p>
   {#each q.options as label, i (i)}
-    <button
-      type="button"
-      class="opt"
-      class:on={chosen(i)}
-      aria-pressed={q.multiSelect ? chosen(i) : undefined}
-      disabled={sending}
-      onclick={() => pick(i)}
-    >
-      <span>{q.multiSelect ? (chosen(i) ? '☑ ' : '☐ ') : ''}{label}</span>
-      {#if q.descriptions?.[i]}<span class="desc">{q.descriptions[i]}</span>{/if}
-    </button>
+    <!-- The button lies under the text, so a link in it is no button inside a button. -->
+    <div class="opt" class:on={chosen(i)}>
+      <button
+        type="button"
+        class="hit"
+        aria-labelledby="{uid}-{i} {uid}-{i}-d"
+        aria-pressed={q.multiSelect ? chosen(i) : undefined}
+        disabled={sending}
+        onclick={() => pick(i)}
+      ></button>
+      <span id="{uid}-{i}">{q.multiSelect ? (chosen(i) ? '☑ ' : '☐ ') : ''}<Linked text={label} /></span>
+      {#if q.descriptions?.[i]}<span class="desc" id="{uid}-{i}-d"><Linked text={q.descriptions[i]} /></span>{/if}
+    </div>
   {/each}
   <input
     type="text"
@@ -151,6 +155,7 @@
   }
 
   .opt {
+    position: relative;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -164,7 +169,20 @@
     font: inherit;
     text-align: left;
     overflow-wrap: anywhere;
+  }
+
+  .hit {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
     cursor: pointer;
+  }
+
+  .hit:disabled {
+    cursor: default;
   }
 
   .desc {

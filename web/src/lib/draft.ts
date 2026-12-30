@@ -30,8 +30,29 @@ export type Block =
   | { kind: 'rule' };
 export type Align = 'left' | 'center' | 'right' | undefined;
 
-const INLINE =
-  /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^*\s](?:[^*]*[^*\s])?)\*|(?<![\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)/g;
+// A bare URL: brackets only in pairs, and the punctuation that ends a sentence stays outside.
+const URL = String.raw`https?:\/\/(?:\([^\s<>()]*\)|[^\s<>()\x60])*(?:\([^\s<>()]*\)|[^\s<>().,;:!?'"\]\x60])`;
+
+const INLINE = new RegExp(
+  /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^*\s](?:[^*]*[^*\s])?)\*|(?<![\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)/
+    .source + `|(${URL})`,
+  'g',
+);
+
+const LINKS = new RegExp(String.raw`\[([^\]]+)\]\((https?:\/\/(?:\([^\s()]*\)|[^\s()])+)\)|${URL}`, 'gi');
+
+/** Only the links of a text, http(s) alone; everything else stays as written (commands, dialog text). */
+export function linkify(text: string): Span[] {
+  const out: Span[] = [];
+  let at = 0;
+  for (const m of text.matchAll(LINKS)) {
+    if (m.index > at) out.push({ text: text.slice(at, m.index) });
+    at = m.index + m[0].length;
+    out.push({ text: m[1] ?? m[0], href: m[2] ?? m[0] });
+  }
+  if (at < text.length) out.push({ text: text.slice(at) });
+  return out;
+}
 
 export function spans(line: string, flags: Omit<Span, 'text'> = {}): Span[] {
   const out: Span[] = [];
@@ -43,6 +64,7 @@ export function spans(line: string, flags: Omit<Span, 'text'> = {}): Span[] {
     else if (m[2] !== undefined) out.push(...spans(m[2], { ...flags, bold: true }));
     else if (m[3] !== undefined) out.push(...spans(m[3], { ...flags, strike: true }));
     else if (m[4] !== undefined || m[5] !== undefined) out.push(...spans(m[4] ?? m[5], { ...flags, italic: true }));
+    else if (m[8] !== undefined) out.push({ text: m[8], ...flags, href: flags.href ?? m[8] });
     else if (/^(https?:\/\/|mailto:)/i.test(m[7])) out.push(...spans(m[6], { ...flags, href: m[7] }));
     else out.push({ text: m[0], ...flags });
   }

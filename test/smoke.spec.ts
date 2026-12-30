@@ -953,6 +953,36 @@ test('phone answers a single-select question with one tap', async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
+test('a link in a question opens in a new tab and does not answer it', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await context.route('https://example.com/**', (route) => route.fulfill({ body: 'ok' }));
+  const questions = [
+    {
+      question: 'Merge the PR (https://example.com/pull/5)?',
+      multiSelect: false,
+      options: ['Yes', 'No'],
+      descriptions: ['See [the notes](https://example.com/notes).', ''],
+    },
+  ];
+  const asking = {
+    ...session,
+    status: 'needs-you',
+    pendingPermission: { tool: 'AskUserQuestion', summary: 'Merge?', questions },
+  };
+  const { errors, calls } = await mockApi(page, { '/api/sessions': [asking] });
+  await page.goto('/#/');
+  const form = page.getByRole('group', { name: 'Answer' });
+  for (const name of ['https://example.com/pull/5', 'the notes']) {
+    const opened = context.waitForEvent('page');
+    await form.getByRole('link', { name }).click();
+    await (await opened).close();
+  }
+  expect(calls.filter((c) => c.path === '/api/sessions/s1/answer')).toEqual([]);
+  await form.getByRole('button', { name: /^Yes/ }).click({ position: { x: 5, y: 5 } });
+  await expect.poll(() => calls.some((c) => c.path === '/api/sessions/s1/answer')).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test('phone: a message to a paused session goes through the server, which wakes it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { errors, calls } = await mockApi(page, {

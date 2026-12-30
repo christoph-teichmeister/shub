@@ -28,6 +28,7 @@
   import Icon from '../Icon/Icon.svelte';
   import ImageViewer from '../ImageViewer/ImageViewer.svelte';
   import Preview from '../NotesPanel/Preview.svelte';
+  import Linked from '../Linked/Linked.svelte';
   import type { Snippet } from 'svelte';
   import { tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
@@ -665,7 +666,7 @@
         {#if m.role === 'event'}
           <p class="event" class:failed={m.status === 'failed'} class:paged={paged.has(m.id)}>
             {#if m.status}<span class="how">{m.status}</span>{/if}
-            {m.text}
+            <Linked text={m.text} />
           </p>
         {:else if m.role === 'user'}
           {@const body = unquoted(m.text)}
@@ -712,7 +713,7 @@
                     >{quote}</button
                   >
                 {/if}
-                <p>{m.images ? b.text.replace(/\[Image #\d+\]\s*/g, '') : b.text}</p>
+                <p><Linked text={m.images ? b.text.replace(/\[Image #\d+\]\s*/g, '') : b.text} /></p>
               {/each}
               {@render actions(m.id, body, !m.from, m.at)}
             </div>
@@ -802,7 +803,7 @@
           {@render thumbs(p.shots.filter((s) => !s.image))}
           {#each splitQuotes(p.text) as b, n (n)}
             {#if b.quote}<span class="quote" class:whole={whole(b.quote)}>{b.quote}</span>{/if}
-            <p>{b.text}</p>
+            <p><Linked text={b.text} /></p>
           {/each}
         </div>
       {/each}
