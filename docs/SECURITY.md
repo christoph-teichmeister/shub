@@ -55,7 +55,7 @@ to another bot, which wakes it. It opens nothing else (no desk answers, no pause
 that bot's own job state (`GET …/jobs` without `dryRun`; its questions may quote strangers). shub writes
 the label with the sender's name, breaks the sender's closing tags and drops control characters, so the receiver reads
 it as a bot's message and not as yours or as an approval; it still is text a model wrote, possibly from what strangers
-wrote. After 5 such messages with none from you in between, a chat takes no more.
+wrote. After 20 such messages with none from you in between, a chat takes no more.
 
 **The profile page** edits the bot folder: only the user (never a session, plugin or bot), and a paired phone only at
 Control, the level that may type into a terminal, because a saved check is a command shub runs. It writes `bot.json`,
