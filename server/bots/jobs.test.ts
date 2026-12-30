@@ -368,3 +368,33 @@ test('what is wrong is named until it is fixed; switched off is no problem', asy
   assert.deepEqual(problems(), []);
   clear(bot);
 });
+
+test('a newer result of a lock replaces its run questions; answered ones go by exact url and time', async () => {
+  const bot = makeBot('answered', [job(1)]);
+  const h = harness();
+  switchOn(bot);
+  const plan = (...lines: string[]) => writeFileSync(join(bot.dir, 'plan.jsonl'), lines.join('\n'));
+  const texts = () => Object.values(readJobsState(stateDir, bot.slug).asks).map((a) => a.text);
+  const url = 'https://example.com/mr/1#note_12';
+  const run = async (n: number, outcome: string, asked: string[]) => {
+    plan(job(n, 'review', { lock: 'mr-1' }));
+    await h.jobs.tick([bot], at(n * 20));
+    finish(bot, 0, outcome, asked);
+    await h.jobs.tick([bot], at(n * 20 + 1));
+  };
+  await run(1, 'ok', ['old?']);
+  await run(2, 'failed', []);
+  await run(3, 'skip', []);
+  assert.deepEqual(texts(), ['old?']);
+  await run(4, 'ok', [`see ${url}.`, `see ${url}3`]);
+  assert.deepEqual(texts(), [`see ${url}.`, `see ${url}3`]);
+  const answered = (when?: Date) => JSON.stringify({ type: 'answered', key: 'a:1', url, at: when?.toISOString() });
+  // Without a time, or answered before the question was asked: it stays.
+  plan(answered(), answered(at(0)));
+  await h.jobs.tick([bot], at(120));
+  assert.equal(texts().length, 2);
+  plan(answered(at(100)));
+  await h.jobs.tick([bot], at(140));
+  assert.deepEqual(texts(), [`see ${url}3`]);
+  clear(bot);
+});
