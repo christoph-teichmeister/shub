@@ -8,7 +8,8 @@
   import SelectField from '../../components/SelectField/SelectField.svelte';
   import TextField from '../../components/TextField/TextField.svelte';
   import { api } from '../../stores/api.ts';
-  import { href } from '../../stores/router.svelte.ts';
+  import { href, setStartView, START_VIEWS, startView } from '../../stores/router.svelte.ts';
+  import { noteSaved } from '../../stores/saved.svelte.ts';
   import {
     app,
     deviceTerminal,
@@ -89,6 +90,21 @@
           >{/each}
       </div>
     {/if}
+  </Section>
+</div>
+
+<div class="card">
+  <Section title="Start view">
+    <SelectField
+      label="Open shub on"
+      hint="Kept in this browser only. Links and notifications still open their own target. Overview and Game need a wide window."
+      value={startView()}
+      onchange={(e) => {
+        setStartView(e.currentTarget.value);
+        noteSaved();
+      }}
+      options={START_VIEWS}
+    />
   </Section>
 </div>
 

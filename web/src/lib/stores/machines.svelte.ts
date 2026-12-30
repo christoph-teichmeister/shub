@@ -100,7 +100,8 @@ async function pollOthers(): Promise<void> {
 /** Shows another machine: everything (sessions, events, terminals) reloads against it. */
 export function switchTo(origin: string): void {
   select(origin);
-  location.replace('/');
+  history.replaceState(null, '', '/#/'); // names the sessions view: a switch ignores the start view
+  location.reload();
 }
 
 /** "pc", "pc.tail1234.ts.net", "https://pc.tail1234.ts.net:8443/" or a whole pairing link -> origin and code. */

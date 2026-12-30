@@ -4266,3 +4266,22 @@ for (const [device, size] of [
     expect(errors).toEqual([]);
   });
 }
+
+test('the start view applies to a bare address only, and is kept in this browser', async ({ page }) => {
+  const { errors } = await mockApi(page);
+  await page.goto('/#/settings/appearance');
+  await page.getByLabel('Open shub on').selectOption('bots');
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/#\/bots$/);
+  // A link that names a view, or a notification's query, wins.
+  await page.goto('/#/settings/sessions');
+  await page.reload();
+  await expect(page).toHaveURL(/\/#\/settings\/sessions$/);
+  await page.goto('/?session=gone');
+  await expect(page).not.toHaveURL(/#\/bots/);
+  await page.goto('/#/settings/appearance');
+  await page.getByLabel('Open shub on').selectOption('');
+  await page.goto('/');
+  await expect(page).not.toHaveURL(/#\/bots/);
+  expect(errors).toEqual([]);
+});
