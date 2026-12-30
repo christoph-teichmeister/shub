@@ -1,6 +1,17 @@
 // Session records in sqlite plus their tmux sessions. One tmux session `shub-<id>` per shub session.
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -22,6 +33,7 @@ import { commandTarget } from '../../shared/commands.ts';
 import { HttpError } from '../api/router.ts';
 import type { Context } from '../context.ts';
 import { hookSettings, userStatusLine } from '../hooks/index.ts';
+import type { Live } from '../hooks/transition.ts';
 import type { Services, Sessions } from '../services.ts';
 import { defaultMrLookup, type MrLookup } from './mr.ts';
 import { AutoNamer } from './naming.ts';
@@ -62,6 +74,26 @@ const COMPACT_PAUSE_CAP_MS = 5 * 60_000;
 const GLOBAL_ID = 'global';
 const LIVE: SessionStatus[] = ['new', 'working', 'needs-you', 'your-turn', 'waiting'];
 const RECONCILE_MS = 3000;
+/** How long after a Stop from the chat the pane is read. */
+const STOP_CHECK_MS = 1500;
+const TAIL_BYTES = 64 * 1024;
+
+/** The last user or assistant line of a transcript, from its end only.
+ *  ponytail: a last message over 64 KB is not found; an interrupt note is tiny. */
+function lastMessage(file: string): string | undefined {
+  const fd = openSync(file, 'r');
+  try {
+    const { size } = fstatSync(fd);
+    const tail = Buffer.alloc(Math.min(size, TAIL_BYTES));
+    readSync(fd, tail, 0, tail.length, size - tail.length);
+    return tail
+      .toString('utf8')
+      .split('\n')
+      .findLast((line) => /"type":"(user|assistant)"/.test(line) && line.startsWith('{') && line.endsWith('}'));
+  } finally {
+    closeSync(fd);
+  }
+}
 /** After the last background task ended: how long Claude gets to wake itself before the session is handed back. */
 const DEAD_GRACE_MS = 15_000;
 /** Gap between sessions a restore brings back: all Claudes at once freeze the machine and the window. */
@@ -141,6 +173,8 @@ export class SessionsService implements Sessions {
   #inputEmpty: (id: string) => boolean;
   /** Bot sessions being restarted for a newer prompt: input sent now would be lost. */
   #refreshing = new Set<string>();
+  /** Transcript file by Claude session id, once found. */
+  #transcripts = new Map<string, string>();
   /** Per session: since when a due background fallback sees nothing running. */
   #dead = new Map<string, number>();
 
@@ -825,6 +859,62 @@ export class SessionsService implements Sessions {
     if (!waiting) this.#services.notify.yourTurn(this.get(id) ?? session);
   }
 
+  setLive(id: string, live: Live): void {
+    const session = this.get(id);
+    if (!session || session.status === 'exited') return;
+    const json = live.activity || live.tasks.length ? JSON.stringify(live) : null;
+    if (json === (this.#row(id)!.live ?? null)) return;
+    this.#db.prepare('UPDATE sessions SET live = ? WHERE id = ?').run(json, id);
+    this.#emitUpdated(id);
+  }
+
+  /** Stop from the chat. A turn that only waits on background work is handed back (that work keeps running: Claude
+   *  Code offers no way to end it from outside); a running turn gets Esc, which fires no hook. */
+  stopTurn(id: string): void {
+    const session = this.#requireRunning(id);
+    if (session.status !== 'working') return;
+    if (session.background) return this.#interrupted(id);
+    this.sendKeys(id, ['Escape']);
+    setTimeout(() => {
+      // Esc before the first reply leaves no transcript marker, only the input box: a narrow pane cuts the hint off,
+      // so the screen only counts when wide.
+      const row = this.#row(id);
+      if (row?.status !== 'working' || !this.#tmux.has(tmuxName(id))) return;
+      const screen = this.#tmux.run(['capture-pane', '-p', '-t', `=${tmuxName(id)}:`]);
+      const wide = screen.split('\n').some((line) => line.length >= 60);
+      if (this.#interruptedInTranscript(row) || (wide && !screen.includes('esc to interrupt'))) this.#interrupted(id);
+    }, STOP_CHECK_MS).unref();
+  }
+
+  /** The turn ended without a Stop hook: hand it back, the user did it, so no notification. */
+  #interrupted(id: string): void {
+    const session = this.get(id);
+    if (!session) return;
+    const shells = session.tasks?.filter((t) => t.type === 'shell').length ?? 0;
+    this.setLive(id, { tasks: session.tasks ?? [] });
+    this.setStatus(id, session.waitingFor ? 'waiting' : 'your-turn', null, null, 0, shells);
+  }
+
+  /** The transcript's last message is Claude Code's "interrupted" note, newer than the session's last status write
+   *  (a prompt sent right after it is not in the transcript yet). */
+  #interruptedInTranscript(row: Row): boolean {
+    const id = row.claude_session_id;
+    if (!id) return false;
+    // Kept: finding a transcript that moved to a worktree reads all of it, too much for every reconcile.
+    const file = this.#transcripts.get(id) ?? findTranscript(id, row.cwd)?.file;
+    if (!file || !existsSync(file)) return false;
+    this.#transcripts.set(id, file);
+    const last = lastMessage(file);
+    if (!last?.includes('[Request interrupted by user')) return false;
+    const { type, message, timestamp } = JSON.parse(last);
+    const text = typeof message?.content === 'string' ? message.content : message?.content?.[0]?.text;
+    return (
+      type === 'user' &&
+      !!text?.startsWith('[Request interrupted by user') &&
+      Date.parse(timestamp) > Date.parse(row.last_activity_at)
+    );
+  }
+
   setAgents(id: string, agents: SubagentRun[]): void {
     const session = this.get(id);
     if (!session || session.status === 'exited') return;
@@ -1422,6 +1512,9 @@ export class SessionsService implements Sessions {
         this.#refreshBot(row, at);
       }
       if (row.status === 'waiting' && row.wait_check) void this.checkWait(row.id);
+      // Esc in the terminal fires no hook either: without this the chat's typing dots run forever.
+      if (row.status === 'working' && row.background_until === null && this.#interruptedInTranscript(row))
+        this.#interrupted(row.id);
     }
   }
 

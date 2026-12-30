@@ -16,7 +16,14 @@
 //   SubagentStart:    { agent_id, agent_type }   SubagentStop: { agent_id, agent_type, agent_transcript_path, ... }
 //                     (2.1.306). Tool events from inside a subagent carry its agent_id; the main thread's do not.
 import { homedir } from 'node:os';
-import type { AskedQuestion, HandedCommand, Session, SessionStatus, SubagentRun } from '../../shared/api.ts';
+import type {
+  AskedQuestion,
+  BackgroundRun,
+  HandedCommand,
+  Session,
+  SessionStatus,
+  SubagentRun,
+} from '../../shared/api.ts';
 import { RUN_MARKER } from '../sessions/launch.ts';
 import { UUID } from '../sessions/old.ts';
 
@@ -25,7 +32,9 @@ export const HOOK_EVENTS = [
   'Stop',
   'Notification',
   'PermissionRequest',
+  'PreToolUse',
   'PostToolUse',
+  'PostToolUseFailure',
   'SessionStart',
   'SubagentStart',
   'SubagentStop',
@@ -41,8 +50,6 @@ export type HookEvent = (typeof HOOK_EVENTS)[number];
  */
 export const LAUNCH_HOOK_EVENTS: readonly string[] = [
   ...HOOK_EVENTS,
-  'PreToolUse',
-  'PostToolUseFailure',
   'PostToolBatch',
   'UserPromptExpansion',
   'SessionEnd',
@@ -319,6 +326,8 @@ export function transition(
       return current === 'needs-you' && !payload.agent_id
         ? { status: 'working', pendingPermission: null, pendingCommands: null }
         : null;
+    case 'PreToolUse':
+    case 'PostToolUseFailure':
     case 'SessionStart':
     case 'SubagentStart':
     case 'SubagentStop':
@@ -328,6 +337,85 @@ export function transition(
 }
 
 const ACTIVITY_MAX = 80;
+
+const TOOL_PHRASES: Record<string, string> = {
+  Bash: 'Running a command',
+  Read: 'Reading',
+  Edit: 'Editing',
+  MultiEdit: 'Editing',
+  NotebookEdit: 'Editing',
+  Write: 'Writing',
+  Grep: 'Searching the files',
+  Glob: 'Searching the files',
+  WebSearch: 'Searching the web',
+  WebFetch: 'Reading a web page',
+  Agent: 'Waiting for a helper',
+  Task: 'Waiting for a helper',
+  Skill: 'Using a skill',
+};
+
+/** A tool call in plain words for the chat: Claude's own description of it, else what it does. No raw input. */
+export function describeTool(name: unknown, input: unknown): string {
+  const tool = String(name ?? '');
+  const fields = (input ?? {}) as Record<string, unknown>;
+  const described = typeof fields.description === 'string' ? fields.description.trim() : '';
+  const file = String(fields.file_path ?? fields.notebook_path ?? '')
+    .split('/')
+    .pop();
+  const phrase = TOOL_PHRASES[tool] ?? (tool.startsWith('mcp__') ? `Using ${tool.split('__')[1]}` : `Using ${tool}`);
+  const text = described ? (tool === 'Agent' || tool === 'Task' ? `${phrase}: ${described}` : described) : phrase;
+  return cap(file && !described ? `${text} ${file}` : text, ACTIVITY_MAX);
+}
+
+const TASK_NAMES = { shell: 'Shell command', monitor: 'Monitor', workflow: 'Workflow' } as const;
+
+function backgroundRun(id: unknown, type: unknown, description: unknown): BackgroundRun[] {
+  if (typeof id !== 'string' || !Object.hasOwn(TASK_NAMES, String(type))) return [];
+  const kind = type as BackgroundRun['type'];
+  const text = typeof description === 'string' && description.trim() ? truncate(description) : TASK_NAMES[kind];
+  return [{ id, type: kind, text }];
+}
+
+export interface Live {
+  activity?: string;
+  tasks: BackgroundRun[];
+}
+
+/** The main thread's running call and the background work after a hook event, or null when nothing changes.
+ *  ponytail: one activity slot, so of parallel calls the last one started shows and the first to end clears it. */
+export function nextLive(live: Live, event: HookEvent, payload: Record<string, unknown>): Live | null {
+  const { activity, tasks } = live;
+  const idle = activity ? { tasks } : null;
+  switch (event) {
+    case 'PreToolUse':
+      return payload.agent_id ? null : { tasks, activity: describeTool(payload.tool_name, payload.tool_input) };
+    case 'PostToolUse':
+    case 'PostToolUseFailure': {
+      // A shell started in the background (by any thread) shows at once, not only after the turn.
+      const id = (payload.tool_response as { backgroundTaskId?: unknown } | undefined)?.backgroundTaskId;
+      const description = (payload.tool_input as { description?: unknown } | undefined)?.description;
+      const started = backgroundRun(id, 'shell', description).filter((t) => !tasks.some((o) => o.id === t.id));
+      if (payload.agent_id) return started.length ? { activity, tasks: [...tasks, ...started] } : null;
+      return started.length ? { tasks: [...tasks, ...started] } : idle;
+    }
+    case 'UserPromptSubmit': {
+      const done = /^<task-notification>[\s\S]*?<task-id>([^<]+)<\/task-id>/.exec(String(payload.prompt ?? ''))?.[1];
+      const left = tasks.filter((t) => t.id !== done);
+      return activity || left.length !== tasks.length ? { tasks: left } : null;
+    }
+    // The full list of what still runs.
+    case 'Stop': {
+      const all = Array.isArray(payload.background_tasks) ? payload.background_tasks : [];
+      const left = all.flatMap((t) => backgroundRun(t?.id, t?.type, t?.description));
+      return left.length || tasks.length ? { tasks: left } : idle;
+    }
+    case 'SessionStart':
+      // /clear and compact keep the process, so its background work too.
+      return ['clear', 'compact'].includes(String(payload.source)) || !tasks.length ? idle : { tasks: [] };
+    default:
+      return null;
+  }
+}
 
 /** The subagents still running after a hook event, or null when the list stays as it is. */
 export function nextAgents(
@@ -345,8 +433,7 @@ export function nextAgents(
     case 'PostToolUse': {
       const agent = agents.find((a) => a.id === id);
       if (!agent) return null;
-      const summary = summarizeTool(payload.tool_input);
-      const activity = `${String(payload.tool_name ?? 'tool')}${summary ? `: ${summary}` : ''}`.slice(0, ACTIVITY_MAX);
+      const activity = describeTool(payload.tool_name, payload.tool_input);
       return agents.map((a) => (a === agent ? { ...a, activity } : a));
     }
     // A new conversation, or a turn that ended with no agent left in the background: a missed SubagentStop

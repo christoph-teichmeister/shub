@@ -1017,6 +1017,45 @@ for (const [view, width] of [
     expect(errors).toEqual([]);
   });
 
+for (const [view, width] of [
+  ['phone', 390],
+  ['desktop', 1280],
+] as const)
+  test(`${view}: the typing bubble tells what runs and stops the turn`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const busy = {
+      ...session,
+      name: 'Ada',
+      bot: 'ada',
+      status: 'working',
+      statusSince: new Date(Date.now() - 754_000).toISOString(),
+      pendingPermission: null,
+      activity: 'Run the tests',
+      agents: [{ id: 'a1', type: 'Explore', activity: 'Searching the files' }],
+      tasks: [{ id: 'b1', type: 'shell', text: 'Search the old logs for the error' }],
+    };
+    const { errors, calls } = await mockApi(page, {
+      '/api/sessions': [busy],
+      '/api/bots': [{ slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 }],
+      'POST /api/bots/ada/wake': { status: 200, json: busy },
+    });
+    // The phone opens the session's chat itself, the desktop the bot's page.
+    await page.goto(view === 'phone' ? '/#/p/ai-portal/s1' : '/#/p/ai-portal');
+    if (view === 'desktop') await openBotChat(page);
+    const dots = page.getByRole('button', { name: /What is (Ada|Claude) doing/ });
+    await expect(dots).toContainText(/12:\d\d/);
+    await expect(page.getByText('Run the tests')).toHaveCount(0);
+    await dots.click();
+    await expect(page.getByText('Run the tests')).toBeVisible();
+    await expect(page.getByText('Shell: Search the old logs for the error')).toBeVisible();
+    await expect(page.getByText('Helper (Explore): Searching the files')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: `test-results/typing-${view}.png` });
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect.poll(() => calls.some((c) => c.method === 'POST' && c.path === '/api/sessions/s1/stop')).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
 test('phone answers a two-question form with options and own text in one request', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const asking = {

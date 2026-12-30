@@ -259,6 +259,11 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     await sessions.answerQuestions(req.params.id, summary, answers, req.caller.level !== 'prompts');
     return { ok: true };
   });
+  router.add(ROUTES.sessionStop, (req) => {
+    requireUser(req.caller);
+    sessions.stopTurn(req.params.id);
+    return { ok: true };
+  });
   router.add(ROUTES.sessionTyping, (req) => {
     requireUser(req.caller);
     sessions.typing(req.params.id);

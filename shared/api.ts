@@ -572,6 +572,10 @@ export interface Session {
   background?: boolean;
   /** Subagents running inside the session (no pane of their own), from the SubagentStart/Stop hooks. */
   agents?: SubagentRun[];
+  /** What the main thread's running tool call does, in plain words; unset between calls. */
+  activity?: string;
+  /** Background work other than subagents (shells, monitors, workflows), as last reported by the hooks. */
+  tasks?: BackgroundRun[];
   /** How full Claude's context is, from the transcript after each turn and tool call; null before the first reply. */
   context?: ContextFill | null;
   /** Compacting before the pause: the pause follows once /compact is done (status still reads working or your turn). */
@@ -649,12 +653,20 @@ export interface ContextFill {
   window: number;
 }
 
+export interface BackgroundRun {
+  /** Claude's background task id. */
+  id: string;
+  type: 'shell' | 'monitor' | 'workflow';
+  /** Its description in Claude's words, else a generic name; never the raw command. */
+  text: string;
+}
+
 export interface SubagentRun {
   /** Claude's agent_id. */
   id: string;
   /** agent_type, e.g. "Explore" or a forked skill's name. */
   type: string;
-  /** Its last tool call, e.g. "Bash: npm test". */
+  /** Its last tool call in plain words, e.g. "Run the tests" or "Reading api.ts". */
   activity?: string;
 }
 
@@ -917,6 +929,7 @@ export const ROUTE_LEVELS: Partial<Record<keyof typeof ROUTES, DeviceLevel>> = {
   sessionPermissionAnswer: 'prompts', // one of its option digits; 409 when the dialog changed
   sessionTyping: 'prompts',
   sessionAnswer: 'prompts', // prompts: options only, no own text
+  sessionStop: 'prompts', // no more than the Escape key
   sessionKeys: 'prompts', // prompts: named keys and single digits only, see sessions
   // A browser just approved here joins at Prompts; the real gate is the join mark set by that approval (server/group).
   groupJoinOffer: 'prompts',
@@ -1134,6 +1147,7 @@ export const ROUTES = {
   sessionResume: 'POST /api/sessions/:id/resume', // body {takeOver?}: take it from the host that has it
   sessionCommand: 'POST /api/sessions/:id/command', // { index, command?, action: 'run' | 'dismiss' } pendingCommands; 409 when command is no longer at index
   sessionChoice: 'POST /api/sessions/:id/choice', // { index, choice } pendingChoices; 409 when choice is no longer at index
+  sessionStop: 'POST /api/sessions/:id/stop', // end the running turn from the chat
   sessionTyping: 'POST /api/sessions/:id/typing', // someone types in this bot's chat box: hold its auto /compact back
   sessionAnswer: 'POST /api/sessions/:id/answer', // { summary, answers: QuestionAnswer[] }; 409 = use the terminal
   sessionKeys: 'POST /api/sessions/:id/keys', // { keys: "1" | "Escape" | ... } phone quick keys
