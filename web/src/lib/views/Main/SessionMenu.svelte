@@ -4,9 +4,10 @@
   import Button from '../../components/Button/Button.svelte';
   import Dialog from '../../components/Dialog/Dialog.svelte';
   import Menu, { type MenuItem } from '../../components/Menu/Menu.svelte';
+  import ConfirmDialog, { type Confirm } from './ConfirmDialog.svelte';
   import { canCompact, contextFill } from '../../status.ts';
   import { api } from '../../stores/api.ts';
-  import { app, compact, freshStart, pinSession, resumeSession, unpinSession } from '../../stores/state.svelte.ts';
+  import { app, askFreshStart, compact, pinSession, resumeSession, unpinSession } from '../../stores/state.svelte.ts';
   import { toast, toastError } from '../../stores/toasts.svelte.ts';
 
   interface Props {
@@ -23,6 +24,7 @@
   }
   let { menu = $bindable(), project, onrename, onclose, onsplit, inSplit, onclaudehere, onrunbutton }: Props = $props();
 
+  let confirm = $state<Confirm | null>(null);
   let linkDraft = $state<{ session: Session; label: string; url: string } | null>(null);
   const WAIT_ON_DONE =
     'A background check says the wait is over: {summary}. Verify that yourself first, then carry on.';
@@ -106,7 +108,7 @@
 
   function onMenu(s: Session, id: string) {
     if (id === 'rename') onrename(s);
-    else if (id === 'fresh') void freshStart(s);
+    else if (id === 'fresh') confirm = askFreshStart(s);
     else if (id === 'copy-id')
       void navigator.clipboard.writeText(s.id).then(() => toast('Session ID copied'), toastError);
     else if (id === 'split') onsplit?.(s);
@@ -170,6 +172,8 @@
     onclose={() => (menu = null)}
   />
 {/if}
+
+<ConfirmDialog bind:confirm />
 
 <Dialog open={!!linkDraft} title="Add link" onclose={() => (linkDraft = null)}>
   {#if linkDraft}

@@ -29,6 +29,7 @@
   import Icon from '../components/Icon/Icon.svelte';
   import QuestionForm from '../components/QuestionForm/QuestionForm.svelte';
   import Menu, { type MenuItem } from '../components/Menu/Menu.svelte';
+  import ConfirmDialog, { type Confirm } from './Main/ConfirmDialog.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
   import ProjectIcon from '../components/ProjectIcon/ProjectIcon.svelte';
   import ServicesTree from '../components/ServicesTree/ServicesTree.svelte';
@@ -44,7 +45,7 @@
   import { api } from '../stores/api.ts';
   import { href, router } from '../stores/router.svelte.ts';
   import {
-    freshStart,
+    askFreshStart,
     readReport,
     openedChat,
     app,
@@ -168,6 +169,7 @@
   let picking = $state(false);
   let showServices = $state(false);
   // One menu instead of two header buttons: chat/terminal and services.
+  let confirm = $state<Confirm | null>(null);
   let menuAt = $state<{ x: number; y: number } | null>(null);
   const menuItems = $derived<MenuItem[]>(
     open
@@ -184,7 +186,7 @@
     menuAt = null;
     if (!open) return;
     if (id === 'view') terminalIds[open.id] = chat;
-    else if (id === 'fresh') void freshStart(open);
+    else if (id === 'fresh') confirm = askFreshStart(open);
     else showServices = !showServices;
   }
   let services = $state<ServiceContainer[]>([]);
@@ -734,6 +736,8 @@
     {#if pickQuery.trim() && !pickable.length}<p class="empty">No project matches.</p>{/if}
   </div>
 </Dialog>
+
+<ConfirmDialog bind:confirm />
 
 <style>
   .bots-entry {

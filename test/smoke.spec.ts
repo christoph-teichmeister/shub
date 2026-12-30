@@ -2656,6 +2656,13 @@ test('a bot opens as a chat in the bot view, its terminal in the sessions view',
   events.send(JSON.stringify({ type: 'session.status', sessionId: 'b1', status: 'your-turn' }));
   await page.getByRole('button', { name: 'Ada menu' }).click();
   await page.getByRole('menuitem', { name: 'Fresh start' }).click();
+  const ask = page.getByRole('dialog', { name: /Are you sure/ });
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toBeHidden();
+  expect(calls.some((c) => c.path === '/api/bots/ada/fresh')).toBe(false);
+  await page.getByRole('button', { name: 'Ada menu' }).click();
+  await page.getByRole('menuitem', { name: 'Fresh start' }).click();
+  await ask.getByRole('button', { name: 'Fresh start' }).click();
   await expect.poll(() => calls.some((c) => c.path === '/api/bots/ada/fresh')).toBe(true);
   // The page follows the new session and stays in the bot view; "Sessions" leads back and lists it with its marker.
   await page.getByRole('link', { name: 'Profile of Ada' }).click();
@@ -4180,11 +4187,12 @@ for (const [view, width] of [
     await page.getByRole('list', { name: 'Bots' }).getByRole('button', { name: /Ada/ }).click({ button: 'right' });
     const menu = page.getByRole('menu', { name: 'Ada menu' });
     await expect(menu.getByRole('menuitem')).toHaveText([
-      'Put to sleep',
-      'Fresh start',
-      'Open profile',
       'Mark as read',
+      'Put to sleep',
+      'Open profile',
+      'Fresh start',
     ]);
+    await expect(menu.getByRole('separator')).toHaveCount(2);
     await page.screenshot({ path: `test-results/bot-menu-${view}.png` });
     const paused = page.waitForRequest((r) => r.url().endsWith('/api/sessions/s1/pause') && r.method() === 'POST');
     await menu.getByRole('menuitem', { name: 'Put to sleep' }).click();
@@ -4209,7 +4217,8 @@ test.describe('bot list on a touch screen', () => {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
     const menu = page.getByRole('menu', { name: 'Ada menu' });
-    await expect(menu.getByRole('menuitem')).toHaveText(['Wake', 'Open profile', 'Mark as unread']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mark as unread', 'Wake', 'Open profile']);
+    await expect(menu.getByRole('separator')).toHaveCount(1);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await page.screenshot({ path: 'test-results/bot-menu-longpress.png' });
     await expect(page).toHaveURL(/#\/bots$/);

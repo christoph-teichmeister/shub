@@ -96,7 +96,7 @@ the same list behind "Bots"). One folder per bot, in `~/.config/shub/bots/` or t
 formats) that overrides style rules from your own Claude setup. The bot writes its desk and memory without asking and cannot edit
 `bot.json`, `bot.md` or its avatar; everything else
 follows your permission mode. A bot's context takes care of itself: from 150k tokens on (70 % of a smaller window)
-shub types `/compact` once the bot has been idle for two minutes. "Fresh start" (in the bot's menu) opens a new session at once; the old one writes `memory/handoff.md` out of sight, the new one gets it with
+shub types `/compact` once the bot has been idle for two minutes. "Fresh start" (in the bot's menu, asks first) opens a new session at once; the old one writes `memory/handoff.md` out of sight, the new one gets it with
 your next message, and the old one is closed. Without a handoff (interrupted, a permission question, five minutes) the
 old chat is kept as a session of the project. Code work it hands to crew sessions.
 When one of them needs you, you get that session's notification in the bot's name. It opens the bot's chat, where the

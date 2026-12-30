@@ -1,6 +1,6 @@
 # BotList
 
-All bots as a messenger chat list: avatar, name, last message ("You: " for the user's) and its time, working or needs-you status, unread and open decisions, in the bot view's sidebar and, on the phone, on the Bots page. A click opens the bot's page; a right click or long press opens its menu (`views/BotMenu.svelte`: put to sleep or wake, open profile, mark as read or unread).
+All bots as a messenger chat list: avatar, name, last message ("You: " for the user's) and its time, working or needs-you status, unread and open decisions, in the bot view's sidebar and, on the phone, on the Bots page. A click opens the bot's page; a right click or long press opens its menu (`views/BotMenu.svelte`: mark as read or unread, put to sleep or wake | open profile | fresh start, which asks first).
 
 | Prop       | Type                                                                | Note                                                                                   |
 | ---------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |

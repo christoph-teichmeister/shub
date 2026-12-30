@@ -1,4 +1,5 @@
 // Reactive app state, loaded over HTTP and kept fresh by the /api/events WebSocket.
+import type { Confirm } from '../views/Main/ConfirmDialog.svelte';
 import { replacedBy } from '../bots.ts';
 import { cacheNotificationAvatars } from '../notifyAvatars.ts';
 import { newsIn, ring, unlockSound } from '../sound.ts';
@@ -428,7 +429,16 @@ export const openedChat = (slug: string, unread = '', marked = '') =>
   api('botSeen', { params: { slug }, query: { unread, marked } }).catch(() => {});
 export const markUnread = (slug: string) => api('botUnread', { params: { slug } }).catch(toastError);
 
-export async function freshStart(s: Session): Promise<void> {
+/** The question before a fresh start, for every menu that offers one. */
+export const askFreshStart = (s: Session): Confirm => ({
+  title: `Are you sure you want a fresh start for ${s.name}?`,
+  body: 'This conversation does not carry over, only what gets saved to memory does.',
+  action: 'Fresh start',
+  danger: true,
+  run: () => void freshStart(s),
+});
+
+async function freshStart(s: Session): Promise<void> {
   const next = await api<Session>('botFresh', { params: { slug: s.bot! } }).catch(toastError);
   if (!next) return;
   upsert(app.sessions, next);
