@@ -47,6 +47,8 @@
   import { store } from '../stored.ts';
   import BotDesk from './BotDesk.svelte';
   import BotMenu from './BotMenu.svelte';
+  import Attachments from '../components/Attachments/Attachments.svelte';
+  import { attachable, setShots, shotsOf, upload, uploading } from '../stores/attachments.svelte.ts';
   import type { Bot } from '../../../../shared/api.ts';
 
   let { slug }: { slug: string } = $props();
@@ -60,8 +62,18 @@
   let deskOpen = $state(false);
   let menu = $state<{ bot: Bot; x: number; y: number } | null>(null);
   let waking = $state(false);
-  // What is typed to a bot that has no chat to show yet.
+  // What is typed to a bot that has no chat to show yet, and the pictures that go with it.
   let first = $state('');
+  let picker = $state<HTMLInputElement>();
+  const draftId = $derived(`bot:${slug}`);
+  const shots = $derived(shotsOf(draftId));
+  const attaching = $derived(uploading(draftId));
+  function take(e: Event, data: DataTransfer | null) {
+    const files = attachable(e, data);
+    if (!files.length) return;
+    e.preventDefault();
+    void upload(draftId, files);
+  }
   // The shell open inside the chat, and all this chat's shells (hidden ones keep running).
   let shellShown = $state<string | null>(null);
   // A closing one is gone at once, so the next toggle starts a fresh shell.
@@ -136,12 +148,18 @@
   async function sendFirst(e: SubmitEvent) {
     e.preventDefault();
     const message = first.trim();
-    if (!message || waking) return;
+    if ((!message && !shots.length) || waking || attaching) return;
+    const id = draftId;
+    const files = shots.map((s) => s.path);
     waking = true;
     try {
       // The server wakes the bot and types the message once it is up.
-      await api('botTell', { params: { slug }, body: { message } });
+      await api('botTell', { params: { slug }, body: { message, ...(files.length ? { files } : {}) } });
       first = '';
+      setShots(
+        id,
+        shotsOf(id).filter((s) => !files.includes(s.path)),
+      );
       await loadBots();
     } catch (err) {
       toastError(err);
@@ -248,9 +266,42 @@
         <EmptyState title="{bot.name} is asleep" body="A message wakes it.">
           <Button variant="ghost" disabled={waking} onclick={wake}>Wake {bot.name}</Button>
         </EmptyState>
-        <form class="first" onsubmit={sendFirst}>
-          <TextField label="Message to {bot.name}" hideLabel placeholder="Message to {bot.name}…" bind:value={first} />
-          <Button type="submit" variant="primary" disabled={waking || !first.trim()}>Send</Button>
+        <form
+          class="first"
+          onsubmit={sendFirst}
+          onpaste={(e) => take(e, e.clipboardData)}
+          ondragover={(e) => e.dataTransfer?.types.includes('Files') && e.preventDefault()}
+          ondrop={(e) => take(e, e.dataTransfer)}
+        >
+          <Attachments id={draftId} />
+          <div class="first-row">
+            <IconButton
+              label="Attach a picture"
+              icon="paperclip"
+              disabled={attaching}
+              onclick={() => picker?.click()}
+            />
+            <input
+              bind:this={picker}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onchange={(e) => {
+                void upload(draftId, [...(e.currentTarget.files ?? [])]);
+                e.currentTarget.value = '';
+              }}
+            />
+            <TextField
+              label="Message to {bot.name}"
+              hideLabel
+              placeholder="Message to {bot.name}…"
+              bind:value={first}
+            />
+            <Button type="submit" variant="primary" disabled={waking || attaching || (!first.trim() && !shots.length)}
+              >Send</Button
+            >
+          </div>
         </form>
       {/if}
     {/key}
@@ -360,12 +411,16 @@
   }
 
   .first {
-    display: flex;
-    gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
   }
 
-  .first > :global(.field) {
+  .first-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .first-row > :global(.field) {
     flex: 1 1 auto;
   }
 

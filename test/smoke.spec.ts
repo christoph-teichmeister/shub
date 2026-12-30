@@ -1929,6 +1929,56 @@ test('phone new session sheet searches every project once the list is long', asy
   expect(errors).toEqual([]);
 });
 
+for (const [view, width] of [
+  ['phone chat', 390],
+  ['desktop bot chat', 1280],
+  ['desktop bot without a chat', 1280],
+] as const)
+  test(`asleep, ${view}: paperclip, paste and drop attach, sending wakes with the files`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const bot = view !== 'phone chat';
+    const fresh = view === 'desktop bot without a chat';
+    const { errors, calls } = await mockApi(page, {
+      '/api/sessions': fresh ? [] : [{ ...session, status: 'paused', ...(bot ? { bot: 'ada' } : {}) }],
+      '/api/sessions/s1/messages': [{ id: 'm1', role: 'assistant', text: 'Done for today.' }],
+      ...(bot
+        ? {
+            '/api/bots': [{ slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 }],
+            'POST /api/bots/ada/tell': {},
+          }
+        : {}),
+    });
+    let saved = 0;
+    await page.route('**/api/pastes', (r) => r.fulfill({ json: { path: `/s/pastes/${saved++}.png` } }));
+    await page.goto(bot ? '/#/bot/ada' : '/#/p/ai-portal/s1');
+    const attach = page.getByRole('button', { name: 'Attach a picture' });
+    await expect(attach).toBeEnabled();
+    const chooser = page.waitForEvent('filechooser');
+    await attach.click();
+    await (await chooser).setFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from('png') });
+    const attached = page.getByRole('list', { name: 'Attached' }).getByRole('listitem');
+    await expect(attached).toHaveCount(1);
+    for (const type of ['paste', 'drop'])
+      await page.getByLabel(/^Message to/).evaluate((el, type) => {
+        const data = new DataTransfer();
+        data.items.add(new File(['png'], `${type}.png`, { type: 'image/png' }));
+        const init = { bubbles: true, cancelable: true };
+        el.dispatchEvent(
+          type === 'paste'
+            ? new ClipboardEvent(type, { ...init, clipboardData: data })
+            : new DragEvent(type, { ...init, dataTransfer: data }),
+        );
+      }, type);
+    await expect(attached).toHaveCount(3);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const files = [0, 1, 2].map((n) => `/s/pastes/${n}.png`);
+    await expect
+      .poll(() => calls.find((c) => /\/(paste|tell)$/.test(c.path))?.body)
+      .toEqual(bot ? { message: '', files } : { text: ' ', submit: true, files });
+    await expect(attached).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
 test('phone attaches pictures: they wait with an x each and go out with the message', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { errors, calls } = await mockApi(page, {
