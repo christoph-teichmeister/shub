@@ -1,19 +1,19 @@
-<script module lang="ts">
-  /** A file attached in a chat: its path is already typed into Claude's prompt; `url` previews a picture. */
-  type Shot = { name: string; url?: string };
-  // Kept across session switches (the prompt keeps the paths too). ponytail: a reload forgets the thumbnails.
-  const kept = new Map<string, Shot[]>();
-  // Sent pictures by path: a chat opened again shows them at once.
-  // ponytail: blob URLs live as long as the page; an LRU if a long-lived tab ever gets heavy.
-  const pictures = new Map<string, string | Promise<string>>();
-</script>
-
 <script lang="ts">
   import { pictureColor, textOn } from '../../botColor.ts';
   import BotAvatar from '../BotAvatar/BotAvatar.svelte';
   import type { ChatDelta, ChatMessage, Session } from '../../../../../shared/api.ts';
   import { api } from '../../stores/api.ts';
   import { isSent } from '../../sent.ts';
+  import {
+    loadPicture,
+    picture,
+    setShots,
+    shotsOf,
+    upload,
+    uploading,
+    type Shot,
+  } from '../../stores/attachments.svelte.ts';
+  import Attachments from '../Attachments/Attachments.svelte';
   import { longPress } from '../../longPress.ts';
   import { isEmoji, prependChat, takeReactions } from '../../../../../shared/chat.ts';
   import { isQuoted, plain, quoteOf, splitQuotes, unquoted, withQuotes, type Block } from '../../reply.ts';
@@ -84,30 +84,12 @@
   // svelte-ignore state_referenced_locally
   let streamWords = $state(countWords(parseDraft(app.streams[session.id]?.text.trim() ?? '')));
 
-  // svelte-ignore state_referenced_locally
-  let shots = $state<Shot[]>(kept.get(session.id) ?? []);
-  // svelte-ignore state_referenced_locally
-  $effect(() => void kept.set(session.id, [...shots]));
-  let attaching = $state(0); // uploads under way
-  // A permission or question dialog is open: a path typed or a bare Enter would answer it.
+  const shots = $derived(shotsOf(session.id));
+  const attaching = $derived(uploading(session.id));
+  // A permission or question dialog is open: a bare Enter would answer it.
   const asking = $derived(!!session.pendingPermission);
   let picker = $state<HTMLInputElement>();
-  // The same route the terminal's paste and drop use: saved, and its path typed into the prompt.
-  async function attach(files: Iterable<File>) {
-    attaching++;
-    try {
-      for (const body of files) {
-        const { path } = await api<{ path: string }>('sessionPaste', { params: { id: session.id }, body });
-        const url = body.type.startsWith('image/') ? URL.createObjectURL(body) : undefined;
-        if (url) pictures.set(path, url); // the sent message shows it without loading it back
-        shots.push({ name: body.name, url });
-      }
-    } catch (err) {
-      toastError(err);
-    } finally {
-      attaching--;
-    }
-  }
+  const attach = (files: Iterable<File>) => upload(session.id, files);
   function take(e: Event, data: DataTransfer | null) {
     // Copied cells or office text come with a picture of themselves: the text is what was meant.
     if (!canType || asking || asleep || !data?.files.length || (e.type === 'paste' && data.getData('text/plain')))
@@ -115,38 +97,10 @@
     e.preventDefault();
     void attach([...data.files]);
   }
-  // A sent picture, loaded through the API (a phone app's other machine needs its token).
-  function load(path: string) {
-    let url = pictures.get(path);
-    if (!url) {
-      url = api<Blob>('image', { query: { path }, blob: true }).then(
-        (blob) => {
-          const loaded = URL.createObjectURL(blob);
-          pictures.set(path, loaded);
-          return loaded;
-        },
-        (err) => {
-          pictures.delete(path);
-          throw err;
-        },
-      );
-      pictures.set(path, url);
-    }
-    return url;
-  }
-  const picture = (path: string) => (img: HTMLImageElement) => {
-    const url = load(path);
-    if (typeof url === 'string') img.src = url;
-    else
-      url.then(
-        (src) => (img.src = src),
-        () => (img.alt = 'Picture no longer there'),
-      );
-  };
   let viewer = $state<{ paths: string[]; index: number; src: string | null } | null>(null);
   async function view(paths: string[], index: number) {
     viewer = { paths, index, src: null };
-    const src = await Promise.resolve(load(paths[index])).catch(() => '');
+    const src = await Promise.resolve(loadPicture(paths[index])).catch(() => '');
     if (viewer?.paths === paths && viewer.index === index) viewer.src = src;
   }
 
@@ -469,7 +423,8 @@
     sending = true;
     const key = ++sent;
     const command = /^(\/[\w:-]+(\s|$)|!)/.test(body);
-    // A command must stay the start of the prompt, and pictures alone carry no quote: they wait for the next message.
+    // A command must stay the start of the prompt: quotes and attachments wait for the next message. Pictures
+    // alone carry no quote either.
     const quoting = !command && (!!body || answered);
     const quote = quoting ? reply : '';
     const quotes = quoting ? $state.snapshot(parked) : [];
@@ -479,31 +434,37 @@
       parked = [];
     }
     // A command (/compact, !ls) never comes back from the transcript as a message: no bubble for it.
-    if (shots.length || !command) pending.push({ key, text: prompt, shots });
-    const sentShots = shots;
+    const sentShots = command ? [] : shots;
+    if (!command) pending.push({ key, text: prompt, shots: sentShots });
     if (bot && !typing) {
       clearTimeout(readTimer);
       reading = true;
       readTimer = setTimeout(() => (reading = false), readingMs(prompt));
     }
-    shots = [];
+    if (!command) setShots(session.id, []);
     text = '';
     stuck = true;
     void tick().then(toEnd);
     try {
       // Pasted (bracketed), so newlines stay in the message, and submitted by the server in one call.
-      // Only pictures: they are in the prompt already, a space and Enter send them.
+      // The server types the attached files' paths in front of the text.
+      const files = sentShots.map((s) => s.path);
+      const extra = files.length ? { files } : {};
       // A bare Enter would confirm a dialog; the paste is what the server refuses while one is open.
       // A bot wakes into a new chat, and only its own route knows of a newer one on another host.
       if (asleep && session.bot) {
         waking = true;
-        await api('botTell', { params: { slug: session.bot }, body: { message: prompt } });
-      } else await api('sessionPaste', { params: { id: session.id }, body: { text: prompt || ' ', submit: true } });
+        await api('botTell', { params: { slug: session.bot }, body: { message: prompt, ...extra } });
+      } else
+        await api('sessionPaste', {
+          params: { id: session.id },
+          body: { text: prompt || ' ', submit: true, ...extra },
+        });
     } catch (err) {
       pending = pending.filter((p) => p.key !== key);
       waking = false;
       reading = false;
-      shots = [...sentShots, ...shots];
+      setShots(session.id, [...sentShots, ...shotsOf(session.id)]);
       reply ||= quote;
       parked = [...quotes, ...parked];
       store(REPLY, reply || null);
@@ -590,7 +551,7 @@
 
 {#snippet thumbs(list: Shot[])}
   {#each list as s, i (i)}
-    {#if s.url}<img src={s.url} alt={s.name} />{:else}<span class="file">{s.name}</span>{/if}
+    {#if s.image}<img {@attach picture(s.path)} alt={s.name} />{:else}<span class="file">{s.name}</span>{/if}
   {/each}
 {/snippet}
 
@@ -827,14 +788,14 @@
           </p>{/if}
       {/each}
       {#each pending as p (p.key)}
-        {@const shown = p.shots.filter((s) => s.url)}
+        {@const shown = p.shots.filter((s) => s.image)}
         <div class="user fresh" class:pics={shown.length}>
           {#if shown.length}
             <div class="shots">
-              {#each shown as s, n (n)}<span class="shot"><img src={s.url} alt={s.name} /></span>{/each}
+              {#each shown as s, n (n)}<span class="shot"><img {@attach picture(s.path)} alt={s.name} /></span>{/each}
             </div>
           {/if}
-          {@render thumbs(p.shots.filter((s) => !s.url))}
+          {@render thumbs(p.shots.filter((s) => !s.image))}
           {#each splitQuotes(p.text) as b, n (n)}
             {#if b.quote}<span class="quote" class:whole={whole(b.quote)}>{b.quote}</span>{/if}
             <p>{b.text}</p>
@@ -876,12 +837,7 @@
   {#if canType}
     <form class="input" onsubmit={send}>
       <div class="composer">
-        {#if shots.length}
-          <!-- ponytail: no remove button, the path is already in Claude's prompt; hold uploads until send to get one. -->
-          <div class="attached" aria-label="Attached" transition:slide={{ duration: motionMs() }}>
-            {@render thumbs(shots)}
-          </div>
-        {/if}
+        <Attachments id={session.id} />
         {#if parked.length}
           <div class="parked">
             {#each parked as b, i (b)}
@@ -916,7 +872,7 @@
             type="button"
             class="composer-action"
             aria-label="Attach a picture"
-            disabled={!!attaching || asking || asleep}
+            disabled={attaching || asking || asleep}
             onclick={() => picker?.click()}><Icon name="paperclip" /></button
           >
           <input
@@ -955,7 +911,7 @@
               type="submit"
               class="composer-action round"
               aria-label="Send"
-              disabled={sending || !!attaching || (!text.trim() && !answered && (!shots.length || asking))}
+              disabled={sending || attaching || (!text.trim() && !answered && (!shots.length || asking))}
               ><Icon name="send" /></button
             >
           {/if}
@@ -1340,22 +1296,6 @@
   .flash {
     outline: var(--ring) solid var(--primary);
     outline-offset: var(--ring);
-  }
-
-  .attached {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-2) var(--space-1);
-    font-size: var(--text-sm);
-  }
-
-  .attached img {
-    width: var(--size-touch);
-    height: var(--size-touch);
-    border-radius: var(--radius-md);
-    object-fit: cover;
   }
 
   .assistant {

@@ -1929,9 +1929,23 @@ test('phone new session sheet searches every project once the list is long', asy
   expect(errors).toEqual([]);
 });
 
-test('phone attaches a picture: it is pasted into the session and the field stays for a message', async ({ page }) => {
+test('phone attaches pictures: they wait with an x each and go out with the message', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const { errors, calls } = await mockApi(page, { '/api/sessions': [session] });
+  const { errors, calls } = await mockApi(page, {
+    '/api/sessions': [session],
+    'POST /api/pastes': { path: '/s/pastes/x.png' },
+  });
+  // The pdf gets the same mocked path as the picture; the removed one is the first.
+  await page.route('**/api/pastes', async (r) => {
+    calls.push({
+      method: 'POST',
+      path: '/api/pastes',
+      body: { type: r.request().headers()['content-type'], bytes: r.request().postDataBuffer()?.length },
+      origin: '',
+    });
+    const name = decodeURIComponent(r.request().headers()['x-filename'] ?? '');
+    await r.fulfill({ json: { path: `/s/pastes/${name === 'shot.png' ? 'a.png' : 'x.png'}` } });
+  });
   await page.goto('/#/p/ai-portal/s1');
   await expect(page.getByRole('button', { name: 'Attach a picture' })).toBeVisible();
   await page.getByLabel('Pictures to send', { exact: true }).setInputFiles({
@@ -1939,9 +1953,24 @@ test('phone attaches a picture: it is pasted into the session and the field stay
     mimeType: 'image/png',
     buffer: Buffer.from('not really a png'),
   });
-  await expect(page.getByText('Picture added to your message')).toBeVisible();
-  const paste = calls.find((c) => c.path === '/api/sessions/s1/paste');
-  expect(paste?.body).toEqual({ type: 'image/png', bytes: 16 });
+  const attached = page.getByRole('list', { name: 'Attached' });
+  await expect(attached.getByRole('img', { name: 'shot.png' })).toBeAttached();
+  expect(calls.find((c) => c.path === '/api/pastes')?.body).toEqual({ type: 'image/png', bytes: 16 });
+  await page.getByLabel('Pictures to send', { exact: true }).setInputFiles({
+    name: 'notes.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('pdf'),
+  });
+  await expect(attached.getByRole('listitem')).toHaveCount(2);
+  await attached.getByRole('button', { name: 'Remove shot.png' }).click();
+  await expect(attached.getByRole('listitem')).toHaveCount(1);
+  expect(calls.filter((c) => c.path === '/api/sessions/s1/paste')).toEqual([]);
+  await page.getByLabel('Message to Claude').fill('read this');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(attached).toBeHidden();
+  await expect
+    .poll(() => calls.find((c) => c.path === '/api/sessions/s1/paste')?.body)
+    .toEqual({ text: 'read this', submit: true, files: ['/s/pastes/x.png'] });
   expect(errors).toEqual([]);
 });
 
@@ -2576,6 +2605,7 @@ test('a chat takes a picture on the desktop, sends it alone and shows it in the 
     '/api/bots': [bot],
     '/api/sessions': [awake],
     'POST /api/bots/ada/wake': { status: 200, json: awake },
+    'POST /api/pastes': { status: 200, json: { path: '/s/pastes/shot.png' } },
     '/api/bots/ada/desk': { desk: null },
     '/api/sessions/b1/messages': [{ id: 'u1', role: 'user', text: '[Image #1] old one', images: ['/s/pastes/a.png'] }],
   });
@@ -2600,7 +2630,9 @@ test('a chat takes a picture on the desktop, sends it alone and shows it in the 
   await page.getByRole('region', { name: 'Chat' }).getByRole('button', { name: 'Send' }).click();
   await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
   await expect(page.getByLabel('Attached')).toBeHidden();
-  await expect.poll(() => calls.map((c) => c.body)).toContainEqual({ text: ' ', submit: true });
+  await expect
+    .poll(() => calls.map((c) => c.body))
+    .toContainEqual({ text: ' ', submit: true, files: ['/s/pastes/shot.png'] });
   expect(calls.filter((c) => c.path === '/api/sessions/b1/keys')).toEqual([]);
 });
 

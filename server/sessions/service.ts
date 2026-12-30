@@ -25,7 +25,7 @@ import { hookSettings, userStatusLine } from '../hooks/index.ts';
 import type { Services, Sessions } from '../services.ts';
 import { defaultMrLookup, type MrLookup } from './mr.ts';
 import { AutoNamer } from './naming.ts';
-import { checkKeys, checkText, NAMED_KEYS, prunePastes, savePaste } from './paste.ts';
+import { checkKeys, checkText, NAMED_KEYS, pastedPath, prunePastes, savePaste } from './paste.ts';
 import { MIGRATIONS, toSession, type Row } from './rows.ts';
 import { defaultTitler, type Titler } from './title.ts';
 import { newWaitCheck, WaitChecks } from './wait.ts';
@@ -1280,16 +1280,18 @@ export class SessionsService implements Sessions {
 
   /** A message from the phone chat: pasted, submitted, and submitted again once if a hook handed the text back.
    *  One call, so a failed second request cannot leave the text sitting in the prompt. */
-  submitText(id: string, text: string): void {
+  submitText(id: string, text: string, files: string[] = []): void {
+    // Each attached file as its own paste, so Claude Code takes a picture path for a picture.
+    for (const file of files) this.pasteText(id, pastedPath(file));
     this.pasteText(id, text);
     this.sendKeys(id, ['Enter']);
     this.#resendIfDropped(id);
   }
 
   /** A message for a session that may be asleep: typed now, or once it is resumed and Claude is up. */
-  tell(id: string, actor: string, text: string): void {
+  tell(id: string, actor: string, text: string, files: string[] = []): void {
     checkText(text);
-    this.#typeInto(id, actor, () => this.submitText(id, text));
+    this.#typeInto(id, actor, () => this.submitText(id, text, files));
   }
 
   /** Streams any file to <stateDir>/pastes and returns its path, without typing it anywhere. */
@@ -1302,8 +1304,7 @@ export class SessionsService implements Sessions {
     this.#requireRunning(id);
     const file = await this.savePaste(contentType, body, name);
     this.#refuseInDialog(id);
-    // Claude Code turns a pasted picture path into [Image #n]; any other path needs a space before what follows.
-    this.#tmux.paste(tmuxName(id), /\.(png|jpe?g|gif|webp)$/i.test(file) ? file : `${file} `);
+    this.#tmux.paste(tmuxName(id), pastedPath(file));
     return file;
   }
 

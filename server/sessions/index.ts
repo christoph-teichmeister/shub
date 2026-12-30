@@ -17,6 +17,7 @@ import { sendImage, viewableImage } from './image.ts';
 import { buttonPrompt, isSimpleInput } from './launch.ts';
 import { noteFile, noteUrl } from './markdown.ts';
 import { findTranscript } from './old.ts';
+import { checkFiles } from './paste.ts';
 import { NAMED_KEYS, SessionsService, type SessionsOptions } from './service.ts';
 import { attachTerminals } from './terminal.ts';
 
@@ -293,12 +294,12 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     requireUser(req.caller);
     const type = req.raw.headers['content-type'] ?? '';
     if (type.startsWith('application/json')) {
-      const { text, submit } = await req.json<{ text?: unknown; submit?: unknown }>();
+      const { text, submit, files } = await req.json<{ text?: unknown; submit?: unknown; files?: unknown }>();
       if (typeof text !== 'string') throw new HttpError(400, 'text: string');
       // A sent message wakes a sleeping session; a mere paste needs a running one.
       if (submit === true) {
         await sessions.ensureClaude(req.params.id);
-        sessions.tell(req.params.id, req.caller.id, text);
+        sessions.tell(req.params.id, req.caller.id, text, checkFiles(files));
       } else sessions.pasteText(req.params.id, text);
       return { ok: true };
     }

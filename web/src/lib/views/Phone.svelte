@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Attachments from '../components/Attachments/Attachments.svelte';
+  import { setShots, shotsOf, upload, uploading } from '../stores/attachments.svelte.ts';
   import { slide } from 'svelte/transition';
   import { motionMs } from '../motion.ts';
   import BotAvatar from '../components/BotAvatar/BotAvatar.svelte';
@@ -251,23 +253,12 @@
     store(KEYS_SHOWN, keysShown ? '1' : '0');
   }
 
-  // Pictures: the picker (or camera) hands each file to the paste route, which saves it and types its path
-  // into the prompt, exactly like a paste on the desktop. The user adds a line and sends.
+  // Pictures: the picker (or camera) hands each file to the composer; they go out with the message.
   let fileInput = $state<HTMLInputElement>();
-  let attaching = $state(false);
-  async function attach(e: Event & { currentTarget: HTMLInputElement }) {
+  function attach(e: Event & { currentTarget: HTMLInputElement }) {
     const files = [...(e.currentTarget.files ?? [])];
     e.currentTarget.value = '';
-    if (!open || !files.length) return;
-    attaching = true;
-    try {
-      for (const body of files) await api('sessionPaste', { params: { id: open.id }, body });
-      toast(files.length === 1 ? 'Picture added to your message' : `${files.length} pictures added to your message`);
-    } catch (err) {
-      toastError(err);
-    } finally {
-      attaching = false;
-    }
+    if (open && files.length) void upload(open.id, files);
   }
 
   // New session sheet: pinned projects, plus a search over all of them once the list gets long.
@@ -288,12 +279,25 @@
 
   async function send(e: SubmitEvent) {
     e.preventDefault();
-    if (!open) return;
+    if (!open || uploading(open.id)) return;
+    const { id } = open;
     const text = message;
+    const shots = shotsOf(id);
     message = '';
-    // Not sent: the text comes back, ahead of anything typed meanwhile.
-    if (!(await sendKeys(open.id, text ? [text, 'Enter'] : ['Enter'])) && text)
-      message = message ? `${text} ${message}` : text;
+    setShots(id, []);
+    const sent = shots.length
+      ? await api('sessionPaste', {
+          params: { id },
+          body: { text: text || ' ', submit: true, files: shots.map((s) => s.path) },
+        }).then(
+          () => true,
+          (err: unknown) => (toastError(err), false),
+        )
+      : await sendKeys(id, text ? [text, 'Enter'] : ['Enter']);
+    // Not sent: text and files come back, ahead of anything added meanwhile.
+    if (sent) return;
+    setShots(id, [...shots, ...shotsOf(id)]);
+    if (text) message = message ? `${text} ${message}` : text;
   }
 
   // Ctrl C ends what Claude is doing: the first tap arms it, the second sends.
@@ -501,32 +505,37 @@
     <!-- Moved to another host: nothing here takes input, the panel offers the ways on. -->
     {#if !chat && !open.movedTo}
       <form class="input" onsubmit={send}>
-        <div class="composer composer-row">
-          <button
-            type="button"
-            class="composer-action"
-            aria-label="Toggle quick keys"
-            aria-pressed={keysShown}
-            title="Toggle quick keys"
-            onclick={toggleKeys}><Icon name={keysShown ? 'chevron-down' : 'terminal'} /></button
-          >
-          <button
-            type="button"
-            class="composer-action"
-            aria-label="Attach a picture"
-            title="Attach a picture"
-            disabled={attaching}
-            onclick={() => fileInput?.click()}><Icon name="paperclip" /></button
-          >
-          <label class="visually-hidden" for="phone-msg">Message to Claude</label>
-          <input
-            id="phone-msg"
-            bind:value={message}
-            placeholder="Message to Claude…"
-            autocomplete="off"
-            enterkeyhint="send"
-          />
-          <button type="submit" class="composer-action" aria-label="Send"><Icon name="send" /></button>
+        <div class="composer">
+          <Attachments id={open.id} />
+          <div class="composer-row">
+            <button
+              type="button"
+              class="composer-action"
+              aria-label="Toggle quick keys"
+              aria-pressed={keysShown}
+              title="Toggle quick keys"
+              onclick={toggleKeys}><Icon name={keysShown ? 'chevron-down' : 'terminal'} /></button
+            >
+            <button
+              type="button"
+              class="composer-action"
+              aria-label="Attach a picture"
+              title="Attach a picture"
+              disabled={uploading(open.id)}
+              onclick={() => fileInput?.click()}><Icon name="paperclip" /></button
+            >
+            <label class="visually-hidden" for="phone-msg">Message to Claude</label>
+            <input
+              id="phone-msg"
+              bind:value={message}
+              placeholder="Message to Claude…"
+              autocomplete="off"
+              enterkeyhint="send"
+            />
+            <button type="submit" class="composer-action" aria-label="Send" disabled={uploading(open.id)}
+              ><Icon name="send" /></button
+            >
+          </div>
         </div>
       </form>
     {/if}
