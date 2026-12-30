@@ -36,6 +36,18 @@ test('a busy crew makes the bot work; needs-you comes first', () => {
     assert.equal(botState(bot, [own('b1'), crew({ status })]), 'awake');
 });
 
+test('a crew waiting on the user marks its bot until answered', () => {
+  const bot = { slug: 'ada', sessionIds: ['old'] };
+  const crew = (status: Session['status'], startedBy = 'session:b1') =>
+    session({ id: 'c', bot: undefined, parentId: null, startedBy, status });
+  const own = session({ id: 'b1', kind: 'claude', status: 'your-turn' });
+  assert.equal(botState(bot, [own, crew('needs-you')]), 'needs-you');
+  assert.equal(botState(bot, [{ ...own, status: 'paused' }, crew('needs-you')]), 'needs-you');
+  assert.equal(botState(bot, [crew('needs-you', 'session:old')]), 'needs-you'); // started by a removed chat
+  assert.equal(botState(bot, [own, crew('working')]), 'working');
+  assert.equal(botState(bot, [own, crew('your-turn')]), 'awake');
+});
+
 test('the Bots entry counts open decisions; a new id comes from the name', () => {
   const bots = [{ slug: 'ada', name: 'Ada', projectId: null, decisions: 2 }];
   assert.deepEqual(botsBadge([...bots, ...bots], []), { decisions: 4, unread: false });

@@ -6,7 +6,7 @@
   import Button from '../../components/Button/Button.svelte';
   import Conflicts from '../../components/Conflicts/Conflicts.svelte';
   import ContinueHere from './ContinueHere.svelte';
-  import { avatarSrc, botRows, botsBadge, botLook } from '../../bots.ts';
+  import { avatarSrc, botRows, botsBadge, botLook, botState } from '../../bots.ts';
   import BotList from '../../components/BotList/BotList.svelte';
   import BotMenu from '../BotMenu.svelte';
   import AgentRow from '../../components/AgentRow/AgentRow.svelte';
@@ -729,16 +729,18 @@
         <Icon name="terminal" />
       </a>
       {#each app.bots as bot (bot.slug)}
+        {@const asks = botState(bot, app.sessions) === 'needs-you'}
         <a
           class="rail-item"
           class:selected={bot.slug === openSlug}
           href={href('bot', bot.slug)}
-          title={bot.name}
-          aria-label={bot.name}
+          title={asks ? `${bot.name}: needs you` : bot.name}
+          aria-label={asks ? `${bot.name}, needs you` : bot.name}
         >
           {#if bot.avatar}
             <img class="rail-face" src={avatarSrc(bot.avatar, botLook(bot, app.sessions))} alt="" />
           {:else}<Icon name="sparkle" />{/if}
+          {#if asks}<span class="rail-dot"><StatusDot status="needs-you" /></span>{/if}
         </a>
       {/each}
     {:else}

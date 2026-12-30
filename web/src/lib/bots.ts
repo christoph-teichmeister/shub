@@ -12,7 +12,9 @@ export const BOT_STATE_LABEL: Record<BotState, string> = {
   awake: 'Awake',
 };
 
-export function botState(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[]): BotState {
+export function botState(bot: Pick<Bot, 'slug' | 'report' | 'sessionIds'>, sessions: Session[]): BotState {
+  // What the bot's chat shows a card for, also a crew's question while the bot itself is asleep.
+  if (botAsking(bot.slug, bot.sessionIds ?? [], sessions).length) return 'needs-you';
   const own = sessions.filter((s) => s.bot === bot.slug);
   const session = own.at(-1);
   // Put to sleep stays asleep, whatever its crew does or a heartbeat run reports (that shows as unread).
@@ -29,7 +31,7 @@ export function botState(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[])
 /** How a bot's avatar poses: at work, in one of the sleep looks, or just there. */
 export type BotLook = 'working' | Nap | '';
 
-export function botLook(bot: Pick<Bot, 'slug' | 'report'>, sessions: Session[]): BotLook {
+export function botLook(bot: Pick<Bot, 'slug' | 'report' | 'sessionIds'>, sessions: Session[]): BotLook {
   const state = botState(bot, sessions);
   if (state === 'working') return 'working';
   if (state !== 'asleep') return '';
