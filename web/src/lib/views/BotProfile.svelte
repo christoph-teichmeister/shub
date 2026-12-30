@@ -554,6 +554,19 @@
                 </div>
               {/each}
             </div>
+            {#if jobs.closed?.length}
+              <p class="muted">Questions the bot closed itself:</p>
+              <div class="list">
+                {#each jobs.closed as c (c.key + c.at)}
+                  <details>
+                    {@render more(when(c.at))}
+                    <!-- Plain text: the question may quote strangers. -->
+                    <p class="report">{c.text}</p>
+                    <p>Reason: {c.reason}</p>
+                  </details>
+                {/each}
+              </div>
+            {/if}
           {:else}
             <div class="list">
               {#each profile.reports as report (report.at)}

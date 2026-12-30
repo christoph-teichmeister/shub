@@ -421,6 +421,8 @@ export interface BotJobs {
   running: { action: string; lock: string; session: string; held: boolean }[];
   paused: string[];
   asks: BotAsk[];
+  /** Questions the bot closed itself, newest first; missing from a machine on an older shub. */
+  closed?: { key: string; text: string; reason: string; at: string }[];
   /** Per action its newest run; missing from a machine on an older shub, like `problems`. */
   last?: { action: string; lock: string; outcome: 'ok' | 'failed'; at: string }[];
   /** What is wrong, in German; also on the desk. */
@@ -1131,7 +1133,7 @@ export const ROUTES = {
   botWake: 'POST /api/bots/:slug/wake', // -> Session: the bot's running session, resumed or started; user only
   botFresh: 'POST /api/bots/:slug/fresh', // -> the new Session at once; the old one writes memory/handoff.md, then is closed; user only
   botJobs: 'GET /api/bots/:slug/jobs', // -> { configured, on, changed, actions, running, paused, asks }; ?dryRun=1 -> { jobs, asks } the planner says now; user only
-  botJobsSet: 'POST /api/bots/:slug/jobs', // { do: 'on' | 'off' } or { do: 'pause' | 'resume' | 'retry' | 'answered', arg }; user only
+  botJobsSet: 'POST /api/bots/:slug/jobs', // { do: 'on' | 'off' } or { do: 'pause' | 'resume' | 'retry' | 'answered', arg }; user only, except { do: 'answered', arg, reason } from the bot's own chat (closes a question of its runs, logged in `closed`)
   botProfile: 'GET /api/bots/:slug/profile', // -> BotProfile; user only, as are the writes below
   botSave: 'PATCH /api/bots/:slug', // { base: BotProfile.version, name?, color?, hours?, checks? } writes bot.json
   botFileSave: 'PUT /api/bots/:slug/file', // { path: 'bot.md' | 'memory/…', text, base: BotFile.version | null }

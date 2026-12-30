@@ -11,10 +11,11 @@ shub bot pause|resume <bot> <lock>
                 (no more jobs on one thing, and back)
 shub bot retry <bot> <key>
                 (run a job again that already ran for this state)
-shub bot answered <bot> <key>
-                (a run's question is settled: take it off the list)
+shub bot answered <bot> <key> [<reason>...]
+                (a run's question is settled: take it off the list. A bot's chat may do this for its own
+                bot, with a reason, which \`shub bot jobs <bot>\` then lists)
 All but tell need the access token, so they do not work from inside a shub session, except that
-a bot's chat may read its own jobs (\`shub bot jobs <bot>\`).`;
+a bot's chat may read its own jobs (\`shub bot jobs <bot>\`) and close its own questions.`;
 
 export async function run(args: string[], opts: { json: boolean }): Promise<void> {
   const [sub, slug, ...words] = args;
@@ -44,7 +45,11 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
   if (change ? !text : sub !== 'jobs' || !['', 'on', 'off'].includes(text)) throw bad();
   const status: any =
     change || text
-      ? await api('POST', `${bot}/jobs`, { do: change ? sub : text, arg: change ? text : undefined })
+      ? await api('POST', `${bot}/jobs`, {
+          do: change ? sub : text,
+          arg: sub === 'answered' ? words[0] : change ? text : undefined,
+          reason: sub === 'answered' ? words.slice(1).join(' ') || undefined : undefined,
+        })
       : await api('GET', `${bot}/jobs`);
   output(status, opts.json, () => {
     if (!status.configured) return `${slug} has no jobs.json.`;
@@ -55,6 +60,7 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
       ...(status.last ?? []).map((r: any) => `last ${r.action} ${r.lock}: ${r.outcome} ${r.at}`),
       ...(status.problems ?? []).map((p: string) => `! ${p}`),
       ...status.asks.map((a: any) => `? ${a.text}${a.url ? ` ${a.url}` : ''}  [${a.key}]`),
+      ...(status.closed ?? []).map((c: any) => `closed ${c.at} [${c.key}] ${c.text}\n  because: ${c.reason}`),
     ].join('\n');
   });
 }
