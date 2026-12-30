@@ -304,6 +304,20 @@ test('the bot list carries the last message of the chat, either way, and keeps i
   bus.emit({ type: 'session.messages', sessionId: 'chat' });
   sessions.pop();
   assert.deepEqual(await last(), { at: '2026-10-09T10:01:00Z', text: 'thanks', own: true });
+
+  // What the user sends counts at once, before the transcript has it (a busy chat takes it up later).
+  sessions.push(session);
+  const at = '2026-10-09T10:02:00Z';
+  bus.emit({ type: 'session.told', sessionId: 'chat', text: 'and now?', at });
+  assert.deepEqual(await last(), { at, text: 'and now?', own: true });
+  sessions.pop();
+  const before = new Date().toISOString();
+  const tell = router.match('POST', '/api/bots/ada/tell')!;
+  const req = { caller: { kind: 'user', id: 'user', rights: [] }, params: tell.params };
+  await tell.route.handler({ ...req, json: async () => ({ message: 'wake up' }) } as never, undefined as never);
+  const woken = (await last()) as { at: string; text: string };
+  assert.equal(woken.text, 'wake up');
+  assert.ok(woken.at >= before);
 });
 
 test('a question of a job lies on the desk until the user takes it off', async () => {

@@ -316,6 +316,22 @@ export function create(
     writeState(ctx.paths.stateDir, slug, { ...state, last });
     return true;
   }
+  /** What the user sends counts at once: Claude writes it to the transcript only when it takes it up, which in a
+   *  busy or sleeping chat can be minutes later. */
+  function wrote(slug: string, text: string, at: string): void {
+    const state = readState(ctx.paths.stateDir, slug);
+    if (at <= (state.last?.at ?? '')) return;
+    writeState(ctx.paths.stateDir, slug, {
+      ...state,
+      last: { at, text: preview(text) || (state.last?.text ?? ''), own: true },
+    });
+    changed();
+  }
+  ctx.bus.on((e) => {
+    if (e.type !== 'session.told') return;
+    const slug = services.sessions.list().find((s) => s.id === e.sessionId)?.bot;
+    if (slug) wrote(slug, e.text, e.at);
+  });
   ctx.bus.on((e) => {
     if (e.type !== 'session.status' && e.type !== 'session.messages') return;
     const slug = services.sessions.list().find((s) => s.id === e.sessionId)?.bot;
@@ -663,7 +679,12 @@ export function create(
           else if (body.ask !== undefined && body.choice === 'done') setJobs(slug, { do: 'answered', arg: body.ask });
           else if (body.todo !== undefined && (body.choice === 'later' || body.choice === 'back'))
             park(slug, body.todo, body.choice === 'later');
-          else await tell(slug, req.caller.id, said(slug, body), checkFiles(body.files));
+          else {
+            const text = said(slug, body);
+            const at = new Date().toISOString();
+            await tell(slug, req.caller.id, text, checkFiles(body.files));
+            wrote(slug, text, at);
+          }
           return { ok: true };
         });
         router.add(ROUTES.botWake, (req) => {
