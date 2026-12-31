@@ -2,13 +2,13 @@
  * Replying to a chat message: each quote travels inside the prompt as a Markdown blockquote line, so Claude reads it
  * and the chat draws it back from the transcript.
  */
+import { stripInline } from '../../../shared/inline.ts';
+
 const MAX = 200;
 
 /** A message as one line without its Markdown marks: what is quoted, and what a quote is looked up in. */
 export const plain = (text: string): string =>
-  text
-    .replace(/\[Image #\d+\]/g, '')
-    .replace(/```\w*|\*\*|~~|`|^\s*(#{1,6}|>)\s+/gm, '')
+  stripInline(text.replace(/\[Image #\d+\]/g, '').replace(/```\w*|^\s*(#{1,6}|>)\s+/gm, ''))
     .replace(/\s+/g, ' ')
     .trim();
 
