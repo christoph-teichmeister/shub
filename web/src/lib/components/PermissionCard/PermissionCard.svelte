@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One session that waits: who, what it wants in plain words, the command on demand, and the dialog's own options
+  // One session that waits: who, what it wants in plain words, the command, and the dialog's own options
   // as buttons. Buttons only with a dialog read off its screen; the answer carries that text and the server refuses
   // it when the dialog reads otherwise by then. A wait without a permission question (a closing question, something
   // to do first) shows what the session last said and takes a reply.
@@ -30,12 +30,14 @@
   let reply = $state('');
   const title = $derived.by(() => {
     const about = pending?.description;
-    return about && (!dialog || describes(dialog, about)) ? about : asksTo(pending?.tool ?? 'a tool');
+    // A dialog cut off at the top has no description line: the whole command in it says the same call.
+    const same = !dialog || [about, pending?.command].some((t) => t && describes(dialog!, t));
+    return about && same ? about : asksTo(pending?.tool ?? 'a tool');
   });
-  // The whole command the hook told, where the dialog's text does not hold all of it (Claude cuts long ones short).
-  // Only when the dialog starts the same: a newer one must not stand under an older command.
+  // The command as the hook told it, above the dialog's text where that does not hold all of it (Claude cuts long
+  // ones short). Only when the dialog starts the same: a newer one must not stand under an older command.
   const whole = $derived.by(() => {
-    const command = pending?.command;
+    const command = pending?.command ?? pending?.summary;
     if (!command || !dialog) return command;
     return describes(dialog, command.slice(0, 80)) && !describes(dialog, command) ? command : undefined;
   });
@@ -130,18 +132,13 @@
       <p class="text">This question can't be answered here: open the session and answer in the terminal.</p>
     {:else}
       <p class="title"><Linked text={title} /></p>
-      {#if pending?.summary}<p class="text short"><Linked text={pending.summary} /></p>{/if}
       {#if dialog?.blocksIn}<p class="title">Claude Code declines it by itself in {dialog.blocksIn}.</p>{/if}
-      <details>
-        <summary>Show the command</summary>
-        {#if whole}<pre class="text"><Linked text={whole} /></pre>{/if}
-        {#if dialog}<pre class="text"><Linked text={dialog.text} /></pre>
-        {:else if !whole}<pre class="text"><Linked text={pending?.summary ?? ''} /></pre>{/if}
-      </details>
+      {#if whole}<pre class="text"><Linked text={whole} /></pre>{/if}
       {#if dialog}
+        <pre class="text"><Linked text={dialog.text} /></pre>
         {@render options()}
       {:else}
-        <p class="title">Open the session to answer.</p>
+        <p class="title">Reading the question off the terminal…</p>
       {/if}
     {/if}
   </section>
@@ -198,22 +195,9 @@
     flex: 1 1 auto;
   }
 
-  .short {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .title {
     margin: 0;
     overflow-wrap: anywhere;
-  }
-
-  summary {
-    min-height: var(--size-touch);
-    align-content: center;
-    cursor: pointer;
-    font-size: var(--text-sm);
   }
 
   pre {
