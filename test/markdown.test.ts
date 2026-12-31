@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { linkify, spans } from '../web/src/lib/draft.ts';
+import { stripInline } from '../shared/inline.ts';
+import { formatted, linkify, spans } from '../web/src/lib/draft.ts';
 import { parseMarkdown } from '../web/src/lib/markdown.ts';
 
 test('release notes: headings, one list per run of items, paragraphs, code and PR links', () => {
@@ -38,5 +39,18 @@ test('links: bare URLs and [text](url) are links, only http(s), the rest stays a
     { text: url, href: 'https://x.test' },
     { text: ' ' },
     { text: url, code: true },
+  ]);
+});
+
+test('chat formatting: emphasis works, globs, paths and file_names stay as written', () => {
+  const same = 'my_file_name.ts, src/*.ts and test/*.ts, **/*.js or **/*.ts, *.a *.b, 2*3*4, a/_x_/b, __init__.py';
+  assert.equal(stripInline(same), same);
+  assert.equal(stripInline('**a** *b* _c_ ~~d~~, *e*.'), 'a b c d, e.');
+  assert.deepEqual(formatted('*hi*\n```\n**raw** `x`\n```\n~~no~~'), [
+    { text: 'hi', italic: true },
+    { text: '\n' },
+    { text: '```\n**raw** `x`\n```' },
+    { text: '\n' },
+    { text: 'no', strike: true },
   ]);
 });

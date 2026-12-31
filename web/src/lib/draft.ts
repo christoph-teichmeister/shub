@@ -2,15 +2,10 @@
 // rules, GFM tables, and inline `code`, **bold**, *italic*, ~~strike~~ and [links](https://…). Parsed into blocks the view
 // renders as elements, so nothing goes through {@html}. Unlike markdown.ts (release notes) "#58" is no PR link.
 
-export interface Span {
-  text: string;
-  code?: boolean;
-  bold?: boolean;
-  italic?: boolean;
-  strike?: boolean;
-  /** Only http(s) and mailto links; anything else stays plain text. */
-  href?: string;
-}
+import { spans, URL, type Span } from '../../../shared/inline.ts';
+
+export { spans, type Span };
+
 export interface Item {
   text: Span[];
   depth: number;
@@ -30,15 +25,6 @@ export type Block =
   | { kind: 'rule' };
 export type Align = 'left' | 'center' | 'right' | undefined;
 
-// A bare URL: brackets only in pairs, and the punctuation that ends a sentence stays outside.
-const URL = String.raw`https?:\/\/(?:\([^\s<>()]*\)|[^\s<>()\x60])*(?:\([^\s<>()]*\)|[^\s<>().,;:!?'"\]\x60])`;
-
-const INLINE = new RegExp(
-  /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^*\s](?:[^*]*[^*\s])?)\*|(?<![\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)/
-    .source + `|(${URL})`,
-  'g',
-);
-
 const LINKS = new RegExp(String.raw`\[([^\]]+)\]\((https?:\/\/(?:\([^\s()]*\)|[^\s()])+)\)|${URL}`, 'gi');
 
 /** Only the links of a text, http(s) alone; everything else stays as written (commands, dialog text). */
@@ -54,23 +40,12 @@ export function linkify(text: string): Span[] {
   return out;
 }
 
-export function spans(line: string, flags: Omit<Span, 'text'> = {}): Span[] {
-  const out: Span[] = [];
-  let at = 0;
-  for (const m of line.matchAll(INLINE)) {
-    if (m.index > at) out.push({ text: line.slice(at, m.index), ...flags });
-    at = m.index + m[0].length;
-    if (m[1] !== undefined) out.push({ text: m[1], ...flags, code: true });
-    else if (m[2] !== undefined) out.push(...spans(m[2], { ...flags, bold: true }));
-    else if (m[3] !== undefined) out.push(...spans(m[3], { ...flags, strike: true }));
-    else if (m[4] !== undefined || m[5] !== undefined) out.push(...spans(m[4] ?? m[5], { ...flags, italic: true }));
-    else if (m[8] !== undefined) out.push({ text: m[8], ...flags, href: flags.href ?? m[8] });
-    else if (/^(https?:\/\/|mailto:)/i.test(m[7])) out.push(...spans(m[6], { ...flags, href: m[7] }));
-    else out.push({ text: m[0], ...flags });
-  }
-  if (at < line.length) out.push({ text: line.slice(at), ...flags });
-  return out;
-}
+// A fenced block of a chat message, fences included; an unclosed one runs to the end.
+const FENCE = /(^[ \t]*```[^\n]*\n[\s\S]*?(?:^[ \t]*```[^\n]*$|(?![\s\S])))/m;
+
+/** What the user typed, its lines as they are, with inline marks and links; fenced blocks stay as written. */
+export const formatted = (text: string): Span[] =>
+  text.split(FENCE).flatMap((part, i) => (i % 2 ? linkify(part) : spans(part)));
 
 /** The cells of a table line; the outer pipes are optional, `\|` is a pipe inside a cell. */
 const cells = (line: string) =>

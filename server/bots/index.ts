@@ -7,6 +7,7 @@ import { HttpError, isUser, requireRight, requireUser } from '../api/router.ts';
 import { checkFiles } from '../sessions/paste.ts';
 import type { Context } from '../context.ts';
 import { botMessage, DESK_RUNS, isSilent, type DeskRun } from '../../shared/chat.ts';
+import { stripInline } from '../../shared/inline.ts';
 import { chatBefore, chatSince, lastSaid } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
 import { botElsewhere, saidAt } from '../group/transcripts.ts';
@@ -61,9 +62,7 @@ const PREVIEW_MAX = 160;
 
 /** A message as one line of plain text, for the bot list. */
 const preview = (text: string): string =>
-  text
-    .slice(0, 2 * PREVIEW_MAX)
-    .replace(/[*`#>]+|__/g, '')
+  stripInline(text.slice(0, 2 * PREVIEW_MAX).replace(/```\w*|^\s*(#{1,6}|>)\s+/gm, ''))
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, PREVIEW_MAX);

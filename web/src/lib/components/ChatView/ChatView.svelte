@@ -713,7 +713,7 @@
                     >{quote}</button
                   >
                 {/if}
-                <p><Linked text={m.images ? b.text.replace(/\[Image #\d+\]\s*/g, '') : b.text} /></p>
+                <p><Linked text={m.images ? b.text.replace(/\[Image #\d+\]\s*/g, '') : b.text} format /></p>
               {/each}
               {@render actions(m.id, body, !m.from, m.at)}
             </div>
@@ -803,7 +803,7 @@
           {@render thumbs(p.shots.filter((s) => !s.image))}
           {#each splitQuotes(p.text) as b, n (n)}
             {#if b.quote}<span class="quote" class:whole={whole(b.quote)}>{b.quote}</span>{/if}
-            <p><Linked text={b.text} /></p>
+            <p><Linked text={b.text} format /></p>
           {/each}
         </div>
       {/each}
