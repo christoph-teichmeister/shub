@@ -1,6 +1,8 @@
-<!-- The `:xy` autocomplete of a composer: feed it the text field's input and keydown events. -->
+<!-- The `:xy` autocomplete of a composer: feed it the text field's input and keydown events. Its keydown
+     also runs the formatting shortcuts (`lib/marks.ts`). -->
 <script lang="ts">
   import { shortcodeAt, type Token } from '../../emoji.ts';
+  import { formatKey } from '../../marks.ts';
 
   let field: HTMLTextAreaElement | HTMLInputElement | undefined;
   let token = $state<Token | null>(null);
@@ -31,8 +33,9 @@
     else show(next);
   }
 
-  /** True when the popup took the key. */
+  /** True when the popup or a shortcut took the key. */
   export function keydown(e: KeyboardEvent): boolean {
+    if (formatKey(e)) return true;
     if (!token || e.isComposing) return false;
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (step) index = (index + step + token.matches.length) % token.matches.length;
