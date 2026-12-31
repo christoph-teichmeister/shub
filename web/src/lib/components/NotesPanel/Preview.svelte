@@ -1,6 +1,7 @@
 <script lang="ts">
   import { parseDraft, type Block, type Span } from '../../draft.ts';
   import { cutWords } from '../../typing.ts';
+  import { emojify } from '../../emoji.ts';
 
   /** `bare`: no region, padding or own scrolling, for Markdown inside another scroller (the chat view).
    *  `ontoggle`: task boxes become clickable and report their source line. */
@@ -24,7 +25,7 @@
       href={p.href}
       title={p.href}
       target={p.href ? '_blank' : undefined}
-      rel={p.href ? 'noreferrer noopener' : undefined}>{p.text}</svelte:element
+      rel={p.href ? 'noreferrer noopener' : undefined}>{p.code || p.href ? p.text : emojify(p.text)}</svelte:element
     >{/each}
 {/snippet}
 

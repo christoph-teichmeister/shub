@@ -4409,3 +4409,28 @@ test('the start view applies to a bare address only, and is kept in this browser
   await expect(page).not.toHaveURL(/#\/bots/);
   expect(errors).toEqual([]);
 });
+
+test('emoji shortcodes: popup picks with Enter without sending, a closed one is replaced', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { errors, calls } = await mockApi(page, { '/api/sessions': [session] });
+  await page.goto('/#/p/ai-portal/s1');
+  const field = page.getByLabel('Message to Claude');
+  await field.pressSequentially('hi :cr');
+  await expect(page.getByRole('option', { name: ':cry:' })).toBeVisible();
+  await field.press('Enter');
+  await expect(field).toHaveValue('hi 😢');
+  await field.pressSequentially(' :slight-smile: :fir');
+  await page.getByRole('option', { name: ':fire:' }).click();
+  await expect(field).toHaveValue('hi 😢 🙂 🔥');
+  await field.pressSequentially(' :ta');
+  await field.press('Escape');
+  await expect(page.getByRole('listbox', { name: 'Emoji' })).toBeHidden();
+  expect(calls.filter((c) => c.path.endsWith('/paste'))).toEqual([]);
+  // The terminal's own input line has the same popup.
+  await showTerminal(page);
+  await field.fill('');
+  await field.pressSequentially('ok :+1: :roc');
+  await field.press('Tab');
+  await expect(field).toHaveValue('ok 👍 🚀');
+  expect(errors).toEqual([]);
+});

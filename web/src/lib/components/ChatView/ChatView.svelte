@@ -29,6 +29,7 @@
   import ImageViewer from '../ImageViewer/ImageViewer.svelte';
   import Preview from '../NotesPanel/Preview.svelte';
   import Linked from '../Linked/Linked.svelte';
+  import EmojiSuggest from '../EmojiSuggest/EmojiSuggest.svelte';
   import type { Snippet } from 'svelte';
   import { tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
@@ -488,7 +489,13 @@
   }
 
   // With a mouse and keyboard Enter sends and Shift+Enter breaks the line; on a phone Enter is a new line.
+  let emoji = $state<EmojiSuggest>();
+  function oninput(e: Event) {
+    ontyping();
+    emoji?.input(e);
+  }
   function onkeydown(e: KeyboardEvent) {
+    if (emoji?.keydown(e)) return;
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !matchMedia('(pointer: fine)').matches) return;
     e.preventDefault();
     (e.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
@@ -843,6 +850,7 @@
     <form class="input" onsubmit={send}>
       <div class="composer">
         <Attachments id={session.id} />
+        <EmojiSuggest bind:this={emoji} />
         {#if parked.length}
           <div class="parked">
             {#each parked as b, i (b)}
@@ -860,7 +868,8 @@
                 aria-label="Answer to quote {i + 1}"
                 enterkeyhint="enter"
                 {onkeydown}
-                oninput={ontyping}></textarea>
+                {oninput}
+                onblur={emoji?.close}></textarea>
             {/each}
           </div>
         {/if}
@@ -900,7 +909,8 @@
             placeholder="Message to {bot?.name.replace(/ \(.*\)$/, '') ?? 'Claude'}…"
             enterkeyhint="enter"
             {onkeydown}
-            oninput={ontyping}></textarea>
+            {oninput}
+            onblur={emoji?.close}></textarea>
           {#if session.status === 'working' && !text.trim() && !answered && !shots.length && !held && !sending}
             <button type="button" class="composer-action stop" aria-label="Stop Claude" onclick={stop}
               ><Icon name="stop" /></button
