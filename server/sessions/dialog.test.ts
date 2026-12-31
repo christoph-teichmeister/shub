@@ -78,3 +78,48 @@ test('the auto-block countdown stays out of the text, so an answer still matches
   assert.equal(dialog?.text, parseDialog(screen('1:12'))?.text);
   assert.match(dialog!.text, /variable path\nDo you want to proceed\?$/);
 });
+
+test('a dialog taller than the pane: the hook command stands in for the start that scrolled off', () => {
+  const command = Array.from({ length: 60 }, (_, i) => `echo row ${i}`).join('\n');
+  const screen = [
+    ' │ echo row 58',
+    ' │ echo row 59',
+    dashes,
+    ' │ Hook PreToolUse:Bash requires confirmation for this command:',
+    ' Do you want to proceed?',
+    ' ❯ 1. Yes',
+    '   2. No',
+    ' ↑ 56 more lines',
+    footer,
+  ].join('\n');
+  const dialog = parseDialog(screen, command)!;
+  assert.ok(dialog.text.startsWith(`${command}\nHook PreToolUse:Bash`));
+  assert.deepEqual(
+    dialog.options.map((o) => o.key),
+    ['1', '2'],
+  );
+  // Another call on the same visible end must not take this answer.
+  assert.notEqual(parseDialog(screen, `true\n${command}`)!.text, dialog.text);
+  assert.match(parseDialog(screen, 'rm -r build')!.text, /^The session asked for:\nrm -r build\nOn screen/);
+  assert.match(parseDialog(screen)!.text, /^echo row 58\n/);
+});
+
+test('always something to press: one option left on screen, a plan approval, options out of sight', () => {
+  const keys = (lines: string[]) => parseDialog(lines.join('\n'))?.options.map((o) => o.key);
+  assert.deepEqual(keys([' │ [settings]', ' ❯ 1. Yes', ' ↑ 71 more lines', footer]), ['1', 'Escape']);
+  const plan = [
+    '▔'.repeat(60),
+    ' Ready to code?',
+    `  ${rule}`,
+    ' Would you like to proceed?',
+    ' ❯ 1. Yes, and use auto mode',
+    '   2. Yes, manually approve edits',
+    '   3. Tell Claude what to change',
+    '      shift+tab to approve with this feedback',
+    ' ctrl+g to edit in Vim · esc to cancel',
+  ];
+  assert.deepEqual(keys(plan), ['1', '2', 'Escape']);
+  assert.match(parseDialog(plan.join('\n'))!.text, /^Ready to code\?/);
+  assert.deepEqual(keys([' │ echo 1', ' ↑ 90 more lines', ' esc to', ' cancel']), ['Escape']);
+  assert.equal(parseDialog('  1. a numbered list\n❯ \n  ? for shortcuts'), null);
+});

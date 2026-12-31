@@ -1161,8 +1161,11 @@ export class SessionsService implements Sessions {
   permissionDialog(id: string): PermissionDialog | null {
     this.#requireRunning(id);
     const target = `=${tmuxName(id)}:`;
-    const dialog = parseDialog(this.#tmux.run(['capture-pane', '-p', '-J', '-S', '-200', '-t', target]));
     const session = this.get(id)!;
+    const dialog = parseDialog(
+      this.#tmux.run(['capture-pane', '-p', '-J', '-S', '-200', '-t', target]),
+      session.pendingPermission?.command,
+    );
     // The hook fires a moment before the dialog is drawn: give it time.
     if (!dialog && session.pendingPermission && Date.now() - Date.parse(session.statusSince) > DIALOG_DRAW_MS) {
       const screen = this.#tmux.run(['capture-pane', '-p', '-e', '-t', target]);
