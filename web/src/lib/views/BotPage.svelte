@@ -28,6 +28,7 @@
   import IconButton from '../components/IconButton/IconButton.svelte';
   import InlineTerminal from '../components/InlineTerminal/InlineTerminal.svelte';
   import PausedPanel from '../components/PausedPanel/PausedPanel.svelte';
+  import EmojiSuggest from '../components/EmojiSuggest/EmojiSuggest.svelte';
   import TextField from '../components/TextField/TextField.svelte';
   import { api, preload } from '../stores/api.ts';
   import { botSwitch, href } from '../stores/router.svelte.ts';
@@ -145,6 +146,7 @@
     waking = false;
   }
 
+  let emoji = $state<EmojiSuggest>();
   async function sendFirst(e: SubmitEvent) {
     e.preventDefault();
     const message = first.trim();
@@ -274,6 +276,7 @@
           ondrop={(e) => take(e, e.dataTransfer)}
         >
           <Attachments id={draftId} />
+          <EmojiSuggest bind:this={emoji} />
           <div class="first-row">
             <IconButton
               label="Attach a picture"
@@ -297,6 +300,9 @@
               hideLabel
               placeholder="Message to {bot.name}…"
               bind:value={first}
+              oninput={(e: Event) => emoji?.input(e)}
+              onkeydown={(e: KeyboardEvent) => emoji?.keydown(e)}
+              onblur={emoji?.close}
             />
             <Button type="submit" variant="primary" disabled={waking || attaching || (!first.trim() && !shots.length)}
               >Send</Button

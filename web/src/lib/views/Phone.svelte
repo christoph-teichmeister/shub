@@ -1,6 +1,7 @@
 <script lang="ts">
   import Attachments from '../components/Attachments/Attachments.svelte';
   import Linked from '../components/Linked/Linked.svelte';
+  import EmojiSuggest from '../components/EmojiSuggest/EmojiSuggest.svelte';
   import { setShots, shotsOf, upload, uploading } from '../stores/attachments.svelte.ts';
   import { slide } from 'svelte/transition';
   import { motionMs } from '../motion.ts';
@@ -280,6 +281,7 @@
     if (s) location.hash = sessionHref(s);
   }
 
+  let emoji = $state<EmojiSuggest>();
   async function send(e: SubmitEvent) {
     e.preventDefault();
     if (!open || uploading(open.id)) return;
@@ -510,6 +512,7 @@
       <form class="input" onsubmit={send}>
         <div class="composer">
           <Attachments id={open.id} />
+          <EmojiSuggest bind:this={emoji} />
           <div class="composer-row">
             <button
               type="button"
@@ -531,6 +534,9 @@
             <input
               id="phone-msg"
               bind:value={message}
+              oninput={(e) => emoji?.input(e)}
+              onkeydown={(e) => emoji?.keydown(e)}
+              onblur={emoji?.close}
               placeholder="Message to Claude…"
               autocomplete="off"
               enterkeyhint="send"

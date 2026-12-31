@@ -1,6 +1,7 @@
 <!-- Text a bot or session wrote, verbatim but with its http(s) links and [links](https://…) clickable. -->
 <script lang="ts">
   import { formatted, linkify } from '../../draft.ts';
+  import { emojify } from '../../emoji.ts';
 
   interface Props {
     text: string;
@@ -12,7 +13,7 @@
   let { text, format = false, onopen }: Props = $props();
 </script>
 
-{#each (format ? formatted : linkify)(text) as p, i (i)}{#if p.href}<a
+{#each (format ? formatted : linkify)(emojify(text)) as p, i (i)}{#if p.href}<a
       class:bold={p.bold}
       class:italic={p.italic}
       class:strike={p.strike}
