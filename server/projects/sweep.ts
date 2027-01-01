@@ -112,10 +112,19 @@ async function holdsData(path: string, main: string): Promise<boolean> {
     }
   };
   return stdout.split('\0').some((file) => {
-    if (!file || /(^|\/)(node_modules|\.venv|venv)(\/|$)/.test(file)) return false;
+    if (!file || /(^|\/)(node_modules|\.venv|venv|\.mypy_cache|\.ruff_cache|\.pytest_cache)(\/|$)/.test(file))
+      return false;
     // A trailing slash is a nested repository: git does not list what is in it.
     return file.endsWith('/') || (PRECIOUS.test(file) && !same(file));
   });
+}
+
+/** Deletes the branch only if it still is where it was checked and no other worktree has it checked out. */
+async function deleteBranch(repo: string, branch: string, head: string): Promise<void> {
+  const list = await git(repo, 'worktree', 'list', '--porcelain');
+  if (list.split('\n').includes(`branch refs/heads/${branch}`)) return;
+  await git(repo, 'update-ref', '-d', `refs/heads/${branch}`, head);
+  await git(repo, 'config', '--remove-section', `branch.${branch}`).catch(() => {}); // it may have none
 }
 
 /**
@@ -150,7 +159,7 @@ export async function sweepWorktrees(deps: SweepDeps): Promise<string[]> {
         await git(p.path, '-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', w.path);
         removed.push(w.path);
         // Only if the branch still is where it was checked.
-        if (w.branch) await git(p.path, 'update-ref', '-d', `refs/heads/${w.branch}`, head);
+        if (w.branch) await deleteBranch(p.path, w.branch, head);
       } catch (err) {
         console.warn('shub: worktree cleanup left one', err instanceof Error ? err.message : err);
       }
