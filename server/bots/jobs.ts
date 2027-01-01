@@ -22,10 +22,10 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { uptime, hostname } from 'node:os';
+import { uptime } from 'node:os';
 import { join, resolve } from 'node:path';
 import { signal, type JobResult, type JobSpec } from './job-run.ts';
-import { inHours, type BotFolder } from './files.ts';
+import { inHours, otherMachine, type BotFolder } from './files.ts';
 
 export const JOBS_EVERY_MS = 2 * 60_000;
 const PLAN_EVERY_MS = 10 * 60_000;
@@ -202,8 +202,6 @@ export function readJobs(bot: BotFolder): JobsConfig | null {
   }
   return { plan: raw.plan, host: text(raw.host), gate: text(raw.gate), actions };
 }
-
-export const otherMachine = (c: JobsConfig): boolean => !!c.host && c.host !== hostname();
 
 /** What switching on agrees to: jobs.json and everything under jobs/ and checks/. */
 export function pin(botDir: string): string {
@@ -452,7 +450,7 @@ export class Jobs {
     await this.#brake(bot);
     state = readJobsState(stateDir, bot.slug);
     const cwd = this.#host.projectPath(bot);
-    if (!open || !cwd || !state.on) return;
+    if (!open || !cwd || !state.on || otherMachine(bot)) return;
     // Before anything of jobs.json runs: only what the user switched on.
     if (state.on !== pin(bot.dir)) {
       if (state.pinTold) return;

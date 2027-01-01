@@ -113,6 +113,11 @@ Turns you do not see (messages and reports from its crews, harness notices) are 
 them with nothing when there is no news (a lone ".", which shows nothing and notifies nobody), and otherwise with a
 reply that stands on its own.
 
+**One machine.** With `"host": "<hostname>"` in `bot.json` the bot's heartbeat, chat and jobs run only on the
+machine of that name (what `hostname` prints there, the same rule as `host` in `jobs.json`). Every other machine that
+has the folder shows "runs on <hostname>" and starts nothing; the desk stays readable. Without `host` every machine
+runs the bot, as before. Update all machines first: an older shub ignores the setting.
+
 **The bot page** has two columns, the chat and the desk; the header (picture and name) opens the bot's profile page. On
 a phone or in a narrow window the chat stands alone and "Desk" opens on demand. The terminal button in the header
 (Alt T) shows or hides a shell in the bot's folder inside the chat, as does "Open in terminal" on a command Claude hands

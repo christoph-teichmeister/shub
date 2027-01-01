@@ -23,22 +23,13 @@ import {
   inHours,
   listBots,
   noteFile,
+  otherMachine,
   readBot,
   writeNote,
   type BotFolder,
 } from './files.ts';
 import { addTodo, openCount, readDesk, removeTodo } from './desk.ts';
-import {
-  jobProblems,
-  otherMachine,
-  Jobs,
-  JOBS_EVERY_MS,
-  pin,
-  readJobs,
-  readJobsState,
-  CLOSED_MAX,
-  writeJobsState,
-} from './jobs.ts';
+import { jobProblems, Jobs, JOBS_EVERY_MS, pin, readJobs, readJobsState, CLOSED_MAX, writeJobsState } from './jobs.ts';
 import { botProfile, createBot, deleteFile, saveAvatar, saveFile, saveSettings } from './profile.ts';
 import { Heartbeat, HEARTBEAT_EVERY_MS, readState, writeState, type Runner } from './heartbeat.ts';
 
@@ -105,6 +96,12 @@ export function create(
     return services.sessions.start({ projectId: found.id, kind: 'claude', name, from, prompt }, actor, true, slug);
   }
 
+  /** Before anything that types into or starts the chat of a bot that belongs to another machine. */
+  function refuseElsewhere(slug: string): void {
+    const found = bot(slug);
+    if (otherMachine(found)) throw new HttpError(423, `${found.name} runs on ${found.host}`);
+  }
+
   /** The newer chat of the bot on another host, if there is one: then that is its chat, not ours. */
   function elsewhere(slug: string): Bot['elsewhere'] {
     const mine = sessionOf(slug);
@@ -115,6 +112,7 @@ export function create(
   // Two clicks (or desktop and phone) must not start two sessions of one bot.
   const waking = new Map<string, Promise<Session>>();
   async function wake(slug: string, actor: string, prompt?: string): Promise<Session> {
+    refuseElsewhere(slug);
     const session = sessionOf(slug);
     if (session && services.sessions.isRunning(session.id)) return session;
     // Waking would make a second chat of the bot.
@@ -136,6 +134,7 @@ export function create(
 
   /** What the user says at the desk, typed into the bot's session; a sleeping bot starts with it. */
   async function tell(slug: string, actor: string, text: string, files: string[] = []): Promise<Session> {
+    refuseElsewhere(slug);
     const before = sessionOf(slug);
     // Enter would answer the dialog instead.
     if (before?.pendingPermission) throw new HttpError(409, 'the bot waits for a permission: open the chat first');
@@ -477,7 +476,7 @@ export function create(
   }
 
   async function fresh(slug: string, actor: string): Promise<Session> {
-    bot(slug);
+    refuseElsewhere(slug);
     const session = sessionOf(slug);
     if (!session || !services.sessions.isRunning(session.id)) throw new HttpError(409, 'the bot is asleep');
     if (!idle(session)) throw new HttpError(409, 'the bot is busy, try again when it is done');
@@ -577,6 +576,7 @@ export function create(
       const config = readJobs(found);
       actions = config ? Object.keys(config.actions) : undefined;
       if (config && otherMachine(config)) error = `jobs.json: these jobs run on ${config.host} only`;
+      if (actions && otherMachine(found)) error = `bot.json: this bot runs on ${found.host} only`;
     } catch (err) {
       error = (err as Error).message;
     }
@@ -717,6 +717,7 @@ export function create(
             decisions: openCount(deskOf(b)),
             sessionIds: services.sessions.idsOfBot(b.slug),
             elsewhere: elsewhere(b.slug),
+            runsOn: otherMachine(b) ? b.host : undefined,
           }));
         });
         router.add(ROUTES.botCreate, async (req) => {

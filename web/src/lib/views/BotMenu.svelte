@@ -27,9 +27,13 @@
           bot.unread || bot.marked ? { id: 'read', label: 'Mark as read' } : { id: 'unread', label: 'Mark as unread' },
           awake
             ? { id: 'sleep', label: 'Put to sleep' }
-            : { id: 'wake', label: 'Wake', disabled: !app.projects.some((p) => p.id === bot.projectId) },
+            : {
+                id: 'wake',
+                label: 'Wake',
+                disabled: !!bot.runsOn || !app.projects.some((p) => p.id === bot.projectId),
+              },
           { id: 'profile', label: 'Open profile', separator: true },
-          ...(awake
+          ...(awake && !bot.runsOn
             ? [
                 {
                   id: 'fresh',

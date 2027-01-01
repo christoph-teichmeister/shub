@@ -85,7 +85,7 @@
     ),
   );
   const shellOpen = $derived(shells.some((s) => s.id === shellShown));
-  const hasChat = $derived(!!session && !session.movedTo && !bot?.elsewhere);
+  const hasChat = $derived(!!session && !session.movedTo && !bot?.elsewhere && !bot?.runsOn);
   let starting = false;
   /** A new shell below the chat, in `cwd` or the bot's folder; its session id. */
   async function openShell(cwd?: string) {
@@ -218,6 +218,9 @@
         <p class="muted">Loading…</p>
       {:else if !bot}
         <EmptyState title="No such bot" body="Pick one in the list." />
+      {:else if bot.runsOn}
+        <BotPrompts {slug} />
+        <EmptyState title="{bot.name} runs on {bot.runsOn}" body="Its chat, heartbeat and jobs start only there." />
       {:else if bot.elsewhere}
         <BotPrompts {slug} />
         <EmptyState

@@ -60,7 +60,16 @@ import {
   RUN_HINT,
   bossHint,
 } from './launch.ts';
-import { botPrompt, botsDir, noteFile, readBot, withBotAccess, writeNote, type BotFolder } from '../bots/files.ts';
+import {
+  botPrompt,
+  botsDir,
+  noteFile,
+  otherMachine,
+  readBot,
+  withBotAccess,
+  writeNote,
+  type BotFolder,
+} from '../bots/files.ts';
 import { reportsDir } from '../bots/heartbeat.ts';
 import { chatSince } from './chat.ts';
 import { claudeDir, encodeCwd, findTranscript, listOldSessions, summarizeTranscript, UUID } from './old.ts';
@@ -369,6 +378,7 @@ export class SessionsService implements Sessions {
         : undefined;
     if (!bot && item?.bot && readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), item.bot))
       bot = item.bot;
+    if (bot) this.#refuseElsewhere(bot);
     // The same for the row a conversation left behind when it moved away: it comes back, instead of a second one.
     const mine =
       item &&
@@ -493,6 +503,12 @@ export class SessionsService implements Sessions {
 
   #bot(row: Row): BotFolder | null {
     return row.bot ? readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), row.bot) : null;
+  }
+
+  /** 423 for a bot whose bot.json names another machine: no Claude of it starts here. */
+  #refuseElsewhere(slug: string): void {
+    const bot = readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), slug);
+    if (bot && otherMachine(bot)) throw new HttpError(423, `${bot.name} runs on ${bot.host}`);
   }
 
   /** The bot's appended system prompt, and a hash of it without the memory, which changes all the time. */
@@ -645,7 +661,7 @@ export class SessionsService implements Sessions {
     if (!this.#quiet(row, at, REFRESH_QUIET_MS)) return;
     try {
       const bot = this.#bot(row);
-      if (!bot) return;
+      if (!bot || otherMachine(bot)) return;
       const { stamp, stampFile } = this.#botSystemPrompt(row, bot);
       if (existsSync(stampFile) && readFileSync(stampFile, 'utf8') === stamp) return;
       const transcript = row.claude_session_id ? findTranscript(row.claude_session_id, row.cwd) : null;
@@ -1052,6 +1068,7 @@ export class SessionsService implements Sessions {
   resume(id: string, actor: string, takeOver = false): Session {
     const session = this.require(id);
     if (this.#tmux.has(tmuxName(id))) throw new HttpError(409, 'session is already running');
+    if (session.bot) this.#refuseElsewhere(session.bot);
     // A conversation without a prompt has no transcript, and `claude --resume` would exit at once: start it fresh.
     const transcript = session.claudeSessionId ? findTranscript(session.claudeSessionId, session.cwd) : null;
     // A conversation another host runs (or finished further than our copy) is not resumed in place here, unless

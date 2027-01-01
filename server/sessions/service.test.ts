@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { homedir, tmpdir } from 'node:os';
+import { hostname, homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { WebSocket } from 'ws';
@@ -1002,4 +1002,19 @@ test('only a bot chat has SHUB_BOT, not the sessions it starts', async () => {
   assert.match(env(bot.id), /^SHUB_BOT=bea$/m);
   const child = await svc.start({ kind: 'claude', projectId: 'p1' }, `session:${bot.id}`);
   assert.doesNotMatch(env(child.id), /SHUB_BOT/);
+});
+
+test('no Claude of a bot starts or resumes on a machine its bot.json does not name', async () => {
+  const dir = join(ctx.paths.configDir, 'bots', 'hal');
+  mkdirSync(dir, { recursive: true });
+  const write = (host?: string) =>
+    writeFileSync(join(dir, 'bot.json'), JSON.stringify({ name: 'Hal', project: 'p1', host }));
+  write();
+  const { id } = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris', true, 'hal');
+  svc.pause(id, 'chris', false);
+  write(`not-${hostname()}`);
+  const launched = launches.length;
+  assert.throws(() => svc.resume(id, 'chris'), /Hal runs on not-/);
+  await assert.rejects(svc.start({ kind: 'claude', projectId: 'p1' }, 'chris', true, 'hal'), /runs on/);
+  assert.equal(launches.length, launched);
 });

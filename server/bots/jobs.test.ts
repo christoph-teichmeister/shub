@@ -398,3 +398,12 @@ test('a newer result of a lock replaces its run questions; answered ones go by e
   assert.deepEqual(texts(), [`see ${url}3`]);
   clear(bot);
 });
+
+test('a host in bot.json keeps the jobs off every other machine', async () => {
+  const bot = { ...makeBot('away'), host: `not-${hostname()}` };
+  switchOn(bot);
+  const { jobs, started } = harness();
+  await jobs.tick([bot], at(0));
+  assert.equal(started.length, 0);
+  assert.equal(readJobsState(stateDir, bot.slug).plannedAt, undefined);
+});

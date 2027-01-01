@@ -9,7 +9,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { dirname, basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_BOT_HOURS, WEEKDAYS, type BotHours, type Config } from '../../shared/api.ts';
 import { expandHome } from '../config/index.ts';
@@ -24,6 +24,8 @@ export interface BotFolder {
   avatar?: string;
   /** The user's colour for it, "#rrggbb"; without one the app takes it from the avatar. */
   color?: string;
+  /** The one machine (its hostname) heartbeat, chat and jobs run on; unset: every machine that has the folder. */
+  host?: string;
   heartbeat?: BotHeartbeat;
   /** When it works on its own; the default when bot.json has none. */
   hours?: BotHours;
@@ -36,6 +38,9 @@ export interface BotHeartbeat {
   checks: { name: string; command: string }[];
   wakesPerDay?: number;
 }
+
+/** For `host` in bot.json and in jobs.json. */
+export const otherMachine = ({ host }: { host?: string }): boolean => !!host && host !== hostname();
 
 export const COLOR = /^#[0-9a-f]{6}$/i;
 
@@ -88,7 +93,7 @@ export function readBot(dir: string, slug: string): BotFolder | null {
   if (!SLUG.test(slug)) return null;
   const folder = join(dir, slug);
   try {
-    const { name, project, avatar, color, heartbeat, hours, readFolders } = JSON.parse(
+    const { name, project, avatar, color, heartbeat, hours, readFolders, host } = JSON.parse(
       readFileSync(join(folder, 'bot.json'), 'utf8'),
     );
     if (typeof name !== 'string' || !name.trim() || typeof project !== 'string' || !project) return null;
@@ -99,6 +104,7 @@ export function readBot(dir: string, slug: string): BotFolder | null {
       project,
       hours: parseHours(hours) ?? DEFAULT_BOT_HOURS,
       ...(typeof avatar === 'string' && { avatar }),
+      ...(typeof host === 'string' && host.trim() && { host }),
       ...(typeof color === 'string' && COLOR.test(color) && { color }),
       ...(parseHeartbeat(heartbeat) && { heartbeat: parseHeartbeat(heartbeat) }),
       ...(Array.isArray(readFolders) && { readFolders: readFolders.filter((f) => typeof f === 'string') }),
