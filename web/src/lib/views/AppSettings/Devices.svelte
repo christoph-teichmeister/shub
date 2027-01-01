@@ -7,6 +7,7 @@
   import Dialog from '../../components/Dialog/Dialog.svelte';
   import Icon from '../../components/Icon/Icon.svelte';
   import Section from '../../components/Section/Section.svelte';
+  import Skeleton from '../../components/Skeleton/Skeleton.svelte';
   import TextField from '../../components/TextField/TextField.svelte';
   import { mmss, when } from '../../format.ts';
   import { api } from '../../stores/api.ts';
@@ -17,12 +18,14 @@
 
   interface Props {
     devices: Device[];
+    /** The first load of the list is still running. */
+    loading: boolean;
     onapprove: (d: Device) => void;
     onunpair: (d: Device) => void;
     /** A device changed here: load the list again. */
     onchange: () => void;
   }
-  let { devices, onapprove, onunpair, onchange }: Props = $props();
+  let { devices, loading, onapprove, onunpair, onchange }: Props = $props();
 
   let renamingMachine = $state<{ origin: string; name: string } | null>(null);
   const myDevice = $derived(app.me?.device ?? null);
@@ -30,6 +33,7 @@
   let phone = $state<PhoneSetup | null>(null);
   let serving = $state(false);
   let serveError = $state('');
+  let phoneFailed = $state(false);
   let now = $state(Date.now());
   let renaming = $state<Device | null>(null);
   let newName = $state('');
@@ -72,7 +76,14 @@
   const ts = $derived(phone?.tailscale);
   const shared = $derived(!!ts?.served && !!phone?.publicUrl);
   const phoneReady = $derived(!!ts?.running && !!ts.https && shared);
-  const loadPhone = () => api<PhoneSetup>('phoneSetup').then((p) => (phone = p), toastError);
+  const loadPhone = () =>
+    api<PhoneSetup>('phoneSetup').then(
+      (p) => (phone = p),
+      (err: Error) => {
+        phoneFailed = true;
+        toastError(err);
+      },
+    );
 
   async function share() {
     serving = true;
@@ -107,7 +118,10 @@
 <div class="card">
   <Section title="Paired devices">
     {#snippet aside()}
-      {#if shared}<Button size="sm" variant="primary" onclick={newCode}>+ Pair a device</Button>{/if}
+      <!-- Disabled until the phone setup answers, so the heading row keeps its height. -->
+      {#if shared || (!phone && !phoneFailed)}
+        <Button size="sm" variant="primary" disabled={!shared} onclick={newCode}>+ Pair a device</Button>
+      {/if}
     {/snippet}
     <details class="more">
       <summary>What do the levels mean?</summary>
@@ -118,7 +132,8 @@
         Control.
       </p>
     </details>
-    {#if !devices.length}<p class="muted small">No paired devices yet.</p>{/if}
+    {#if loading}<Skeleton label="paired devices" rows={2} />
+    {:else if !devices.length}<p class="muted small">No paired devices yet.</p>{/if}
     <ul class="list">
       {#each devices as d (d.id)}
         <li class="item" class:waiting={d.state === 'pending'}>
@@ -170,17 +185,18 @@
   </Section>
 </div>
 
-{#if phone && ts}
+{#if !phoneFailed || phone}
   <div class="card">
     <Section title="Phone access" description="shub stays on this machine; the phone reaches it through Tailscale.">
-      <details class="checks-box" open={!phoneReady}>
-        <summary>
-          {#if phoneReady}<span class="ok-text"><Icon name="check" size="sm" /> Ready</span>
-            <span class="muted small">{phone.publicUrl} · tailnet only, not public</span>
-          {:else}<span class="warn-text">Not ready yet: work through the checks</span>{/if}
-        </summary>
-        {@render checks()}
-      </details>
+      {#if !phone || !ts}<Skeleton label="phone access" line />
+      {:else}<details class="checks-box" open={!phoneReady}>
+          <summary>
+            {#if phoneReady}<span class="ok-text"><Icon name="check" size="sm" /> Ready</span>
+              <span class="muted small">{phone.publicUrl} · tailnet only, not public</span>
+            {:else}<span class="warn-text">Not ready yet: work through the checks</span>{/if}
+          </summary>
+          {@render checks()}
+        </details>{/if}
     </Section>
   </div>
 {/if}
