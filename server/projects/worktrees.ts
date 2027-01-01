@@ -143,7 +143,7 @@ export function classify(f: Facts): WorktreeState {
 }
 
 /** Ignored files nothing can rebuild: env files and local databases. */
-const PRECIOUS = /(^|\/)\.env(\.[^/]+)?$|\.(db|sqlite3?)$/;
+export const PRECIOUS = /(^|\/)\.env(\.[^/]+)?$|\.(db|sqlite3?)$/;
 
 /**
  * Uncommitted changes, or an ignored env file or local database the main checkout has no file for: `git worktree

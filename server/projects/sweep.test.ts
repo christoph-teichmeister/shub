@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sweepWorktrees, type SweepDeps } from './sweep.ts';
 
-test('sweepWorktrees removes only orphaned, clean worktrees with merged work', async () => {
+const skip = process.platform !== 'linux';
+test('sweepWorktrees removes only orphaned, clean worktrees with merged work', { skip }, async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'shub-sweep-')));
   process.env.CLAUDE_CONFIG_DIR = join(root, 'claude');
   const remote = join(root, 'remote.git');
@@ -24,7 +25,22 @@ test('sweepWorktrees removes only orphaned, clean worktrees with merged work', a
   const add = (name: string) => at(repo, 'worktree', 'add', '-q', '-b', name, wt(name), 'origin/develop');
   const commit = (name: string) => at(wt(name), 'commit', '-q', '--allow-empty', '-m', name);
   // Each of these has one commit that reached develop.
-  const merged = ['merged', 'dirty', 'untracked', 'locked', 'dead-lock', 'session', 'child', 'process', 'container'];
+  const merged = [
+    'merged',
+    'dirty',
+    'untracked',
+    'locked',
+    'dead-lock',
+    'session',
+    'child',
+    'process',
+    'container',
+    'nested',
+    'database',
+    'env',
+    'repo-inside',
+    'holds-project',
+  ];
   for (const name of [...merged, 'project']) {
     add(name);
     commit(name);
@@ -47,11 +63,21 @@ test('sweepWorktrees removes only orphaned, clean worktrees with merged work', a
   at(repo, 'worktree', 'lock', wt('locked'));
   at(repo, 'worktree', 'lock', '--reason', 'claude session x (pid 999999999)', wt('dead-lock'));
 
+  // Ignored, so `git status` calls these clean.
+  writeFileSync(join(repo, '.git', 'info', 'exclude'), 'inner/\ndata/\n.env\n');
+  at(repo, 'worktree', 'add', '-q', '-b', 'inner', join(wt('nested'), 'inner'), 'origin/develop');
+  mkdirSync(join(wt('database'), 'data'));
+  writeFileSync(join(wt('database'), 'data', 'app.db'), 'rows');
+  writeFileSync(join(repo, '.env'), 'PORT=1');
+  writeFileSync(join(wt('env'), '.env'), 'PORT=2');
+  writeFileSync(join(wt('merged'), '.env'), 'PORT=1');
+  execFileSync('git', ['init', '-q', join(wt('repo-inside'), 'data', 'other')]);
+
   const child = spawn('sleep', ['30'], { cwd: wt('process') });
   await new Promise((done) => child.once('spawn', done));
   const deps: SweepDeps = {
     projects: [{ id: 'p', path: repo }],
-    keep: [repo, wt('project')],
+    keep: [repo, wt('project'), join(wt('holds-project'), 'app')],
     sessions: () => [
       { id: 's1', cwd: wt('session'), claudeSessionId: null },
       { id: 's2', cwd: repo, claudeSessionId: null },
@@ -64,7 +90,7 @@ test('sweepWorktrees removes only orphaned, clean worktrees with merged work', a
   const removed = await sweepWorktrees(deps);
   child.kill();
 
-  const gone = process.platform === 'linux' ? ['merged', 'squashed'] : ['merged', 'process', 'squashed'];
+  const gone = ['merged', 'squashed'];
   assert.deepEqual(removed.sort(), gone.map(wt));
   for (const name of gone) assert.ok(!existsSync(wt(name)), name);
   assert.deepEqual(

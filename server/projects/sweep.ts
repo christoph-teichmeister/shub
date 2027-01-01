@@ -1,14 +1,14 @@
 // The hourly cleanup of a bot's project: removes the orphaned worktrees whose work is merged. Everything it is
 // not sure about stays, silently.
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Session } from '../../shared/api.ts';
 import { claudeDir, encodeCwd, findTranscript } from '../sessions/old.ts';
 import { processCwds, type ChildRow } from './children.ts';
 import { NO_PROMPT } from './main-checkout.ts';
-import { worktreeOverview } from './worktrees.ts';
+import { isDirty, PRECIOUS, worktreeOverview } from './worktrees.ts';
 
 const run = promisify(execFile);
 const git = async (dir: string, ...args: string[]) =>
@@ -78,16 +78,44 @@ async function inUse(path: string, deps: SweepDeps): Promise<boolean> {
   });
 }
 
-/** `git worktree list` paths that carry any lock, a dead Claude session's included. */
-async function lockedPaths(repo: string): Promise<Set<string>> {
-  const blocks = (await git(repo, 'worktree', 'list', '--porcelain')).split(/\n\n+/);
-  return new Set(blocks.filter((b) => /^locked\b/m.test(b)).map((b) => /^worktree (.*)$/m.exec(b)?.[1] ?? ''));
-}
-
 /** A stopped rebase, bisect or merge can be clean and still unfinished; `worktree remove` would not notice. */
 async function midOperation(path: string): Promise<boolean> {
   const gitDir = await git(path, 'rev-parse', '--absolute-git-dir');
-  return readdirSync(gitDir).some((f) => /^(rebase-(merge|apply)|BISECT_LOG|MERGE_HEAD|CHERRY_PICK_HEAD)$/.test(f));
+  return readdirSync(gitDir).some((f) =>
+    /^(rebase-(merge|apply)|BISECT_LOG|MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|sequencer)$/.test(f),
+  );
+}
+
+const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
+
+/** No lock (a dead Claude session's counts too) and no other worktree inside: removing would take that one along. */
+async function standsAlone(repo: string, path: string): Promise<boolean> {
+  const blocks = (await git(repo, 'worktree', 'list', '--porcelain')).split(/\n\n+/);
+  return blocks.every((b) => {
+    const other = /^worktree (.*)$/m.exec(b)?.[1] ?? '';
+    return other === path ? !/^locked\b/m.test(b) : !under(other, path);
+  });
+}
+
+/**
+ * Whether an ignored file is worth more than the folder: an env file or database the main checkout does not have
+ * byte for byte, or a repository of its own. `worktree remove` deletes ignored files without a word.
+ */
+async function holdsData(path: string, main: string): Promise<boolean> {
+  const args = ['-C', path, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z'];
+  const { stdout } = await run('git', args, { timeout: 60_000, maxBuffer: 256 * 1024 * 1024, env: NO_PROMPT });
+  const same = (file: string) => {
+    try {
+      return readFileSync(join(path, file)).equals(readFileSync(join(main, file)));
+    } catch {
+      return false;
+    }
+  };
+  return stdout.split('\0').some((file) => {
+    if (!file || /(^|\/)(node_modules|\.venv|venv)(\/|$)/.test(file)) return false;
+    // A trailing slash is a nested repository: git does not list what is in it.
+    return file.endsWith('/') || (PRECIOUS.test(file) && !same(file));
+  });
 }
 
 /**
@@ -96,8 +124,10 @@ async function midOperation(path: string): Promise<boolean> {
  * `git worktree remove` without --force; the local branch goes with it. Returns the removed paths.
  */
 export async function sweepWorktrees(deps: SweepDeps): Promise<string[]> {
+  // Only /proc tells which folders terminals and other programs work in.
+  if (process.platform !== 'linux') return [];
   const lookup = deps.mergedHeads ?? mergedHeads;
-  const keep = new Set(deps.keep.map(real));
+  const keep = deps.keep.map(real);
   const removed: string[] = [];
   for (const p of deps.projects) {
     if (!existsSync(p.path)) continue;
@@ -106,18 +136,21 @@ export async function sweepWorktrees(deps: SweepDeps): Promise<string[]> {
     for (const w of all) {
       try {
         if (!['merged', 'remote-gone', 'not-pushed', 'open'].includes(w.state)) continue;
-        if (keep.has(real(w.path)) || BASES.includes(w.branch) || (await inUse(w.path, deps))) continue;
-        if (w.state !== 'merged') {
-          if (!w.branch) continue;
-          const head = await git(w.path, 'rev-parse', 'HEAD');
-          if (!(await lookup(p.path, w.branch)).includes(head)) continue;
-        }
-        if ((await lockedPaths(p.path)).has(w.path) || (await midOperation(w.path))) continue;
-        // Asked again: the lookups above take a while. Git itself refuses changed, untracked and locked ones.
-        if (await inUse(w.path, deps)) continue;
-        await git(p.path, 'worktree', 'remove', w.path);
+        const root = real(w.path);
+        if (keep.some((k) => under(k, root)) || BASES.includes(w.branch) || (await inUse(w.path, deps))) continue;
+        const head = await git(w.path, 'rev-parse', 'HEAD');
+        if (w.state !== 'merged' && (!w.branch || !(await lookup(p.path, w.branch)).includes(head))) continue;
+        if ((await holdsData(w.path, p.path)) || (await midOperation(w.path))) continue;
+        // Everything again: the lookups above take a while.
+        if ((await inUse(w.path, deps)) || !(await standsAlone(p.path, w.path))) continue;
+        if (await isDirty(w.path, p.path)) continue;
+        if ((await git(w.path, 'rev-parse', 'HEAD')) !== head) continue;
+        if ((await git(w.path, 'branch', '--show-current')) !== w.branch) continue;
+        // The setting: with `no` in the user's config git would delete untracked files.
+        await git(p.path, '-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', w.path);
         removed.push(w.path);
-        if (w.branch) await git(p.path, 'branch', '-D', w.branch);
+        // Only if the branch still is where it was checked.
+        if (w.branch) await git(p.path, 'update-ref', '-d', `refs/heads/${w.branch}`, head);
       } catch (err) {
         console.warn('shub: worktree cleanup left one', err instanceof Error ? err.message : err);
       }
