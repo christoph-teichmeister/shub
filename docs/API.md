@@ -23,7 +23,12 @@ shub listens on `127.0.0.1:4780` only; phones reach it through `tailscale serve`
 - The access token is 32 random bytes (hex) in `<stateDir>/token` (`~/.local/state/shub/token`, mode 0600), created
   on first start. Only its path is ever logged.
 - There is no cookie login. Every browser and phone is a device with its own key (`GET /api/devices`,
-  `DELETE /api/devices/:id`); a browser whose site data was cleared pairs again.
+  `DELETE /api/devices/:id`); a browser whose site data was cleared signs in with its passkey or pairs again.
+- Passkeys (WebAuthn, binary values base64url), only from the public URL or `localhost`: a signed-in device calls
+  `POST /api/auth/passkey/register/options`, then `POST /api/auth/passkey/register {clientDataJSON,
+authenticatorData, publicKey, deviceSignature}` (SPKI; the device key signs the challenge). Without login, `POST /api/auth/passkey/options` then
+  `POST /api/auth/passkey {id, clientDataJSON, authenticatorData, signature, publicKey: JWK}` returns `{device}`,
+  active, replacing the passkey's device. `DELETE /api/devices/:id/passkey` removes it.
 - Pairing codes are single use and valid 5 minutes.
 - `POST /api/auth/rotate` (the machine itself only: its own browser on loopback or the CLI; 403 for a phone) writes a new access token to the file and signs out every device except the caller's.
   Client tokens stay valid. The response `{ok, token, tokenFile}` is the only place the new token is shown
@@ -44,7 +49,8 @@ shub listens on `127.0.0.1:4780` only; phones reach it through `tailscale serve`
   of the group's hosts; `GET /api/health` and `POST /api/auth/pairing/redeem` take any origin. Bearer clients send
   none.
 - No login needed: `GET /api/health`, `GET /api/bundle`, `POST /api/auth/bootstrap` (loopback only, needs the access
-  token), `POST /api/auth/challenge`, `POST /api/auth/session`, `POST /api/auth/pairing/redeem`, the host-to-host
+  token), `POST /api/auth/challenge`, `POST /api/auth/session`, `POST /api/auth/pairing/redeem`, `POST /api/auth/passkey` and
+  `/api/auth/passkey/options`, the host-to-host
   sync routes `POST /api/group/challenge|session|pull|push` (devices only) (they check the host's key and group
   token themselves) and the static web app.
 - `/api/hooks/*` and `/api/guard` take the session's client token and answer only shub sessions.

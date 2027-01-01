@@ -103,6 +103,35 @@ export function routes(auth: AuthService, router: Router): void {
     },
     { public: true },
   );
+  const origin = (req: IncomingMessage) => req.headers.origin;
+  const object = async (req: { json<T>(): Promise<T> }) => (await req.json<Record<string, unknown> | null>()) ?? {};
+  /** Only a signed-in browser or phone registers a passkey, and only for itself. */
+  const ownDevice = (caller: Caller): string => {
+    requireUser(caller);
+    if (!caller.deviceId) throw new HttpError(403, 'only a signed-in browser or phone can have a passkey');
+    return caller.deviceId;
+  };
+  router.add(ROUTES.passkeyRegisterOptions, (req) =>
+    auth.passkeyRegisterOptions(ownDevice(req.caller), origin(req.raw)),
+  );
+  router.add(ROUTES.passkeyRegister, async (req) => {
+    auth.registerPasskey(ownDevice(req.caller), origin(req.raw), await object(req));
+    return { ok: true };
+  });
+  router.add(ROUTES.passkeyLoginOptions, (req) => auth.passkeyLoginOptions(origin(req.raw)), { public: true });
+  router.add(
+    ROUTES.passkeyLogin,
+    async (req) => ({
+      device: auth.passkeyLogin(await object(req), origin(req.raw), isLoopback(req.raw), req.raw.socket.remoteAddress),
+    }),
+    { public: true },
+  );
+  router.add(ROUTES.passkeyDelete, (req) => {
+    requireUser(req.caller);
+    if (req.params.id !== req.caller.deviceId) requireManager(auth, req.raw, req.caller);
+    auth.removePasskey(req.params.id);
+    return { ok: true };
+  });
   router.add(ROUTES.deviceApprove, async (req) => {
     requireManager(auth, req.raw, req.caller);
     // A phone approves through a dialog that names the device; the app says so with `confirm`.

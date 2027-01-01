@@ -5,6 +5,7 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '../stores/api.ts';
   import { deviceId, deviceToken, here, newKeys, PendingError, rememberDevice } from '../stores/device.ts';
+  import { addPasskey, passkeysSupported, signInWithPasskey } from '../stores/passkey.ts';
   import { pushSupported, subscribePush } from '../stores/push.ts';
   import type { Device } from '../../../../shared/api.ts';
 
@@ -30,6 +31,8 @@
   let paired = $state(false);
   /** Paired, but nobody approved this phone yet. */
   let waiting = $state(false);
+
+  let added = $state(false);
 
   let gone = false; // left the page: the approval loop stops
 
@@ -90,6 +93,34 @@
     }
   }
 
+  async function passkeySignIn() {
+    busy = true;
+    error = '';
+    try {
+      const device = await signInWithPasskey();
+      deviceName = device.name;
+      added = true;
+      await deviceToken(here, true);
+      paired = true;
+    } catch (err) {
+      // Closing the browser's passkey dialog is not a failure worth a message.
+      if (!(err instanceof DOMException && err.name === 'NotAllowedError'))
+        error = err instanceof ApiError ? err.message : message(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function registerPasskey() {
+    error = '';
+    try {
+      await addPasskey();
+      added = true;
+    } catch (err) {
+      error = message(err);
+    }
+  }
+
   async function push() {
     try {
       await subscribePush();
@@ -117,6 +148,10 @@
       </p>
     {:else if paired}
       <p class="ok" role="status">This device is signed in as {deviceName}.</p>
+      {#if passkeysSupported() && !added}
+        <p class="note">With a passkey you get back in by fingerprint if this browser forgets its key.</p>
+        <Button block onclick={registerPasskey}>Add a passkey</Button>
+      {/if}
       {#if pushSupported()}
         <p class="note">Get a push when a session needs you. Add shub to the home screen first on iOS.</p>
         <Button block variant="primary" onclick={push}>Turn on push</Button>
@@ -149,6 +184,9 @@
       />
       <TextField label="Device name" bind:value={deviceName} required />
       <Button block variant="primary" type="submit" disabled={busy}>Pair this device</Button>
+    {/if}
+    {#if !waiting && !paired && passkeysSupported()}
+      <Button block variant="ghost" onclick={passkeySignIn} disabled={busy}>Sign in with passkey</Button>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </form>

@@ -20,6 +20,7 @@ import {
   type Device,
   type DeviceLevel,
   type Right,
+  type PasskeyOptions,
 } from '../../shared/api.ts';
 import { publicUrl } from '../config/index.ts';
 import { kindOf } from '../group/index.ts';
@@ -29,6 +30,7 @@ import type { ShubModule } from '../module.ts';
 import { HttpError, type Caller } from '../api/router.ts';
 import { closeDeviceSockets } from '../api/upgrade.ts';
 import type { Auth, Services } from '../services.ts';
+import { Challenges, relyingParty, verifyAssertion, verifyRegistration, type RelyingParty } from './passkey.ts';
 import { deviceOf, isMachine, mayManageDevices, routes } from './routes.ts';
 import { phoneSetupRoutes } from './tailscale.ts';
 
@@ -53,6 +55,10 @@ const MIGRATIONS = [
   `ALTER TABLE devices ADD COLUMN app_origin TEXT`,
   // The host that made the pairing code the device redeemed (shown in the approve dialog).
   `ALTER TABLE devices ADD COLUMN via TEXT`,
+  // Passkeys stay on this host (their rpId is its address) and go with their device row, one per row.
+  `CREATE TABLE passkeys (
+     id TEXT PRIMARY KEY, device_id TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL, counter INTEGER NOT NULL,
+     created_at TEXT NOT NULL)`,
 ];
 
 interface DeviceRow {
@@ -99,7 +105,7 @@ function bearer(req: IncomingMessage): string | null {
   return protocols.find((p) => p.startsWith('bearer.'))?.slice('bearer.'.length) || null;
 }
 
-function toDevice(row: DeviceRow): Device {
+function toDevice(row: DeviceRow, passkey = false): Device {
   return {
     id: row.id,
     name: row.name,
@@ -110,6 +116,7 @@ function toDevice(row: DeviceRow): Device {
     level: row.level,
     state: row.state,
     host: row.via ?? undefined,
+    passkey,
   };
 }
 
@@ -138,6 +145,7 @@ export class AuthService implements Auth {
   #pairingMisses = new Map<string, number>();
   #challenges = new Map<string, { deviceId: string; expires: number }>(); // nonce -> device
   #deviceTokens = new Map<string, { deviceId: string; expires: number }>(); // token hash -> device
+  #passkeys = new Challenges();
 
   constructor(ctx: Context, services: Services) {
     this.#ctx = ctx;
@@ -253,7 +261,7 @@ export class AuthService implements Auth {
   createDevice(
     name: string,
     kind: Device['kind'],
-    key: { publicKey: string; appOrigin?: string | null; via?: string | null },
+    key: { publicKey: string; appOrigin?: string | null; via?: string | null; level?: DeviceLevel },
     active = false,
   ): Device {
     const now = new Date().toISOString();
@@ -268,7 +276,7 @@ export class AuthService implements Auth {
       public_key: key.publicKey,
       app_origin: cleanOrigin(key.appOrigin),
       via: key.via ?? null,
-      level: active ? 'control' : 'prompts',
+      level: key.level ?? (active ? 'control' : 'prompts'),
       state: active ? 'active' : 'pending',
     };
     this.#insert(row);
@@ -445,20 +453,113 @@ export class AuthService implements Auth {
     }
     const row = this.#row(challenge.deviceId);
     if (!row?.public_key || row.state !== 'active') throw new HttpError(401, 'device not active');
-    const ok =
-      typeof signature === 'string' &&
-      verify(
-        'sha256',
-        Buffer.from(challengeMessage(this.#services.group.hostId, nonce as string)),
-        { key: createPublicKey({ key: JSON.parse(row.public_key), format: 'jwk' }), dsaEncoding: 'ieee-p1363' },
-        Buffer.from(signature, 'base64url'),
-      );
-    if (!ok) throw new HttpError(401, 'bad signature');
+    if (!this.#signedByDevice(row, nonce as string, signature)) throw new HttpError(401, 'bad signature');
     const token = newSecret();
     const expires = Date.now() + DEVICE_TOKEN_TTL_MS;
     for (const [h, t] of this.#deviceTokens) if (t.expires < Date.now()) this.#deviceTokens.delete(h);
     this.#deviceTokens.set(sha256(token), { deviceId: row.id, expires });
     return { token, expiresAt: new Date(expires).toISOString() };
+  }
+
+  #hasPasskey(deviceId: string): boolean {
+    return !!this.#db.prepare('SELECT 1 FROM passkeys WHERE device_id = ?').get(deviceId);
+  }
+
+  #relyingParty(origin: string | undefined): RelyingParty {
+    return relyingParty(origin, this.#ctx.port, publicUrl(this.#services.config.get()));
+  }
+
+  #activeRow(id: string): DeviceRow {
+    const row = this.#row(id);
+    if (!row?.public_key || row.state !== 'active') throw new HttpError(401, 'device not active');
+    return row;
+  }
+
+  /** What `navigator.credentials.create()` needs, for the signed-in device `deviceId`. */
+  passkeyRegisterOptions(deviceId: string, origin: string | undefined): PasskeyOptions {
+    const row = this.#activeRow(deviceId);
+    const { rpId } = this.#relyingParty(origin);
+    const challenge = this.#passkeys.issue(`register:${row.id}`);
+    // The user id is the device's: a second device on the same synced passkey store must not overwrite this one.
+    const hostId = this.#services.group.hostId;
+    return { challenge, rpId, hostId, userId: row.id, userName: `${row.name} · ${machineName()}` };
+  }
+
+  /**
+   * Stores the new passkey; a device has one, so an older one of it stops working. The device key signs the challenge
+   * too: a copied sign-in token alone must not turn into a way back in.
+   */
+  registerPasskey(deviceId: string, origin: string | undefined, body: Record<string, unknown>): void {
+    const row = this.#activeRow(deviceId);
+    const key = verifyRegistration(body, this.#relyingParty(origin), this.#passkeys, deviceId);
+    const { challenge } = JSON.parse(Buffer.from(String(body.clientDataJSON), 'base64url').toString()) as {
+      challenge: string;
+    };
+    if (!this.#signedByDevice(row, challenge, body.deviceSignature)) throw new HttpError(401, 'bad device signature');
+    this.removePasskey(deviceId);
+    this.#db
+      .prepare('INSERT INTO passkeys (id, device_id, public_key, counter, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(key.credentialId, deviceId, key.publicKey, key.counter, new Date().toISOString());
+    this.#ctx.bus.emit({ type: 'devices.changed' });
+  }
+
+  removePasskey(deviceId: string): void {
+    if (Number(this.#db.prepare('DELETE FROM passkeys WHERE device_id = ?').run(deviceId).changes))
+      this.#ctx.bus.emit({ type: 'devices.changed' });
+  }
+
+  passkeyLoginOptions(origin: string | undefined): PasskeyOptions {
+    const { rpId } = this.#relyingParty(origin);
+    return { challenge: this.#passkeys.issue('login'), rpId };
+  }
+
+  /**
+   * Signs in with a passkey: the browser brings a new device key, which takes over the passkey's device (name, kind,
+   * level) as a new row, and the old row is revoked. A device id never changes its key (see `applyGroup`).
+   */
+  passkeyLogin(body: Record<string, unknown>, origin: string | undefined, loopback: boolean, remote = ''): Device {
+    // By address alone: the Origin is the sender's to choose, and only this machine's own ones get any further.
+    return this.#passkeys.limited(remote, () => {
+      const rp = this.#relyingParty(origin);
+      const publicKey = parsePublicKey(body.publicKey);
+      const stored = this.#db
+        .prepare('SELECT device_id, public_key, counter FROM passkeys WHERE id = ?')
+        .get(String(body.id)) as { device_id: string; public_key: string; counter: number } | undefined;
+      if (!stored) throw new HttpError(401, 'unknown or revoked passkey');
+      const counter = verifyAssertion(
+        body,
+        { publicKey: stored.public_key, counter: stored.counter },
+        rp,
+        this.#passkeys,
+      );
+      const old = this.#activeRow(stored.device_id);
+      // `desktop` means the machine's own browser: a passkey used from anywhere else makes an ordinary browser.
+      const kind = old.kind === 'desktop' && !loopback ? 'browser' : old.kind;
+      const device = this.createDevice(
+        old.name,
+        kind,
+        { publicKey, appOrigin: rp.origin, via: old.via, level: old.level },
+        true,
+      );
+      this.#db
+        .prepare('UPDATE passkeys SET device_id = ?, counter = ? WHERE device_id = ?')
+        .run(device.id, counter, old.id);
+      this.deleteDevice(old.id);
+      return { ...device, passkey: true };
+    });
+  }
+
+  /** True when `signature` is the device key's over this host's challenge message for `nonce`. */
+  #signedByDevice(row: DeviceRow, nonce: string, signature: unknown): boolean {
+    return (
+      typeof signature === 'string' &&
+      verify(
+        'sha256',
+        Buffer.from(challengeMessage(this.#services.group.hostId, nonce)),
+        { key: createPublicKey({ key: JSON.parse(row.public_key!), format: 'jwk' }), dsaEncoding: 'ieee-p1363' },
+        Buffer.from(signature, 'base64url'),
+      )
+    );
   }
 
   /**
@@ -515,7 +616,7 @@ export class AuthService implements Auth {
   #changed(id: string): Device | undefined {
     const row = this.#row(id);
     this.#ctx.bus.emit({ type: 'devices.changed' });
-    return row && toDevice(row);
+    return row && toDevice(row, this.#hasPasskey(id));
   }
 
   /** Devices from before key sign-in (cookie, no key) are dropped: a browser signs in once with the token and gets a key. */
@@ -528,7 +629,7 @@ export class AuthService implements Auth {
 
   devices(): Device[] {
     const rows = this.#db.prepare('SELECT * FROM devices ORDER BY paired_at').all() as unknown as DeviceRow[];
-    return rows.map(toDevice);
+    return rows.map((row) => toDevice(row, this.#hasPasskey(row.id)));
   }
 
   renameDevice(id: string, name: string): Device | undefined {
@@ -545,6 +646,8 @@ export class AuthService implements Auth {
 
   #drop(id: string): boolean {
     const deleted = Number(this.#db.prepare('DELETE FROM devices WHERE id = ?').run(id).changes) > 0;
+    // Every revoke ends here (also one synced from another host): no passkey outlives its device.
+    this.#db.prepare('DELETE FROM passkeys WHERE device_id = ?').run(id);
     for (const [h, t] of this.#deviceTokens) if (t.deviceId === id) this.#deviceTokens.delete(h);
     closeDeviceSockets(id);
     this.#services.notify?.forgetDevice(id);
