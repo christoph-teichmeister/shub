@@ -58,7 +58,17 @@ const tokens = new Map<string, { value: string; expires: number }>();
 const signingIn = new Map<string, Promise<string>>();
 
 export const machines = (): Promise<Machine[]> =>
-  (all ??= tx<Machine[]>('readonly', (s) => s.getAll()).catch(() => []));
+  (all ??= tx<Machine[]>('readonly', (s) => s.getAll())
+    .then((list) => {
+      if (list.length) keepStorage();
+      return list;
+    })
+    .catch(() => []));
+
+/** Asks the browser not to evict the storage that holds the keys; it may refuse, and not every browser can be asked. */
+function keepStorage(): void {
+  void navigator.storage?.persist?.().catch(() => {});
+}
 const find = async (origin: string) => (await machines()).find((m) => m.origin === origin);
 
 /** The machine the app shows; this page's own one unless another was picked and is still paired. */
