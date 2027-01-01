@@ -29,4 +29,14 @@ test('persistent storage is asked for once a device key exists, and only if the 
   set('navigator', {});
   await forgetDevice('https://other.test');
   assert.equal((await machines()).length, 1);
+
+  await forgetDevice('https://other.test');
+  set('indexedDB', {
+    open: () => {
+      throw new Error('read failed');
+    },
+  });
+  assert.equal((await machines()).length, 0);
+  set('indexedDB', { open: () => done(db) });
+  assert.equal((await machines()).length, 1); // the failure was not cached
 });

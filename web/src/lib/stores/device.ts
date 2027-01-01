@@ -63,7 +63,10 @@ export const machines = (): Promise<Machine[]> =>
       if (list.length) keepStorage();
       return list;
     })
-    .catch(() => []));
+    .catch(() => {
+      all = undefined; // a failed read says nothing about the keys: the next call reads again
+      return [];
+    }));
 
 /** Asks the browser not to evict the storage that holds the keys; it may refuse, and not every browser can be asked. */
 function keepStorage(): void {
