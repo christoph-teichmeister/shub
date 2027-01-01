@@ -1016,5 +1016,17 @@ test('no Claude of a bot starts or resumes on a machine its bot.json does not na
   const launched = launches.length;
   assert.throws(() => svc.resume(id, 'chris'), /Hal runs on not-/);
   await assert.rejects(svc.start({ kind: 'claude', projectId: 'p1' }, 'chris', true, 'hal'), /runs on/);
+  const chat = svc.get(id)!.claudeSessionId!;
+  const fork = { kind: 'claude', projectId: 'p1', resumeClaudeSessionId: chat, fork: true } as const;
+  await assert.rejects(svc.start(fork, 'chris', true), /runs on/);
   assert.equal(launches.length, launched);
+
+  // A chat that is up when bot.json gets another machine's name goes to sleep once idle.
+  write();
+  svc.resume(id, 'chris');
+  svc.started(id);
+  svc.setStatus(id, 'your-turn', null);
+  write(`not-${hostname()}`);
+  await svc.reconcile(Date.now() + 3600_000);
+  assert.equal(svc.get(id)!.status, 'paused');
 });

@@ -267,7 +267,7 @@ export function parsePlan(out: string, config: JobsConfig): { jobs: Job[]; asks:
  * are no problem.
  */
 export function jobProblems(bot: BotFolder, state: JobsState, hasProject: boolean): { text: string; note: string }[] {
-  if (!state.on) return [];
+  if (!state.on || otherMachine(bot)) return [];
   let config: JobsConfig | null;
   try {
     config = readJobs(bot);
@@ -643,6 +643,8 @@ export class Jobs {
   async dryRun(bot: BotFolder, bots: BotFolder[], now = new Date()) {
     const config = readJobs(bot);
     if (!config) throw new Error('this bot has no jobs.json');
+    const away = [bot, config].find(otherMachine);
+    if (away) throw new Error(`these jobs run on ${away.host} only`);
     const out = await command(config.plan, bot.dir, { SHUB_DRY_RUN: '1' });
     if (out === null) throw new Error('the planner failed, see the log of shub');
     const plan = parsePlan(out, config);

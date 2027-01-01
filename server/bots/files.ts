@@ -40,7 +40,7 @@ export interface BotHeartbeat {
 }
 
 /** For `host` in bot.json and in jobs.json. */
-export const otherMachine = ({ host }: { host?: string }): boolean => !!host && host !== hostname();
+export const otherMachine = ({ host }: { host?: string }): boolean => !!host?.trim() && host.trim() !== hostname();
 
 export const COLOR = /^#[0-9a-f]{6}$/i;
 
@@ -104,7 +104,8 @@ export function readBot(dir: string, slug: string): BotFolder | null {
       project,
       hours: parseHours(hours) ?? DEFAULT_BOT_HOURS,
       ...(typeof avatar === 'string' && { avatar }),
-      ...(typeof host === 'string' && host.trim() && { host }),
+      // Anything but a name pins it to no machine, not to all of them.
+      ...(host !== undefined && String(host).trim() && { host: String(host).trim() }),
       ...(typeof color === 'string' && COLOR.test(color) && { color }),
       ...(parseHeartbeat(heartbeat) && { heartbeat: parseHeartbeat(heartbeat) }),
       ...(Array.isArray(readFolders) && { readFolders: readFolders.filter((f) => typeof f === 'string') }),

@@ -406,4 +406,7 @@ test('a host in bot.json keeps the jobs off every other machine', async () => {
   await jobs.tick([bot], at(0));
   assert.equal(started.length, 0);
   assert.equal(readJobsState(stateDir, bot.slug).plannedAt, undefined);
+  await assert.rejects(jobs.dryRun(bot, [bot], at(0)), /run on not-/);
+  await jobs.tick([{ ...bot, host: hostname() }], at(0));
+  assert.notEqual(readJobsState(stateDir, bot.slug).plannedAt, undefined);
 });

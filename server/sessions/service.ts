@@ -378,7 +378,13 @@ export class SessionsService implements Sessions {
         : undefined;
     if (!bot && item?.bot && readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), item.bot))
       bot = item.bot;
-    if (bot) this.#refuseElsewhere(bot);
+    // A fork is a chat of that bot too.
+    const source =
+      bot ??
+      (resumeId &&
+        (remoteSessions(this.#services.group).find((r) => r.claudeSessionId === resumeId)?.bot ??
+          this.list().find((s) => s.claudeSessionId === resumeId && s.bot)?.bot));
+    if (source) this.#refuseElsewhere(source);
     // The same for the row a conversation left behind when it moved away: it comes back, instead of a second one.
     const mine =
       item &&
@@ -505,10 +511,10 @@ export class SessionsService implements Sessions {
     return row.bot ? readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), row.bot) : null;
   }
 
-  /** 423 for a bot whose bot.json names another machine: no Claude of it starts here. */
+  /** For a bot whose bot.json names another machine: no Claude of it starts here. Not 423, which offers a fork. */
   #refuseElsewhere(slug: string): void {
     const bot = readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), slug);
-    if (bot && otherMachine(bot)) throw new HttpError(423, `${bot.name} runs on ${bot.host}`);
+    if (bot && otherMachine(bot)) throw new HttpError(421, `${bot.name} runs on ${bot.host}`);
   }
 
   /** The bot's appended system prompt, and a hash of it without the memory, which changes all the time. */
@@ -661,7 +667,7 @@ export class SessionsService implements Sessions {
     if (!this.#quiet(row, at, REFRESH_QUIET_MS)) return;
     try {
       const bot = this.#bot(row);
-      if (!bot || otherMachine(bot)) return;
+      if (!bot) return;
       const { stamp, stampFile } = this.#botSystemPrompt(row, bot);
       if (existsSync(stampFile) && readFileSync(stampFile, 'utf8') === stamp) return;
       const transcript = row.claude_session_id ? findTranscript(row.claude_session_id, row.cwd) : null;
@@ -1165,7 +1171,7 @@ export class SessionsService implements Sessions {
         const status = err instanceof HttpError ? err.status : 0;
         // 409: its tmux is still running; 503: claude is missing right after boot. Neither may end the session.
         if (status === 409) this.setStatus(id, 'your-turn', null);
-        else if (status === 503 || status === 423) this.setStatus(id, 'paused', null);
+        else if (status === 503 || status === 421 || status === 423) this.setStatus(id, 'paused', null);
         else this.#end(this.#row(id)!);
       }
     }
@@ -1528,8 +1534,14 @@ export class SessionsService implements Sessions {
       }
       // Only the bot's newest session: an older one is on its way out (fresh start).
       if (row.bot && running.has(tmuxName(row.id)) && rows.findLast((r) => r.bot === row.bot) === row) {
-        this.#compactBot(row, at);
-        this.#refreshBot(row, at);
+        const bot = this.#bot(row);
+        if (bot && otherMachine(bot)) {
+          // bot.json got another machine's name while the chat was up: it goes to sleep once it is idle.
+          if (this.#quiet(row, at, REFRESH_QUIET_MS)) this.pause(row.id, 'shub:bots', false);
+        } else {
+          this.#compactBot(row, at);
+          this.#refreshBot(row, at);
+        }
       }
       if (row.status === 'waiting' && row.wait_check) void this.checkWait(row.id);
       // Esc in the terminal fires no hook either: without this the chat's typing dots run forever.

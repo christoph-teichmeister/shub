@@ -99,7 +99,7 @@ export function create(
   /** Before anything that types into or starts the chat of a bot that belongs to another machine. */
   function refuseElsewhere(slug: string): void {
     const found = bot(slug);
-    if (otherMachine(found)) throw new HttpError(423, `${found.name} runs on ${found.host}`);
+    if (otherMachine(found)) throw new HttpError(421, `${found.name} runs on ${found.host}`);
   }
 
   /** The newer chat of the bot on another host, if there is one: then that is its chat, not ours. */
