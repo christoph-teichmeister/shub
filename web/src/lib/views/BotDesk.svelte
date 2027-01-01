@@ -27,6 +27,8 @@
   let { slug, onchat }: { slug: string; onchat?: () => void } = $props();
 
   const bot = $derived(app.bots.find((b) => b.slug === slug));
+  /** Its chat is on another machine: whatever would be typed into it is off. */
+  const away = $derived(!!bot?.runsOn);
   // What the bot's sessions started: earlier ones count too, their crew keeps running after they are closed.
   const crew = $derived.by(() => {
     const own = [...(bot?.sessionIds ?? []), ...app.sessions.filter((s) => s.bot === slug).map((s) => s.id)];
@@ -220,7 +222,9 @@
               {#if a.from === 'run'}
                 <Button size="sm" disabled={sending} onclick={() => settle(a.key)}>Done</Button>
               {/if}
-              <Button size="sm" variant="ghost" disabled={sending} onclick={() => explainAsk(a.key)}>Explain</Button>
+              <Button size="sm" variant="ghost" disabled={sending || away} onclick={() => explainAsk(a.key)}
+                >Explain</Button
+              >
             </div>
           </article>
         {/each}
@@ -235,11 +239,16 @@
                 <Button
                   size="sm"
                   variant={answered[d.question] === choice ? 'primary' : 'secondary'}
-                  disabled={sending || d.question in answered}
+                  disabled={sending || away || d.question in answered}
                   onclick={() => answer(d.question, choice)}>{choice}</Button
                 >
               {/each}
-              <Button size="sm" variant="ghost" disabled={sending} onclick={() => explain({ question: d.question })}>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={sending || away}
+                onclick={() => explain({ question: d.question })}
+              >
                 Explain
               </Button>
             </div>
@@ -252,7 +261,7 @@
                   autocomplete="off"
                   bind:value={drafts[d.question]}
                 />
-                <Button type="submit" size="sm" disabled={sending || !drafts[d.question]?.trim()}>Send</Button>
+                <Button type="submit" size="sm" disabled={sending || away || !drafts[d.question]?.trim()}>Send</Button>
               </form>
             {/if}
           </article>
@@ -277,7 +286,10 @@
                   Bring back
                 </Button>
               {:else}
-                <Button size="sm" disabled={sending || done[t.text]} onclick={() => finish(t.text, t.mine)}>Done</Button
+                <Button
+                  size="sm"
+                  disabled={sending || done[t.text] || (away && !t.mine)}
+                  onclick={() => finish(t.text, t.mine)}>Done</Button
                 >
                 <Button
                   size="sm"
@@ -289,7 +301,7 @@
               {#if t.mine}
                 <span class="muted">Yours</span>
               {:else}
-                <Button size="sm" variant="ghost" disabled={sending} onclick={() => explain({ todo: t.text })}>
+                <Button size="sm" variant="ghost" disabled={sending || away} onclick={() => explain({ todo: t.text })}>
                   Explain
                 </Button>
               {/if}
@@ -329,7 +341,9 @@
 {#if bot}
   <div class="runs">
     {#each Object.entries(DESK_RUNS) as [id, r] (id)}
-      <Button size={ui.phone ? 'md' : 'sm'} disabled={running} onclick={() => run(id as DeskRun)}>{r.label}</Button>
+      <Button size={ui.phone ? 'md' : 'sm'} disabled={running || away} onclick={() => run(id as DeskRun)}
+        >{r.label}</Button
+      >
     {/each}
   </div>
 {/if}

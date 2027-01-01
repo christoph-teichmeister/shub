@@ -22,10 +22,10 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { uptime, hostname } from 'node:os';
+import { uptime } from 'node:os';
 import { join, resolve } from 'node:path';
 import { signal, type JobResult, type JobSpec } from './job-run.ts';
-import { inHours, type BotFolder } from './files.ts';
+import { inHours, otherMachine, type BotFolder } from './files.ts';
 
 export const JOBS_EVERY_MS = 2 * 60_000;
 const PLAN_EVERY_MS = 10 * 60_000;
@@ -203,8 +203,6 @@ export function readJobs(bot: BotFolder): JobsConfig | null {
   return { plan: raw.plan, host: text(raw.host), gate: text(raw.gate), actions };
 }
 
-export const otherMachine = (c: JobsConfig): boolean => !!c.host && c.host !== hostname();
-
 /** What switching on agrees to: jobs.json and everything under jobs/ and checks/. */
 export function pin(botDir: string): string {
   const hash = createHash('sha256');
@@ -269,7 +267,7 @@ export function parsePlan(out: string, config: JobsConfig): { jobs: Job[]; asks:
  * are no problem.
  */
 export function jobProblems(bot: BotFolder, state: JobsState, hasProject: boolean): { text: string; note: string }[] {
-  if (!state.on) return [];
+  if (!state.on || otherMachine(bot)) return [];
   let config: JobsConfig | null;
   try {
     config = readJobs(bot);
@@ -452,7 +450,7 @@ export class Jobs {
     await this.#brake(bot);
     state = readJobsState(stateDir, bot.slug);
     const cwd = this.#host.projectPath(bot);
-    if (!open || !cwd || !state.on) return;
+    if (!open || !cwd || !state.on || otherMachine(bot)) return;
     // Before anything of jobs.json runs: only what the user switched on.
     if (state.on !== pin(bot.dir)) {
       if (state.pinTold) return;
@@ -645,6 +643,8 @@ export class Jobs {
   async dryRun(bot: BotFolder, bots: BotFolder[], now = new Date()) {
     const config = readJobs(bot);
     if (!config) throw new Error('this bot has no jobs.json');
+    const away = [bot, config].find(otherMachine);
+    if (away) throw new Error(`these jobs run on ${away.host} only`);
     const out = await command(config.plan, bot.dir, { SHUB_DRY_RUN: '1' });
     if (out === null) throw new Error('the planner failed, see the log of shub');
     const plan = parsePlan(out, config);

@@ -1,9 +1,9 @@
-import type { BotDesk } from '../../shared/api.ts';
+import type { Bot, BotDesk } from '../../shared/api.ts';
 import { DESK_RUNS, deskRunLabel } from '../../shared/chat.ts';
 import { botMessage, takeBotMessage } from '../../shared/chat.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { ROUTES, type Session, type SessionStatus } from '../../shared/api.ts';
@@ -421,4 +421,29 @@ test("a bot's chat may tell another bot, labelled by the server; no other sessio
   await assert.rejects(post(ROUTES.botTell, 'cy', 'ada-chat', { text: 'x' }), /none from the user/);
   write([...Array(20).fill(botMessage('Ada', 'ping')), 'go on']);
   await post(ROUTES.botTell, 'cy', 'ada-chat', { text: 'x' });
+});
+
+test('a bot whose host names another machine is shown as such and nothing of it starts', async () => {
+  mkdirSync(join(root, 'bots', 'eve'), { recursive: true });
+  const write = (host: string) =>
+    writeFileSync(join(root, 'bots', 'eve', 'bot.json'), JSON.stringify({ name: 'Eve', project: 'demo', host }));
+  write(`not-${hostname()}`);
+  const started = sessions.length;
+  const req = (route: string, body?: object) => {
+    const [method, path] = route.replace(':slug', 'eve').split(' ');
+    const found = router.match(method, path)!;
+    const caller = { kind: 'user', id: 'user', rights: ['read'] };
+    return found.route.handler(
+      { caller, params: found.params, json: async () => body } as never,
+      undefined as never,
+    ) as any;
+  };
+  await assert.rejects(async () => req(ROUTES.botWake), /Eve runs on not-/);
+  await assert.rejects(async () => req(ROUTES.botTell, { message: 'hi' }), /runs on/);
+  await assert.rejects(async () => req(ROUTES.botFresh), /runs on/);
+  assert.equal(sessions.length, started);
+  const listed = async () => ((await req(ROUTES.bots)) as Bot[]).find((b) => b.slug === 'eve')!;
+  assert.equal((await listed()).runsOn, `not-${hostname()}`);
+  write(hostname());
+  assert.equal((await listed()).runsOn, undefined);
 });

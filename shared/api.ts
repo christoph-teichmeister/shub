@@ -376,6 +376,8 @@ export interface Bot {
   decisions: number;
   /** Another host has a newer chat of this bot: that is its one chat, to be taken over here. */
   elsewhere?: { claudeSessionId: string; host: string };
+  /** bot.json's `host` names another machine: heartbeat, chat and jobs run only there. */
+  runsOn?: string;
   /** Every session that was ever this bot's, closed ones too: what they started is its crew. */
   sessionIds?: string[];
 }

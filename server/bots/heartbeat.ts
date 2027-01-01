@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { botMemory, botRole, inHours, readFolders, type BotFolder } from './files.ts';
+import { botMemory, botRole, inHours, otherMachine, readFolders, type BotFolder } from './files.ts';
 import { readDesk, USER_TODOS } from './desk.ts';
 import { WRITABLE_DIRS, WRITABLE_FILE } from './guard.ts';
 
@@ -290,7 +290,7 @@ export class Heartbeat {
   async beat(bot: BotFolder, now = new Date()): Promise<void> {
     const heartbeat = bot.heartbeat;
     const cwd = this.#host.projectPath(bot);
-    if (!cwd || this.#busy.has(bot.slug)) return;
+    if (!cwd || otherMachine(bot) || this.#busy.has(bot.slug)) return;
     const { stateDir } = this.#host;
     const day = now.toDateString();
     const spent = (state: HeartbeatState) => (state.day === day ? state.wakes : 0);

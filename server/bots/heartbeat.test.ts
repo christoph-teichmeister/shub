@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { BotFolder } from './files.ts';
@@ -201,4 +201,17 @@ test('a line is news only when its key is: the text after a tab may change', asy
   lines = ['mail:1\tother words', 'mail:2\tpreview'];
   await heartbeat.beat(bot, noon);
   assert.match(prompts[0], /^mail:2\tpreview$/m);
+});
+
+test('a bot whose host names another machine runs no check and no run', async () => {
+  let checks = 0;
+  const heartbeat = new Heartbeat(
+    { stateDir: join(root, 'state-host'), projectPath: () => root, changed: () => assert.fail('told') },
+    async () => assert.fail('ran'),
+    async () => (checks++, ['one']),
+  );
+  await heartbeat.beat({ ...bot, host: `not-${hostname()}` }, noon);
+  assert.equal(checks, 0);
+  await heartbeat.beat({ ...bot, host: hostname() }, noon);
+  assert.equal(checks, 1);
 });
