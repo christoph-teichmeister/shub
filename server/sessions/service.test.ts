@@ -1004,7 +1004,7 @@ test('only a bot chat has SHUB_BOT, not the sessions it starts', async () => {
   assert.doesNotMatch(env(child.id), /SHUB_BOT/);
 });
 
-test('no Claude of a bot starts or resumes on a machine its bot.json does not name', async () => {
+test('no Claude of a bot starts or resumes on a machine its bot.json does not name', async (t) => {
   const dir = join(ctx.paths.configDir, 'bots', 'hal');
   mkdirSync(dir, { recursive: true });
   const write = (host?: string) =>
@@ -1025,8 +1025,19 @@ test('no Claude of a bot starts or resumes on a machine its bot.json does not na
   write();
   svc.resume(id, 'chris');
   svc.started(id);
-  svc.setStatus(id, 'your-turn', null);
+  svc.setStatus(id, 'your-turn', null, null, 0, 0, ['A', 'B']);
   write(`not-${hostname()}`);
   await svc.reconcile(Date.now() + 3600_000);
+  assert.equal(svc.get(id)!.status, 'paused');
+
+  // A restore (after a reboot) leaves it asleep instead of ending it.
+  write();
+  svc.resume(id, 'chris');
+  svc.tmux.kill(tmuxName(id));
+  svc.startup();
+  write(`not-${hostname()}`);
+  t.mock.method(console, 'error', () => {});
+  svc.restore([id], 'chris');
+  await waitFor(() => svc.get(id)!.status !== 'starting', 'restore');
   assert.equal(svc.get(id)!.status, 'paused');
 });

@@ -1536,8 +1536,10 @@ export class SessionsService implements Sessions {
       if (row.bot && running.has(tmuxName(row.id)) && rows.findLast((r) => r.bot === row.bot) === row) {
         const bot = this.#bot(row);
         if (bot && otherMachine(bot)) {
-          // bot.json got another machine's name while the chat was up: it goes to sleep once it is idle.
-          if (this.#quiet(row, at, REFRESH_QUIET_MS)) this.pause(row.id, 'shub:bots', false);
+          // bot.json got another machine's name while the chat was up: it goes to sleep once it is idle. Offered
+          // commands and choices do not hold it up: answering them would feed it here.
+          if (this.#quiet({ ...row, pending_commands: null, pending_choices: null }, at, REFRESH_QUIET_MS))
+            this.pause(row.id, 'shub:bots', false);
         } else {
           this.#compactBot(row, at);
           this.#refreshBot(row, at);

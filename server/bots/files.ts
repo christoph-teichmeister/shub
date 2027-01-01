@@ -105,7 +105,7 @@ export function readBot(dir: string, slug: string): BotFolder | null {
       hours: parseHours(hours) ?? DEFAULT_BOT_HOURS,
       ...(typeof avatar === 'string' && { avatar }),
       // Anything but a name pins it to no machine, not to all of them.
-      ...(host !== undefined && String(host).trim() && { host: String(host).trim() }),
+      ...(host != null && String(host).trim() && { host: String(host).trim() }),
       ...(typeof color === 'string' && COLOR.test(color) && { color }),
       ...(parseHeartbeat(heartbeat) && { heartbeat: parseHeartbeat(heartbeat) }),
       ...(Array.isArray(readFolders) && { readFolders: readFolders.filter((f) => typeof f === 'string') }),
