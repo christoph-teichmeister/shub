@@ -186,6 +186,8 @@ export interface Notify {
 /** server/docker: Engine API over the unix socket. */
 export interface Docker {
   containersFor(cwd: string): Promise<ServiceContainer[]>;
+  /** Folders of the Compose projects that have containers, stopped ones included. */
+  workingDirs(): Promise<string[]>;
 }
 
 /** server/plugins: installed plugins under <configDir>/plugins. */

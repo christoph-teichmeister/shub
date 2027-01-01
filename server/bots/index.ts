@@ -10,6 +10,8 @@ import { botMessage, DESK_RUNS, isSilent, type DeskRun } from '../../shared/chat
 import { stripInline } from '../../shared/inline.ts';
 import { chatBefore, chatSince, lastSaid } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
+import { childRows, forgetChild } from '../projects/children.ts';
+import { sweepWorktrees } from '../projects/sweep.ts';
 import { botElsewhere, saidAt } from '../group/transcripts.ts';
 import type { ShubModule } from '../module.ts';
 import type { Services } from '../services.ts';
@@ -653,6 +655,32 @@ export function create(
     writeJobsState(ctx.paths.stateDir, slug, state);
     changed();
   }
+  let sweeping = false;
+  /** Removes the orphaned, merged worktrees of the bots' projects (server/projects/sweep.ts). */
+  async function sweep(): Promise<void> {
+    if (sweeping) return;
+    sweeping = true;
+    try {
+      const { projects } = services.config.get();
+      const ofBots = new Set(listBots(dir()).flatMap((b) => botProject(b, projects) ?? []));
+      const removed = await sweepWorktrees({
+        projects: [...ofBots],
+        keep: projects.map((p) => p.path),
+        sessions: () => services.sessions.list(),
+        children: () => childRows(services.state),
+        containerDirs: () => services.docker.workingDirs(),
+      });
+      for (const path of removed) {
+        forgetChild(services.state, path);
+        console.log(`shub: removed the merged worktree ${path}`);
+      }
+      if (removed.length) ctx.bus.emit({ type: 'worktrees.changed' });
+    } catch (err) {
+      console.error('shub: worktree cleanup', err);
+    } finally {
+      sweeping = false;
+    }
+  }
   let timers: NodeJS.Timeout[] = [];
 
   return {
@@ -665,6 +693,9 @@ export function create(
           setInterval(beat, HEARTBEAT_EVERY_MS),
           setTimeout(work, 60_000),
           setInterval(work, JOBS_EVERY_MS),
+          // Late enough that restored sessions are back in their folders.
+          setTimeout(() => void sweep(), 5 * 60_000),
+          setInterval(() => void sweep(), 60 * 60_000),
         ];
         for (const t of timers) t.unref();
       },
