@@ -518,7 +518,8 @@ export class AuthService implements Auth {
    * level) as a new row, and the old row is revoked. A device id never changes its key (see `applyGroup`).
    */
   passkeyLogin(body: Record<string, unknown>, origin: string | undefined, loopback: boolean, remote = ''): Device {
-    return this.#passkeys.limited(`${remote}|${origin ?? ''}`.slice(0, 300), () => {
+    // By address alone: the Origin is the sender's to choose, and only this machine's own ones get any further.
+    return this.#passkeys.limited(remote, () => {
       const rp = this.#relyingParty(origin);
       const publicKey = parsePublicKey(body.publicKey);
       const stored = this.#db
