@@ -119,11 +119,23 @@ async function post<T>(origin: string, route: string, body: unknown): Promise<{ 
   return { status: res.status, data: (await res.json().catch(() => ({}))) as T };
 }
 
-const b64url = (buf: ArrayBuffer) =>
+export const b64url = (buf: ArrayBuffer) =>
   btoa(String.fromCharCode(...new Uint8Array(buf)))
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/, '');
+
+async function signChallenge(keys: CryptoKeyPair, hostId: string, nonce: string): Promise<string> {
+  const message = new TextEncoder().encode(challengeMessage(hostId, nonce));
+  return b64url(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, message));
+}
+
+/** This device's key for its own machine over `challenge`: the proof a passkey registration needs besides the token. */
+export async function signWithDevice(hostId: string, challenge: string): Promise<string> {
+  const machine = await find(here);
+  if (!machine) throw new Error('this browser has no device key');
+  return signChallenge(machine.keys, hostId, challenge);
+}
 
 async function signIn(machine: Machine): Promise<string> {
   const { origin, deviceId, keys } = machine;
@@ -138,15 +150,10 @@ async function signIn(machine: Machine): Promise<string> {
   const { nonce, hostId } = challenge.data;
   if (!hostId || (machine.hostId && machine.hostId !== hostId))
     throw new Error('that is not the machine it was paired with');
-  const raw = await crypto.subtle.sign(
-    { name: 'ECDSA', hash: 'SHA-256' },
-    keys.privateKey,
-    new TextEncoder().encode(challengeMessage(hostId, nonce)),
-  );
   const session = await post<{ token?: string; expiresAt?: string }>(origin, ROUTES.authSession, {
     deviceId,
     nonce,
-    signature: b64url(raw),
+    signature: await signChallenge(keys, hostId, nonce),
   });
   if (!session.data.token || !session.data.expiresAt) throw new Error(`sign-in failed (${session.status})`);
   if (!machine.hostId) await rememberDevice({ ...machine, hostId });

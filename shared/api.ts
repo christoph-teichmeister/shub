@@ -910,6 +910,18 @@ export interface Device {
   state: 'pending' | 'active';
   /** The host that made the pairing code this device redeemed. */
   host?: string;
+  /** A passkey on this host brings this device back after its browser lost the key. */
+  passkey?: boolean;
+}
+
+export interface PasskeyOptions {
+  /** base64url, single use, 5 minutes. */
+  challenge: string;
+  rpId: string;
+  /** Registration only: the device signs challengeMessage(hostId, challenge) too. */
+  hostId?: string;
+  userId?: string;
+  userName?: string;
 }
 
 /**
@@ -919,6 +931,9 @@ export interface Device {
 export const ROUTE_LEVELS: Partial<Record<keyof typeof ROUTES, DeviceLevel>> = {
   logout: 'view',
   deviceDelete: 'view', // any device removes itself; removing another needs a trusted host or a Control phone
+  passkeyRegisterOptions: 'view', // for itself: a passkey brings back the same level, never more
+  passkeyRegister: 'view',
+  passkeyDelete: 'view', // like deviceDelete
   pushSubscribe: 'view',
   pushTest: 'view',
   presence: 'view',
@@ -1082,6 +1097,13 @@ export const ROUTES = {
   deviceApprove: 'POST /api/devices/:id/approve', // { confirm: true } from a phone; trusted host or Control phone -> Device
   deviceDelete: 'DELETE /api/devices/:id',
   rotateToken: 'POST /api/auth/rotate',
+
+  // Passkeys (server/auth/passkey.ts), only at the machine's own address; binary values are base64url.
+  passkeyRegisterOptions: 'POST /api/auth/passkey/register/options', // signed-in device -> PasskeyOptions
+  passkeyRegister: 'POST /api/auth/passkey/register', // { clientDataJSON, authenticatorData, publicKey: SPKI, deviceSignature } -> { ok }
+  passkeyLoginOptions: 'POST /api/auth/passkey/options', // no login -> PasskeyOptions
+  passkeyLogin: 'POST /api/auth/passkey', // { id, clientDataJSON, authenticatorData, signature, publicKey: JWK } -> { device } (active, replaces the passkey's device)
+  passkeyDelete: 'DELETE /api/devices/:id/passkey', // own, else trusted host or Control phone
 
   // Host-to-host sync (server/group/sync.ts): no login, hosts sign a challenge with their key from the group.
   groupChallenge: 'POST /api/group/challenge', // { hostId } -> { nonce, hostId: the answering host }; 403 unless that host is in the group

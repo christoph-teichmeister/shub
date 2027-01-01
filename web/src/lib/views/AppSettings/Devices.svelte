@@ -10,6 +10,7 @@
   import TextField from '../../components/TextField/TextField.svelte';
   import { mmss, when } from '../../format.ts';
   import { api } from '../../stores/api.ts';
+  import { addPasskey, onOwnMachine, passkeysSupported } from '../../stores/passkey.ts';
   import { fleet, removeMachine, renameMachine } from '../../stores/machines.svelte.ts';
   import { app, ui } from '../../stores/state.svelte.ts';
   import { toast, toastError } from '../../stores/toasts.svelte.ts';
@@ -32,6 +33,25 @@
   let now = $state(Date.now());
   let renaming = $state<Device | null>(null);
   let newName = $state('');
+
+  /** A passkey belongs to this page's address, so it is only added while the app shows that machine. */
+  let canAddPasskey = $state(false);
+  if (passkeysSupported()) void onOwnMachine().then((own) => (canAddPasskey = own));
+
+  async function registerPasskey() {
+    try {
+      await addPasskey();
+      toast('Passkey added');
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'NotAllowedError')) toastError(err as Error);
+    }
+    onchange();
+  }
+
+  async function removePasskey(d: Device) {
+    await api('passkeyDelete', { params: { id: d.id } }).then(() => toast(`Passkey of ${d.name} removed`), toastError);
+    onchange();
+  }
 
   const left = $derived(pairing ? Math.max(0, Date.parse(pairing.expiresAt) - now) : 0);
   const countdown = $derived(mmss(left));
@@ -108,7 +128,9 @@
                 ? ' · waiting for approval'
                 : ''}</span
             >
-            <span class="muted small">{d.kind} · seen {when(d.lastSeenAt)} · push {d.push ? 'on' : 'off'}</span>
+            <span class="muted small"
+              >{d.kind} · seen {when(d.lastSeenAt)} · push {d.push ? 'on' : 'off'}{d.passkey ? ' · passkey' : ''}</span
+            >
           </span>
           {#if d.kind !== 'desktop'}
             {#if d.state === 'pending'}
@@ -132,6 +154,11 @@
                   toastError,
                 )}>Test push</Button
             >{/if}
+          {#if d.passkey && (local || d.id === myDevice?.id)}
+            <Button size="sm" onclick={() => removePasskey(d)}>Remove passkey</Button>
+          {:else if !d.passkey && d.id === myDevice?.id && canAddPasskey}
+            <Button size="sm" onclick={registerPasskey}>Add passkey</Button>
+          {/if}
           <Button size="sm" onclick={() => ((newName = d.name), (renaming = d))}>Rename</Button>
           {#if d.id !== myDevice?.id}<Button size="sm" variant="danger" onclick={() => onunpair(d)}
               >{d.state === 'pending' ? 'Reject' : 'Unpair'}</Button
