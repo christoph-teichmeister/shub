@@ -540,6 +540,7 @@ export function create(
     stateDir: ctx.paths.stateDir,
     botsDir: dir,
     projectPath: (b) => botProject(b, services.config.get().projects)?.path ?? null,
+    full: () => services.sessions.full(),
     async start(b, name, run) {
       const project = botProject(b, services.config.get().projects)!;
       // Not a session of the bot: that one is its chat.
@@ -636,6 +637,8 @@ export function create(
       delete state.pinTold;
       delete state.plannedAt;
       delete state.stuck;
+      delete state.fullSince;
+      delete state.fullTold;
     } else if (body.do === 'off') {
       delete state.on;
       // Nobody asks the planner any more: its questions would stay for good.

@@ -146,7 +146,13 @@ export interface JobsState {
   planFails?: number;
   planTold?: boolean;
   pinTold?: boolean;
+  /** Since when a job waits for room on this machine. */
+  fullSince?: number;
+  fullTold?: boolean;
 }
+
+/** A job waiting this long for room is said once: idle crew sessions hold their place until closed. */
+const FULL_TELL_MS = 60 * 60_000;
 
 const stateFile = (stateDir: string, slug: string) => join(stateDir, 'bot-jobs', `${slug}.json`);
 
@@ -326,13 +332,14 @@ export function blocked(
   config: JobsConfig,
   locks: Set<string>,
   now: number,
+  full: string | null = null,
 ): string | null {
   if (state.paused.includes(job.lock)) return 'paused';
   if (state.handled.includes(job.key)) return 'already run for this state';
   if (locks.has(job.lock)) return 'running';
   const max = config.actions[job.action].maxPerDay;
   const today = state.starts.filter((s) => s.action === job.action && s.lock === job.lock && now - s.at < DAY_MS);
-  return max !== undefined && today.length >= max ? `already ${max} runs today` : null;
+  return max !== undefined && today.length >= max ? `already ${max} runs today` : full;
 }
 
 export function jobSpec(
@@ -373,6 +380,8 @@ export interface JobsHost {
   stateDir: string;
   botsDir(): string;
   projectPath(bot: BotFolder): string | null;
+  /** Why this machine takes no further session or job now; null while it does. */
+  full(): string | null;
   /** A shub session that runs `argv` (plus the claude session id); its id. */
   start(bot: BotFolder, name: string, argv: string[]): Promise<string>;
   sessions: {
@@ -450,6 +459,8 @@ export class Jobs {
     await this.#brake(bot);
     state = readJobsState(stateDir, bot.slug);
     const cwd = this.#host.projectPath(bot);
+    // The night, switched off and pinned elsewhere are no waiting time.
+    if (!open || !state.on || otherMachine(bot)) this.#noWait(bot);
     if (!open || !cwd || !state.on || otherMachine(bot)) return;
     // Before anything of jobs.json runs: only what the user switched on.
     if (state.on !== pin(bot.dir)) {
@@ -500,16 +511,28 @@ export class Jobs {
     writeJobsState(stateDir, bot.slug, state);
     this.#tell(bot, state);
     this.#host.changed?.();
-    if (!plan.jobs.length || (config.gate && (await command(config.gate, bot.dir)) === null)) return;
-    for (const job of plan.jobs) await this.#start(bot, bots, config, job, cwd, now);
+    if (plan.jobs.length && config.gate && (await command(config.gate, bot.dir)) === null) return this.#noWait(bot);
+    let waited = false;
+    for (const job of plan.jobs) waited = (await this.#start(bot, bots, config, job, cwd, now)) || waited;
+    if (!waited) this.#noWait(bot);
   }
 
-  async #start(bot: BotFolder, bots: BotFolder[], config: JobsConfig, job: Job, cwd: string, now: Date): Promise<void> {
+  async #start(
+    bot: BotFolder,
+    bots: BotFolder[],
+    config: JobsConfig,
+    job: Job,
+    cwd: string,
+    now: Date,
+  ): Promise<boolean> {
     const { stateDir } = this.#host;
     const running = bots.flatMap((b) => readJobsState(stateDir, b.slug).running);
     const state = readJobsState(stateDir, bot.slug);
     const locks = new Set(running.map((r) => r.lock));
-    if (!state.on || running.length >= MAX_RUNNING || blocked(job, state, config, locks, now.getTime())) return;
+    if (!state.on || running.length >= MAX_RUNNING || blocked(job, state, config, locks, now.getTime())) return false;
+    // Not recorded as started, so the next plan tries it again.
+    const full = this.#host.full();
+    if (full) return this.#waits(bot, state, full, now.getTime());
     const dir = join(stateDir, 'bot-jobs', 'runs');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const base = join(dir, `${bot.slug}-${now.getTime().toString(36)}-${running.length}`);
@@ -539,7 +562,7 @@ export class Jobs {
     }
     const after = readJobsState(stateDir, bot.slug);
     const found = after.running.find((r) => r.base === base);
-    if (!found) return;
+    if (!found) return false;
     if (session) found.session = session;
     else {
       // Never started: free to be tried again.
@@ -548,6 +571,27 @@ export class Jobs {
       after.last = { ...after.last, [action]: { key, lock, outcome: 'failed', at: new Date(at).toISOString() } };
     }
     writeJobsState(stateDir, bot.slug, after);
+    return false;
+  }
+
+  /** No job waits for room any more: the next wait counts from its own start. */
+  #noWait(bot: BotFolder): void {
+    const state = readJobsState(this.#host.stateDir, bot.slug);
+    if (!state.fullSince) return;
+    delete state.fullSince;
+    delete state.fullTold;
+    writeJobsState(this.#host.stateDir, bot.slug, state);
+  }
+
+  /** True: the job waits. */
+  #waits(bot: BotFolder, state: JobsState, full: string, now: number): boolean {
+    if (!state.fullSince) console.log(`shub: jobs of bot ${bot.slug} wait, ${full}`);
+    state.fullSince ??= now;
+    const tell = !state.fullTold && now - state.fullSince >= FULL_TELL_MS;
+    if (tell) state.fullTold = true;
+    writeJobsState(this.#host.stateDir, bot.slug, state);
+    if (tell) this.#host.notify(bot, `Jobs wait: ${full}`);
+    return true;
   }
 
   /** Finished runs, and those whose session is gone without a word. */
@@ -656,7 +700,7 @@ export class Jobs {
         key: j.key,
         lock: j.lock,
         prompt: j.prompt,
-        blocked: blocked(j, state, config, locks, now.getTime()) ?? undefined,
+        blocked: blocked(j, state, config, locks, now.getTime(), this.#host.full()) ?? undefined,
       })),
       asks: plan.asks,
     };

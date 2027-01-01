@@ -68,11 +68,12 @@ const revoked: string[] = [];
 const launches: LaunchSpec[] = [];
 const state = openState(ctx.paths.stateDir);
 let defaultPermissionMode: Config['defaultPermissionMode'] = 'default';
+let sessionLimit: number | undefined;
 const services = {
   state,
   group: new GroupStore(state.db, state.migrate),
   config: {
-    get: () => ({ projects: [project], defaultPermissionMode }) as unknown as Config,
+    get: () => ({ projects: [project], defaultPermissionMode, sessionLimit }) as unknown as Config,
     project: (id: string) => (id === 'p1' ? project : undefined),
   },
   auth: {
@@ -275,6 +276,22 @@ test('a Claude that never reports SessionStart: boot ends on the cap, marked slo
   }
 });
 
+test('sessionLimit refuses a crew session over it, never your own start', async () => {
+  const request = { kind: 'claude', projectId: 'p1' } as const;
+  const open = svc.list().length;
+  assert.equal(svc.full(), null, 'no limit by default');
+  const crew = await svc.start(request, 'session:x');
+  try {
+    sessionLimit = 1;
+    await assert.rejects(svc.start(request, 'session:x'), { status: 429, message: /session limit/ });
+    svc.close((await svc.start(request, 'chris')).id, 'chris');
+  } finally {
+    sessionLimit = undefined;
+    svc.close(crew.id, 'chris');
+  }
+  assert.equal(svc.list().length, open);
+});
+
 test('a session whose process exits is marked exited', async () => {
   svc.sendKeys('p1-2', ['exit', 'Enter']);
   await waitFor(() => !svc.tmux.has(tmuxName('p1-2')), 'tmux session gone');
@@ -283,7 +300,7 @@ test('a session whose process exits is marked exited', async () => {
 });
 
 test('after a reboot: restorable list, global Claude comes up, restore resumes', async () => {
-  const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
+  const s = await svc.start({ kind: 'claude', projectId: 'p1' }, 'session:x');
   assert.equal(s.status, 'new', 'no prompt yet');
   svc.tmux.killServer(); // the test socket's server only
   svc.startup();
@@ -293,6 +310,9 @@ test('after a reboot: restorable list, global Claude comes up, restore resumes',
     svc.restorable().map((r) => r.id),
     [s.id],
   );
+  sessionLimit = 1;
+  assert.equal(svc.full(), null, 'a crew that lost its terminal takes no place');
+  sessionLimit = undefined;
   const second = await svc.start({ kind: 'claude', projectId: 'p1' }, 'chris');
   svc.tmux.kill(tmuxName(second.id));
   svc.tmux.kill(tmuxName(s.id));

@@ -156,6 +156,9 @@ export interface Config {
   trustSessions?: boolean;
   /** Automatic session starts per rolling hour before an approval is needed; local.json. Absent: 5. */
   autoStartLimit?: number;
+  /** Most crew sessions (started by another session) plus bot jobs that run at once on this machine; local.json.
+   *  Absent: no limit. */
+  sessionLimit?: number;
   /** https address the phone reaches shub at (the `tailscale serve` name); local.json. SHUB_PUBLIC_URL wins. */
   publicUrl?: string;
   /** Folder new projects are cloned into (its subfolders, e.g. private / work, are the choices); local.json. */
