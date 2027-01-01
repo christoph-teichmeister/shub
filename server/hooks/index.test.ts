@@ -362,3 +362,41 @@ test('a turn that says only "." is announced as silent and pushes nothing', asyn
     ['push'],
   );
 });
+
+test('a prompt queued while a question dialog is open keeps the question', async () => {
+  const set: unknown[] = [];
+  let open = true;
+  const services = {
+    stats: { hook() {} },
+    sessions: {
+      get: () => ({
+        id: 's1',
+        name: 'Bot',
+        status: 'needs-you',
+        claudeSessionId: null,
+        pendingPermission: { tool: 'AskUserQuestion', summary: 'Which colour?' },
+      }),
+      dialogOpen: () => open,
+      setReported: () => {},
+      setPermissionMode: () => {},
+      nameFromMr: () => {},
+      setStatus: (...args: unknown[]) => set.push(args[1]),
+    },
+    notify: { yourTurn: () => {}, needsYou: () => {} },
+  } as unknown as Services;
+  let handler!: (req: Request) => Promise<unknown>;
+  const router = { add: (_spec: string, h: typeof handler) => (handler = h) } as unknown as Router;
+  create({ bus: { emit() {} } } as unknown as Context, services).module.routes!(router);
+  const prompt = () =>
+    handler({
+      caller: { id: 'session:s1' },
+      params: { event: 'UserPromptSubmit' },
+      json: async () => ({ prompt: 'queued note' }),
+    } as unknown as Request);
+  await prompt();
+  assert.deepEqual(set, []);
+  // Answered with Esc in the terminal: the input box is back, the next prompt clears the card.
+  open = false;
+  await prompt();
+  assert.deepEqual(set, ['working']);
+});
