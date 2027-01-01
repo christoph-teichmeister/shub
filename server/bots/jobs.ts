@@ -459,7 +459,8 @@ export class Jobs {
     await this.#brake(bot);
     state = readJobsState(stateDir, bot.slug);
     const cwd = this.#host.projectPath(bot);
-    if (!open || !state.on) this.#noWait(bot); // the night and switched off are no waiting time
+    // The night, switched off and pinned elsewhere are no waiting time.
+    if (!open || !state.on || otherMachine(bot)) this.#noWait(bot);
     if (!open || !cwd || !state.on || otherMachine(bot)) return;
     // Before anything of jobs.json runs: only what the user switched on.
     if (state.on !== pin(bot.dir)) {
