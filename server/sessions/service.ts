@@ -63,6 +63,7 @@ import {
 import {
   botPrompt,
   botsDir,
+  listBots,
   noteFile,
   otherMachine,
   readBot,
@@ -71,6 +72,7 @@ import {
   type BotFolder,
 } from '../bots/files.ts';
 import { reportsDir } from '../bots/heartbeat.ts';
+import { readJobsState } from '../bots/jobs.ts';
 import { chatSince } from './chat.ts';
 import { claudeDir, encodeCwd, findTranscript, listOldSessions, summarizeTranscript, UUID } from './old.ts';
 import { Tmux } from './tmux.ts';
@@ -336,6 +338,33 @@ export class SessionsService implements Sessions {
     await this.#checkClaude();
   }
 
+  /** Why no further crew session or bot job fits on this machine (local.json `sessionLimit`); null while one does. */
+  full(): string | null {
+    const config = this.#services.config.get();
+    const limit = config.sessionLimit;
+    if (!limit) return null;
+    const crews = (
+      this.#db
+        .prepare(
+          `SELECT id FROM sessions WHERE kind = 'claude' AND bot IS NULL AND started_by LIKE 'session:%'
+           AND status NOT IN ('exited', 'paused')`,
+        )
+        .all() as { id: string }[]
+    ).filter((r) => !this.#restorable.has(r.id)).length; // those lost their terminal, nothing of them runs
+    // Jobs count by their runs, not their sessions: a failed job's terminal stays open after it ended.
+    const jobs = listBots(botsDir(config, this.#ctx.paths.configDir)).flatMap(
+      (b) => readJobsState(this.#ctx.paths.stateDir, b.slug).running,
+    ).length;
+    if (crews + jobs < limit) return null;
+    return `session limit of this machine reached (crew sessions: ${crews}, bot jobs: ${jobs}, sessionLimit in local.json: ${limit})`;
+  }
+
+  /** 429 when a session may not start another one now. */
+  requireRoom(startedBy: string): void {
+    const full = startedBy.startsWith('session:') && this.full();
+    if (full) throw new HttpError(429, `${full}. Close a session or wait, then start again.`);
+  }
+
   /** `bot`: the slug of the bot this session is; `run`: what the terminal runs instead of Claude, with the Claude
    *  session id appended (a bot's job). Only the bots module passes either. */
   async start(
@@ -409,6 +438,7 @@ export class SessionsService implements Sessions {
       if (refused) throw new HttpError(423, refused);
     }
     if (mine) return this.#switchChat(mine, resumeId!, cwd, item!.host, startedBy);
+    if (request.kind === 'claude' && !bot) this.requireRoom(startedBy);
     const fork = !!request.fork;
     const slug = project ? slugify(project.id) : GLOBAL_ID;
     const prefix = request.kind === 'shell' ? `${slug}-sh` : `${slug}-`;

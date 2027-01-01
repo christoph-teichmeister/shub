@@ -51,7 +51,7 @@ function parseStart(body: Partial<StartSessionRequest>): StartSessionRequest {
   return { ...body, projectId: typeof body.projectId === 'string' ? body.projectId : null } as StartSessionRequest;
 }
 
-async function startRoute(
+export async function startRoute(
   sessions: SessionsService,
   services: Services,
   caller: Caller,
@@ -74,6 +74,10 @@ async function startRoute(
     if (!insideWorktree(request.cwd, await listWorktrees(home.path)))
       throw new HttpError(400, `not inside a worktree of ${home.name}: ${request.cwd}`);
   }
+  // Before an approval is asked for something that could not start anyway. A spawned session never starts one and
+  // hears that instead; a resume may only switch a chat that is open already, so start() decides on it.
+  if (request.kind === 'claude' && !request.resumeClaudeSessionId && caller.kind !== 'spawned-session')
+    sessions.requireRoom(caller.id);
   const approval = approvalGate(
     services.permissions,
     caller,
@@ -86,7 +90,21 @@ async function startRoute(
         ? buttonPrompt(button, request.input)
         : (request.prompt ?? (request.resumeClaudeSessionId ? `resume ${request.resumeClaudeSessionId}` : '')),
     }),
-    () => sessions.start(request, caller.id),
+    () =>
+      sessions.start(request, caller.id).catch((err) => {
+        // Approved, then the machine is full: the caller went on waiting, so it and the user hear of it.
+        if (err.status === 429) {
+          const which = (request.name || request.prompt || request.input || '').trim().slice(0, 80);
+          const what = `Approved, but not started${which ? ` ("${which}")` : ''}: ${approval!.summary}. ${err.message}`;
+          services.notify.info('Session not started', what, '/', `session-limit-${approval!.id}`);
+          try {
+            if (caller.id.startsWith('session:')) sessions.tell(caller.id.slice('session:'.length), 'shub', what);
+          } catch (cause) {
+            console.error(`shub: ${caller.id} did not get the refused start`, cause);
+          }
+        }
+        throw err;
+      }),
   );
   if (!approval) return sessions.start(request, caller.id, isUser(caller));
   sendJson(res, 202, { approval });

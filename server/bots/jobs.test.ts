@@ -46,7 +46,7 @@ function makeBot(slug: string, lines: string[] = []): BotFolder {
   return { slug, dir, name: slug, project: 'demo' };
 }
 
-function harness() {
+function harness(full: () => string | null = () => null) {
   const started: { name: string; argv: string[] }[] = [];
   const exists = new Set<string>();
   const notices: string[] = [];
@@ -55,6 +55,7 @@ function harness() {
     stateDir,
     botsDir: () => botsDir,
     projectPath: () => root,
+    full,
     async start(_bot, name, argv) {
       const id = `s${started.push({ name, argv })}`;
       exists.add(id);
@@ -233,6 +234,24 @@ test('off by default; switched on it starts three at once, one per lock, never t
   assert.deepEqual(h.renamed, ['⚠ failed: Job review !2']);
   assert.deepEqual(h.notices, ['Job review !2 failed']);
   assert.ok(!h.exists.has('s1') && h.exists.has('s2'));
+  clear(bot);
+});
+
+test('a full machine starts no job and a later plan tries it again', async () => {
+  const bot = makeBot('full', [job(1)]);
+  let full: string | null = 'session limit of this machine reached';
+  const h = harness(() => full);
+  switchOn(bot);
+  await h.jobs.tick([bot], DAY);
+  assert.equal(h.started.length, 0);
+  assert.equal((await h.jobs.dryRun(bot, [bot], DAY)).jobs[0].blocked, full);
+  assert.deepEqual(h.notices, []);
+  await h.jobs.tick([bot], new Date(DAY.getTime() + 61 * 60_000));
+  await h.jobs.tick([bot], new Date(DAY.getTime() + 122 * 60_000));
+  assert.deepEqual(h.notices, [`Jobs wait: ${full}`]);
+  full = null;
+  await h.jobs.tick([bot], new Date(DAY.getTime() + 183 * 60_000));
+  assert.equal(h.started.length, 1);
   clear(bot);
 });
 

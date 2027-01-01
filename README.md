@@ -200,6 +200,10 @@ nothing is shared.
   store. The update channel and the Settings > Sync switches always go there; put any other key there (e.g.
   `"defaultPermissionMode"`) to make it machine-only. If it cannot be read, shub keeps running on the last good config
   (a copy in `~/.local/state/shub/`, also used at startup), warns in the app and refuses changes until you fix it.
+- `"sessionLimit": 2` in `local.json` caps how many crew sessions (started by another session) plus bot jobs run at
+  once on that machine. A session's start over it is refused with a message, a job waits for a later plan. Your own
+  starts and bot chats are never limited, nor is resuming or restoring a session. A crew session counts until it is
+  closed or paused, also when it only waits. Without the key there is no limit.
 - The systemd unit written by `shub service install` is machine-specific (absolute paths); keep it out of your dotfiles.
 
 Secrets and runtime state live in `~/.local/state/shub/`.

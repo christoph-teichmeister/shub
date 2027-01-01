@@ -93,6 +93,8 @@ export interface Sessions {
   get(id: string): Session | undefined;
   /** Claude conversations of closed sessions: killed with the session, so their last write is no sign of work. */
   closedClaudeIds(): Set<string>;
+  /** Why no further crew session or bot job fits on this machine (local.json `sessionLimit`); null while one does. */
+  full(): string | null;
   /** Permission checks happen before; this just starts. */
   /** byUser: the user (web or CLI) asked, so the app's default permission mode applies. */
   /** `run`: a command the terminal runs instead of Claude (a bot's job), the Claude session id appended. */
