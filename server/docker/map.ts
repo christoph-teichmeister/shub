@@ -19,7 +19,7 @@ export interface EngineStats {
   memory_stats?: { usage?: number; stats?: Record<string, number> };
 }
 
-const WORKING_DIR = 'com.docker.compose.project.working_dir';
+export const WORKING_DIR = 'com.docker.compose.project.working_dir';
 const STATES = new Set(['running', 'exited', 'restarting', 'paused', 'created', 'dead']);
 
 export const normalizeDir = (dir: string): string => dir.replace(/\/+$/, '') || '/';

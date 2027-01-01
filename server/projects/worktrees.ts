@@ -153,7 +153,9 @@ const PRECIOUS = /(^|\/)\.env(\.[^/]+)?$|\.(db|sqlite3?)$/;
  */
 export async function isDirty(path: string, main: string): Promise<boolean> {
   try {
-    const entries = (await git(path, 'status', '--porcelain', '--ignored', '-z')).split('\0').filter(Boolean);
+    const entries = (await git(path, 'status', '--porcelain', '--ignored', '--untracked-files=normal', '-z'))
+      .split('\0')
+      .filter(Boolean);
     return entries.some((e) => {
       if (!e.startsWith('!! ')) return true;
       const file = e.slice(3);

@@ -16,6 +16,7 @@ import {
   type EngineContainer,
   type EngineInspect,
   type EngineStats,
+  WORKING_DIR,
 } from './map.ts';
 
 const FALLBACK_VERSION = 'v1.43';
@@ -87,6 +88,16 @@ export function createClient(socketPath = process.env.DOCKER_SOCKET ?? '/var/run
       );
       return mine.sort((a, b) => a.name.localeCompare(b.name));
     },
+    async workingDirs(): Promise<string[]> {
+      try {
+        const all = await json<EngineContainer[]>('/containers/json?all=true');
+        return all.flatMap((c) => c.Labels?.[WORKING_DIR] ?? []);
+      } catch (err) {
+        // No docker, no access or no daemon: nothing runs that shub could see.
+        if (['ENOENT', 'EACCES', 'ECONNREFUSED'].includes((err as NodeJS.ErrnoException).code ?? '')) return [];
+        throw err;
+      }
+    },
     /** With `cwd` (a session's folder) only a container of that compose project is served; others look nonexistent. */
     async logs(id: string, tail = 200, cwd?: string) {
       if (cwd !== undefined) await this.inspectRaw(id, cwd);
@@ -152,5 +163,5 @@ export function create(_ctx: Context, services: Services): { module: ShubModule;
       });
     },
   };
-  return { module, service: { containersFor: client.containersFor } };
+  return { module, service: { containersFor: client.containersFor, workingDirs: client.workingDirs } };
 }

@@ -33,7 +33,7 @@ import {
   BUSY_MS,
   CHILD_MIGRATIONS,
   childRows,
-  claudeCwds,
+  processCwds,
   forgetChild,
   newestTranscript,
   type ChildRow,
@@ -318,7 +318,7 @@ function projectRoutes(services: Services, router: Router): void {
     const fetch = req.query.get('fetch') === '1';
     const live = services.sessions.list();
     const held = new Set(live.flatMap((s) => (s.claudeSessionId ? [s.claudeSessionId] : [])));
-    const procs = claudeCwds();
+    const procs = processCwds('claude');
     const closed = services.sessions.closedClaudeIds();
     const byProject = new Map<string, ChildRow[]>();
     for (const r of childRows(services.state))

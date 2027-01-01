@@ -182,8 +182,8 @@ export function newestTranscript(
   return best;
 }
 
-/** Working folders of running `claude` processes (Linux /proc; empty elsewhere). */
-export function claudeCwds(): Set<string> {
+/** Working folders of running processes, with `name` only of those called so (Linux /proc; empty elsewhere). */
+export function processCwds(name?: string): Set<string> {
   const cwds = new Set<string>();
   let pids: string[];
   try {
@@ -193,7 +193,8 @@ export function claudeCwds(): Set<string> {
   }
   for (const pid of pids) {
     try {
-      if (readFileSync(`/proc/${pid}/comm`, 'utf8').trim() === 'claude') cwds.add(readlinkSync(`/proc/${pid}/cwd`));
+      if (!name || readFileSync(`/proc/${pid}/comm`, 'utf8').trim() === name)
+        cwds.add(readlinkSync(`/proc/${pid}/cwd`));
     } catch {
       // gone meanwhile, or another user's
     }
