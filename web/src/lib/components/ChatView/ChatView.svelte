@@ -16,6 +16,7 @@
   } from '../../stores/attachments.svelte.ts';
   import Attachments from '../Attachments/Attachments.svelte';
   import { longPress } from '../../longPress.ts';
+  import { focusChatInput } from '../../focusChatInput.ts';
   import { isEmoji, prependChat, takeReactions } from '../../../../../shared/chat.ts';
   import { isQuoted, plain, quoteOf, splitQuotes, unquoted, withQuotes, type Block } from '../../reply.ts';
   import { countWords, readingMs } from '../../typing.ts';
@@ -904,6 +905,7 @@
           <textarea
             id="chat-msg"
             bind:this={composer}
+            {@attach bot && focusChatInput}
             bind:value={text}
             rows="1"
             placeholder="Message to {bot?.name.replace(/ \(.*\)$/, '') ?? 'Claude'}…"

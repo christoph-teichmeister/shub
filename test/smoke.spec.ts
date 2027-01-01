@@ -4434,3 +4434,44 @@ test('emoji shortcodes: popup picks with Enter without sending, a closed one is 
   await expect(field).toHaveValue('ok 👍 🚀');
   expect(errors).toEqual([]);
 });
+
+for (const device of ['desktop', 'phone'] as const) {
+  test.describe(() => {
+    test.use(device === 'phone' ? { hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } } : {});
+    test(`${device}: opening or switching a bot chat puts the cursor in its input with a mouse only`, async ({
+      page,
+    }) => {
+      const bots = ['Ada', 'Mira', 'Zed'].map((name) => ({
+        slug: name.toLowerCase(),
+        name,
+        projectId: 'ai-portal',
+        decisions: 0,
+      }));
+      const awake = bots.slice(0, 2).map((b) => ({
+        ...session,
+        id: `b-${b.slug}`,
+        name: b.name,
+        status: 'your-turn',
+        bot: b.slug,
+      }));
+      await mockApi(page, { '/api/bots': bots, '/api/sessions': awake });
+      await page.route('**/api/sessions/*/messages*', (r) => r.fulfill({ json: [] }));
+      await page.goto('/#/bot/ada');
+      // Zed is asleep: its first-message field counts as the chat input too.
+      for (const name of ['Ada', 'Mira', 'Zed', 'Ada']) {
+        await page.evaluate((hash) => (location.hash = hash), `#/bot/${name.toLowerCase()}`);
+        const input = page.getByRole('textbox', { name: `Message to ${name}` });
+        await expect(input).toBeVisible();
+        if (device === 'desktop') await expect(input).toBeFocused();
+        else await expect(input).not.toBeFocused();
+      }
+      if (device === 'phone') return;
+      await page.keyboard.press('Alt+KeyK');
+      const search = page.getByRole('dialog', { name: 'Search projects and sessions' }).getByRole('combobox');
+      await expect(search).toBeFocused();
+      await page.evaluate(() => (location.hash = '#/bot/mira'));
+      await expect(page.locator('.bot-page').getByLabel('Message to Mira')).toBeVisible();
+      await expect(search).toBeFocused();
+    });
+  });
+}

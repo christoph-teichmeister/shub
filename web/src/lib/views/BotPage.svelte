@@ -19,6 +19,7 @@
   import BotPrompts from '../components/BotPrompts/BotPrompts.svelte';
   import Button from '../components/Button/Button.svelte';
   import ChatView from '../components/ChatView/ChatView.svelte';
+  import { focusChatInput } from '../focusChatInput.ts';
   import ChoiceChip from '../components/ChoiceChip/ChoiceChip.svelte';
   import CommandChip from '../components/CommandChip/CommandChip.svelte';
   import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
@@ -300,6 +301,7 @@
               hideLabel
               placeholder="Message to {bot.name}…"
               bind:value={first}
+              {@attach focusChatInput}
               oninput={(e: Event) => emoji?.input(e)}
               onkeydown={(e: KeyboardEvent) => emoji?.keydown(e)}
               onblur={emoji?.close}
