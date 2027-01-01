@@ -281,6 +281,14 @@ export function create(ctx: Context, services: Services): { module: ShubModule }
             // A link in the prompt names the session but does not pop the Chrome pane open: click the link instead.
             services.sessions.nameFromMr(session.id, prompt);
           }
+          // A prompt queued mid-turn (a bot's message, a finished task) is submitted while a question or permission
+          // dialog still waits: it answers nothing, so the card stays.
+          if (
+            req.params.event === 'UserPromptSubmit' &&
+            services.sessions.get(session.id)?.pendingPermission &&
+            services.sessions.dialogOpen(session.id)
+          )
+            return { ok: true };
           const change = transition(session.status, req.params.event, payload, !!session.waitingFor);
           if (!change) return { ok: true };
           const silent = req.params.event === 'Stop' && isSilent(String(payload.last_assistant_message ?? ''));

@@ -147,6 +147,8 @@ export interface Sessions {
   /** A prompt with an MR/PR link pins it on the tab and names a session shub named after the MR/PR. */
   nameFromMr(id: string, prompt: string): void;
   sendKeys(id: string, keys: string[]): void;
+  /** Whether a question or permission dialog waits for keys in this Claude session. */
+  dialogOpen(id: string): boolean;
   /** Stopped or paused sessions come back; 409 when already running, 423 while another host has the conversation
    *  (`takeOver` takes it from there). */
   resume(id: string, actor: string, takeOver?: boolean): Session;
