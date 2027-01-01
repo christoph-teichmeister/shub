@@ -126,14 +126,17 @@
 
   // Devices stay loaded on every area: the nav and the attention bar show the ones waiting for approval.
   let devices = $state<Device[]>([]);
+  let devicesLoaded = $state(false);
   let unpair = $state<Device | null>(null);
   let approving = $state<Device | null>(null);
 
   const loadDevices = () =>
-    api<Device[]>('devices').then(
-      (list) => (devices = list),
-      () => (devices = []),
-    );
+    api<Device[]>('devices')
+      .then(
+        (list) => (devices = list),
+        () => (devices = []),
+      )
+      .finally(() => (devicesLoaded = true));
 
   // Another device paired, was approved or removed.
   $effect(() => {
@@ -254,6 +257,7 @@
           {:else if a.id === 'breaks'}<Breaks />
           {:else if a.id === 'devices'}<Devices
               {devices}
+              loading={!devicesLoaded}
               onapprove={(d) => (approving = d)}
               onunpair={(d) => (unpair = d)}
               onchange={() => void loadDevices()}
