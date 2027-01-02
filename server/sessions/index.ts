@@ -16,7 +16,7 @@ import { isEmoji } from '../../shared/chat.ts';
 import { sendImage, viewableImage } from './image.ts';
 import { buttonPrompt, isSimpleInput } from './launch.ts';
 import { noteFile, noteUrl } from './markdown.ts';
-import { findTranscript } from './old.ts';
+import { findTranscript, UUID } from './old.ts';
 import { checkFiles } from './paste.ts';
 import { NAMED_KEYS, SessionsService, type SessionsOptions } from './service.ts';
 import { attachTerminals } from './terminal.ts';
@@ -64,6 +64,13 @@ export async function startRoute(
   if (request.takeOver && !isUser(caller)) throw new HttpError(403, 'only the user takes a conversation over');
   const project = request.projectId ? services.config.project(request.projectId) : undefined;
   const button = request.buttonId ? project?.buttons.find((b) => b.id === request.buttonId) : undefined;
+  // A resume without a cwd runs where the conversation belongs (a worktree, say): `claude --resume` finds it only there.
+  if (request.resumeClaudeSessionId !== undefined && !request.cwd && !request.parentId && project) {
+    if (!UUID.test(request.resumeClaudeSessionId)) throw new HttpError(400, 'resumeClaudeSessionId must be a UUID');
+    const found = findTranscript(request.resumeClaudeSessionId, project.path);
+    if (!found) throw new HttpError(404, 'no such conversation in this project');
+    if (found.cwd !== project.path) request.cwd = found.cwd;
+  }
   // A cwd must lie inside one of the project's worktrees (the main checkout included); a pane's project is its
   // parent's. Only the user opens a pane in any folder (a command handed over in the chat may name one).
   if (request.cwd && !(request.parentId && isUser(caller))) {
@@ -476,9 +483,11 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     if (!note) throw new HttpError(404, 'no note in the knowledge base');
     return { file: note.file, url: noteUrl(path) };
   });
-  router.add(ROUTES.oldSessions, (req) => {
+  router.add(ROUTES.oldSessions, async (req) => {
     requireRight(req.caller, 'read');
-    return sessions.oldSessions(req.params.id);
+    const project = services.config.project(req.params.id);
+    const trees = project ? (await listWorktrees(project.path)).map((w) => w.path) : [];
+    return sessions.oldSessions(req.params.id, trees);
   });
 }
 

@@ -39,7 +39,7 @@
       ? []
       : app.projects.flatMap((p) =>
           (oldByProject[p.id] ?? [])
-            .filter((o) => o.firstPrompt.toLowerCase().includes(q) || matches(p))
+            .filter((o) => `${o.firstPrompt} ${o.worktree ?? ''}`.toLowerCase().includes(q) || matches(p))
             .slice(0, 5)
             .map((o) => ({ kind: 'old' as const, project: p, old: o })),
         ),
@@ -241,7 +241,8 @@
                 <span class="tile" aria-hidden="true"><Icon name="message" /></span>
                 <span class="text" class:dimmed={h.old.resumable === false}>
                   <span class="name"
-                    >"{h.old.firstPrompt.slice(0, 80)}" <span class="muted">in {h.project.name}</span></span
+                    >"{h.old.firstPrompt.slice(0, 80)}"
+                    <span class="muted">in {h.project.name}{h.old.worktree ? ` / ${h.old.worktree}` : ''}</span></span
                   >
                   <span class="sub"
                     >{h.old.lastAt.slice(0, 10)} · {h.old.host

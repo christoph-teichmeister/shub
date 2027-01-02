@@ -1473,11 +1473,11 @@ export class SessionsService implements Sessions {
     return this.#emitUpdated(id);
   }
 
-  oldSessions(projectId: string): OldSession[] {
+  oldSessions(projectId: string, worktrees?: string[]): OldSession[] {
     const project = this.#services.config.project(projectId);
     if (!project) return [];
     const live = new Set(this.list().flatMap((s) => (s.claudeSessionId ? [s.claudeSessionId] : [])));
-    const old = listOldSessions(projectId, project.path, live);
+    const old = listOldSessions(projectId, project.path, live, worktrees);
     // The sessions other hosts ran: marked with their host; one whose transcript has not arrived (or whose folder
     // is missing here) shows dimmed.
     const remote = remoteSessions(this.#services.group).filter(
