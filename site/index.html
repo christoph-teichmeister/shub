@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>shub — your session hub</title>
+    <meta name="description" content="All your Claude Code sessions in one window, grouped by project." />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        background: #272822;
+        color: #f8f8f2;
+        font:
+          16px/1.6 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 60rem;
+        margin: 0 auto;
+        padding: 3rem 1.25rem;
+      }
+      h1 {
+        font:
+          800 4rem/1 ui-monospace,
+          monospace;
+        margin: 0;
+      }
+      h1 span {
+        color: #f92672;
+      }
+      h2 {
+        margin-top: 3rem;
+      }
+      a {
+        color: #66d9ef;
+      }
+      .lead {
+        font-size: 1.25rem;
+      }
+      code,
+      pre {
+        font-family: ui-monospace, monospace;
+        background: #1e1f1c;
+        border-radius: 6px;
+      }
+      code {
+        padding: 0.1em 0.3em;
+      }
+      pre {
+        padding: 1rem;
+        overflow-x: auto;
+      }
+      pre code {
+        padding: 0;
+      }
+      img {
+        max-width: 100%;
+        height: auto;
+        border: 1px solid #49483e;
+        border-radius: 10px;
+      }
+      figure {
+        margin: 2rem 0;
+      }
+      figcaption {
+        color: #a6a28c;
+        font-size: 0.9rem;
+      }
+      .phones {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 1.5rem;
+      }
+      .phones figure {
+        flex: 0 1 16rem;
+        margin: 1rem 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>shub<span>_</span></h1>
+        <p class="lead">Your session hub: all your Claude Code sessions in one window, grouped by project.</p>
+        <p>
+          <a href="#install">Install</a> · <a href="#phone">Phone setup</a> ·
+          <a href="https://github.com/christoph-teichmeister/shub">Code on GitHub</a>
+        </p>
+      </header>
+
+      <h2>What it is</h2>
+      <p>
+        shub runs the real Claude Code CLI in tmux on your machine and shows it in the browser: one sidebar row per
+        session, a badge when a session needs you, the Docker services of the session's worktree next to it, and a phone
+        view to answer permission questions on the go. It is free, open source (MIT) and at an early stage. There is no
+        hosted service: the app always comes from your own machine.
+      </p>
+
+      <figure>
+        <img
+          src="screenshots/desktop.png"
+          width="1440"
+          height="860"
+          alt="shub on the desktop: sessions grouped by project in the sidebar, Claude Code asking for permission"
+        />
+        <figcaption>Sessions grouped by project; one of them needs you.</figcaption>
+      </figure>
+      <figure>
+        <img
+          src="screenshots/crew.png"
+          width="1440"
+          height="860"
+          loading="lazy"
+          alt="shub showing a session next to the sessions it started"
+        />
+        <figcaption>A session and the crew sessions it started.</figcaption>
+      </figure>
+      <figure>
+        <img
+          src="screenshots/bots-heartbeat.png"
+          width="1280"
+          height="760"
+          loading="lazy"
+          alt="A bot's chat in shub with a report about new review comments and a question to you"
+        />
+        <figcaption>Bots watch a project and report what needs you.</figcaption>
+      </figure>
+
+      <h2 id="install">Install</h2>
+      <p>
+        You need Linux or macOS (Windows only inside WSL2), Node 24+, tmux 3.3+ and Claude Code. Docker and Tailscale
+        are optional.
+      </p>
+      <ol>
+        <li>Run <code>claude</code> once in a terminal and log in.</li>
+        <li>
+          Install and set up:
+          <pre><code>npm i -g @christoph-teichmeister/shub && shub install</code></pre>
+          The guided setup checks what is missing, downloads the latest signed release and runs it as a background
+          service.
+        </li>
+        <li>
+          Open <code>http://127.0.0.1:4780</code> (<code>shub open</code>) and paste the token from
+          <code>shub token</code>.
+        </li>
+        <li>Add a project (<code>shub project add ~/code/my-repo</code>) and press <strong>New session</strong>.</li>
+      </ol>
+      <p>
+        Something wrong? <code>shub doctor</code> and the
+        <a href="https://github.com/christoph-teichmeister/shub/blob/develop/docs/TROUBLESHOOTING.md"
+          >troubleshooting guide</a
+        >.
+      </p>
+
+      <h2 id="phone">Phone setup</h2>
+      <p>
+        The phone reaches your machine over <a href="https://tailscale.com">Tailscale</a>. shub listens on
+        <code>127.0.0.1</code> only and is never exposed to the public internet.
+      </p>
+      <ol>
+        <li>Install Tailscale on the machine and on the phone, signed in to the same tailnet.</li>
+        <li>
+          In shub on the machine, open <strong>Settings &gt; Devices &gt; Phone access</strong> and follow it. It sets
+          up <code>tailscale serve</code> and shows a QR code.
+        </li>
+        <li>Scan the code with the phone camera. No token to type.</li>
+        <li>Approve the phone when shub on the machine asks.</li>
+        <li>Add shub to the home screen and allow notifications.</li>
+      </ol>
+      <p>
+        shub is a full shell in a browser tab: read the
+        <a href="https://github.com/christoph-teichmeister/shub/blob/develop/docs/SECURITY.md">security notes</a> first.
+      </p>
+
+      <div class="phones">
+        <figure>
+          <img
+            src="screenshots/phone.png"
+            width="390"
+            height="844"
+            loading="lazy"
+            alt="shub on a phone: sessions sorted by who is waiting, a permission question with Yes and No"
+          />
+          <figcaption>Answer permission questions on the go.</figcaption>
+        </figure>
+        <figure>
+          <img
+            src="screenshots/bots-phone.png"
+            width="390"
+            height="844"
+            loading="lazy"
+            alt="The list of bots in shub on a phone"
+          />
+          <figcaption>Your bots on the phone.</figcaption>
+        </figure>
+      </div>
+    </main>
+  </body>
+</html>

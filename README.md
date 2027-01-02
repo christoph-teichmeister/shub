@@ -8,6 +8,8 @@ session's worktree next to it, and a phone view to answer permission questions o
 
 > Status: early. Version scheme: CalVer `YYYY.M.MICRO`.
 
+Website: <https://christoph-teichmeister.github.io/shub/>
+
 <p align="center"><img src="docs/screenshots/desktop.png" alt="shub on the desktop: sessions grouped by project in the sidebar, Claude Code in the control center" width="900"></p>
 
 <p align="center"><img src="docs/screenshots/phone.png" alt="shub on a phone: sessions sorted by who is waiting, a permission question with Yes and No" width="280"></p>
