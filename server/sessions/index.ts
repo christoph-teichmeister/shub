@@ -7,7 +7,7 @@ import { HttpError, isUser, requireRight, requireUser, sendJson, type Caller, ty
 import type { Context } from '../context.ts';
 import type { ShubModule } from '../module.ts';
 import { approvalGate } from '../permissions/gate.ts';
-import { GRANT_MAX, GRANT_TTL_MS } from '../permissions/rules.ts';
+import { decide, GRANT_MAX, GRANT_TTL_MS } from '../permissions/rules.ts';
 import type { Services } from '../services.ts';
 import { insideWorktree, listWorktrees } from '../projects/worktrees.ts';
 import { chatBefore, chatSince, followTranscript } from './chat.ts';
@@ -33,6 +33,7 @@ function parseStart(body: Partial<StartSessionRequest>): StartSessionRequest {
     body.parentId,
     body.cwd,
     body.resumeClaudeSessionId,
+    body.machine,
   ];
   if (!KINDS.includes(body.kind as SessionKind) || !fields.every(optionalString)) {
     throw new HttpError(400, 'invalid session request');
@@ -81,26 +82,49 @@ export async function startRoute(
     if (!insideWorktree(request.cwd, await listWorktrees(home.path)))
       throw new HttpError(400, `not inside a worktree of ${home.name}: ${request.cwd}`);
   }
+  const action = {
+    kind: 'session.start' as const,
+    request,
+    viaButton: !!request.buttonId,
+    simpleInput: isSimpleInput(request.input),
+  };
+  // Nothing goes out for a caller the gate below refuses anyway.
+  const refused = decide(caller, action, { recentAutoStarts: 0, button }).outcome === 'deny';
+  const machine = refused ? undefined : await services.remote?.pick(request, caller);
+  /** A machine that refuses after it was picked leaves "auto" to start here; a named one does not. */
+  const start = async (byUser: boolean, fallback: boolean) => {
+    if (!machine) return sessions.start(request, caller.id, byUser);
+    try {
+      return await services.remote!.startOn(machine, request, caller);
+    } catch (err) {
+      const named = request.machine && request.machine !== 'auto';
+      // An approval named the machine, so it does not cover a start here.
+      if (!fallback || named || !(err as { notStarted?: boolean }).notStarted) throw err;
+      console.warn(`shub: ${machine.name} did not take a session, starting it here: ${(err as Error).message}`);
+      sessions.requireRoom(caller.id);
+      return sessions.start(request, caller.id, byUser);
+    }
+  };
   // Before an approval is asked for something that could not start anyway. A spawned session never starts one and
   // hears that instead; a resume may only switch a chat that is open already, so start() decides on it.
-  if (request.kind === 'claude' && !request.resumeClaudeSessionId && caller.kind !== 'spawned-session')
+  if (!machine && request.kind === 'claude' && !request.resumeClaudeSessionId && caller.kind !== 'spawned-session')
     sessions.requireRoom(caller.id);
   const approval = approvalGate(
     services.permissions,
     caller,
-    [{ kind: 'session.start', request, viaButton: !!request.buttonId, simpleInput: isSimpleInput(request.input) }],
+    [action],
     (reason) => ({
       action: 'session.start',
       projectId: request.projectId,
-      summary: `Start ${button ? `"${button.label}"` : 'a session'} in ${project?.name ?? 'global'} (${reason})`,
+      summary: `Start ${button ? `"${button.label}"` : 'a session'} in ${project?.name ?? 'global'}${machine ? ` on ${machine.name}` : ''} (${reason})`,
       detail: button
         ? buttonPrompt(button, request.input)
         : (request.prompt ?? (request.resumeClaudeSessionId ? `resume ${request.resumeClaudeSessionId}` : '')),
     }),
     () =>
-      sessions.start(request, caller.id).catch((err) => {
-        // Approved, then the machine is full: the caller went on waiting, so it and the user hear of it.
-        if (err.status === 429) {
+      start(false, false).catch((err) => {
+        // Approved, then the machine is full (or gone): the caller went on waiting, so it and the user hear of it.
+        if (err.status === 429 || machine) {
           const which = (request.name || request.prompt || request.input || '').trim().slice(0, 80);
           const what = `Approved, but not started${which ? ` ("${which}")` : ''}: ${approval!.summary}. ${err.message}`;
           services.notify.info('Session not started', what, '/', `session-limit-${approval!.id}`);
@@ -113,11 +137,13 @@ export async function startRoute(
         throw err;
       }),
   );
-  if (!approval) return sessions.start(request, caller.id, isUser(caller));
+  if (!approval) return start(isUser(caller), true);
   sendJson(res, 202, { approval });
 }
 
 function routes(sessions: SessionsService, services: Services, router: Router, ctx: Context): void {
+  /** A crew on a paired machine (server/remote): the request goes on to that machine. */
+  const crew = (req: { params: Record<string, string> }) => services.remote?.crew(req.params.id);
   router.add(ROUTES.sessions, (req) => {
     requireRight(req.caller, 'read');
     return sessions.list();
@@ -200,9 +226,15 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
   router.add(ROUTES.sessionClose, (req, res) => {
     // You close any session; a session closes itself directly and another one after your OK.
     const id = req.params.id;
-    const startedBy = sessions.get(id)?.startedBy;
+    const there = crew(req);
+    const startedBy = there ? there.startedBy : sessions.get(id)?.startedBy;
     const decision = services.permissions.decide(req.caller, { kind: 'session.close', sessionId: id, startedBy });
     if (decision.outcome === 'deny') throw new HttpError(403, decision.reason);
+    if (there) {
+      // No approval for a close on another machine: the user or its own orchestrator, else nobody.
+      if (decision.outcome !== 'allow') throw new HttpError(403, 'only its orchestrator or you close it');
+      return services.remote!.forward(id, 'DELETE', '');
+    }
     if (decision.outcome === 'allow') {
       sessions.close(id, req.caller.id);
       return { ok: true };
@@ -258,17 +290,20 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
     const { index, choice } = await req.json<{ index?: unknown; choice?: unknown }>();
     if (typeof index !== 'number' || typeof choice !== 'string')
       throw new HttpError(400, 'index: number, choice: string');
+    if (crew(req)) return services.remote!.forward(req.params.id, 'POST', '/choice', { index, choice });
     await sessions.ensureClaude(req.params.id);
     sessions.answerChoice(req.params.id, index, choice);
     return { ok: true };
   });
   router.add(ROUTES.sessionPermission, (req) => {
     requireUser(req.caller);
+    if (crew(req)) return services.remote!.forward(req.params.id, 'GET', '/permission');
     return { dialog: sessions.permissionDialog(req.params.id) };
   });
   router.add(ROUTES.sessionPermissionAnswer, async (req) => {
     requireUser(req.caller);
     const { key, text } = await req.json<{ key?: unknown; text?: unknown }>();
+    if (crew(req)) return services.remote!.forward(req.params.id, 'POST', '/permission', { key, text });
     const dialog = sessions.permissionDialog(req.params.id);
     // The text the user read: another dialog by now must not get their answer.
     if (!dialog || dialog.text !== text || !dialog.options.some((o) => o.key === key)) {
@@ -281,6 +316,12 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
   router.add(ROUTES.sessionAnswer, async (req) => {
     requireUser(req.caller);
     const { summary, answers } = await req.json<{ summary?: unknown; answers?: unknown }>();
+    if (crew(req)) {
+      // The same as here: a prompts-level phone picks options, it does not type.
+      if (req.caller.level === 'prompts' && Array.isArray(answers) && answers.some((a) => a?.other))
+        throw new HttpError(403, 'this device may not type own answers');
+      return services.remote!.forward(req.params.id, 'POST', '/answer', { summary, answers });
+    }
     await sessions.answerQuestions(req.params.id, summary, answers, req.caller.level !== 'prompts');
     return { ok: true };
   });
@@ -351,6 +392,7 @@ function routes(sessions: SessionsService, services: Services, router: Router, c
   const transcripts = new Map<string, string>();
   router.add(ROUTES.sessionMessages, (req) => {
     requireRight(req.caller, 'read');
+    if (crew(req)) return services.remote!.forward(req.params.id, 'GET', '/messages');
     const s = sessions.require(req.params.id);
     if (!s.claudeSessionId) return [];
     // The scan for a transcript outside the session's cwd reads whole files: do it once per conversation.

@@ -52,6 +52,8 @@ export const app = $state({
   bots: [] as Bot[],
   projects: [] as ProjectView[],
   sessions: [] as Session[],
+  /** GET /api/remote/crews: sessions this host started on paired machines. No terminal or page here. */
+  crews: [] as Session[],
   /** Worktrees sessions created (GET /api/worktrees/children). */
   children: [] as ChildWorktree[],
   /** A session started from a terminal (`shub claude`): Main jumps there when that terminal is the open tab. */
@@ -310,6 +312,9 @@ export function rolledUp(s: Session): Session {
   return turnOf(hot ? { ...s, status: hot.status } : s);
 }
 
+/** The sessions here and the crews on paired machines. */
+export const allSessions = (): Session[] => (app.crews.length ? [...app.sessions, ...app.crews] : app.sessions);
+
 /** Whose turn a finished turn is: a crew member's goes to its orchestrator, and an orchestrator (it has a board)
  *  or a starter with a working crew only hands it to you when it left something on your list. */
 export function turnOf(own: Session): Session {
@@ -317,7 +322,7 @@ export function turnOf(own: Session): Session {
   // A finished turn with something on your list stays yours; a sleeping one with a busy crew does not.
   const waiting = own.status === 'waiting';
   if (!waiting && (own.status !== 'your-turn' || own.todos?.length)) return own;
-  if (app.sessions.some((c) => c.status === 'working' && bossOf(c, app.sessions) === own.id))
+  if (allSessions().some((c) => c.status === 'working' && bossOf(c, app.sessions) === own.id))
     return { ...own, status: 'working', crewWorking: true };
   if (shownStatus(own) === 'done') return { ...own, status: 'done' };
   return own.board || bossOf(own, app.sessions) ? { ...own, status: 'waiting' } : own;
@@ -467,6 +472,7 @@ export async function loadChildren(fetch = false): Promise<void> {
 export const loadApprovals = async () => (app.approvals = (await guard(api<Approval[]>('approvals'))) ?? app.approvals);
 export const loadConflicts = async () =>
   (app.conflicts = (await guard(api<GroupConflict[]>('groupConflicts'))) ?? app.conflicts);
+export const loadCrews = async () => (app.crews = (await guard(api<Session[]>('remoteCrews'))) ?? app.crews);
 export const loadPlugins = async () => (app.plugins = (await guard(api<PluginInfo[]>('plugins'))) ?? app.plugins);
 let pendingVersion: string | undefined;
 /** Tells once that an update is downloaded, then reloads into it on the next focus move (see canReloadNow). */
@@ -521,6 +527,7 @@ export async function loadAll(): Promise<void> {
     loadChildren(),
     loadApprovals(),
     loadPlugins(),
+    loadCrews(),
     loadConflicts(),
     loadUpdate(),
     loadBreaks(),
@@ -618,6 +625,9 @@ function handleEvent(e: ServerEvent): void {
       return;
     case 'conflicts.changed':
       void loadConflicts();
+      return;
+    case 'crews.changed':
+      void loadCrews();
       return;
     case 'plugins.changed':
       void loadPlugins();

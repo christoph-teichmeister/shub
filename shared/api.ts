@@ -212,6 +212,11 @@ export interface RemoteCaller {
   lastSeenAt?: string;
 }
 
+/** What a start on a paired machine answers, in place of a Session. */
+export interface RemoteStarted {
+  remote: { id: string; machine: string; name: string };
+}
+
 /** A host this one may start Claude sessions on. */
 export interface RemoteMachine {
   id: string;
@@ -556,6 +561,8 @@ export interface Session {
   automated: boolean;
   /** The session this one is a pane of in the control center (a second Claude or a terminal). */
   parentId: string | null;
+  /** A crew on a paired machine (GET /api/remote/crews only): no terminal here. `asleep`: unreachable for 5 min. */
+  remote?: { machine: string; asleep?: boolean };
   links: SessionLink[];
   /** The "your turn" list an orchestrator wrote for the user (`shub session todo`), shown in its crew panel. */
   todos?: string[];
@@ -725,6 +732,9 @@ export type CreateProjectRequest = Partial<Omit<Project, 'id' | 'order'>> & {
 
 export interface StartSessionRequest {
   projectId: string | null;
+  /** Where it runs (server/remote): "local" (default), "auto" (the first paired machine with room, else here) or a
+   *  machine's name. A bot's crew gets "auto" unless said otherwise. */
+  machine?: string;
   kind: SessionKind;
   name?: string;
   /** Exactly one of buttonId (+ input) or prompt, or neither for an empty session. */
@@ -1153,6 +1163,7 @@ export const ROUTES = {
   remoteChoice: 'POST /api/remote/sessions/:id/choice', // { index, choice }
   remoteClose: 'DELETE /api/remote/sessions/:id',
   // The user of this host.
+  remoteCrews: 'GET /api/remote/crews', // -> Session[] started by this host on paired machines
   remoteCode: 'POST /api/remote/code', // -> { code, expiresAt, url? }; only on the machine itself
   remoteCallers: 'GET /api/remote/callers', // -> RemoteCaller[]
   remoteCallerDelete: 'DELETE /api/remote/callers/:id',
@@ -1209,7 +1220,7 @@ export const ROUTES = {
   botFileSave: 'PUT /api/bots/:slug/file', // { path: 'bot.md' | 'memory/…', text, base: BotFile.version | null }
   botFileDelete: 'DELETE /api/bots/:slug/file', // ?path=memory/…&base=
   botAvatar: 'PUT /api/bots/:slug/avatar', // the picture as body, its type as content-type, at most 256 KB
-  sessionStart: 'POST /api/sessions', // StartSessionRequest -> Session | { approval: Approval }
+  sessionStart: 'POST /api/sessions', // StartSessionRequest -> Session | RemoteStarted | { approval: Approval }
   sessionUpdate: 'PATCH /api/sessions/:id', // { name } rename, { automated: boolean } (user only), { waitingFor: string | null, waitCheck?, waitEveryMinutes?, waitOnDone? } wait / stop
   sessionsReorder: 'POST /api/sessions/reorder', // { positions: { [id]: number | null } } -> Session[], user only
   sessionClose: 'DELETE /api/sessions/:id',
@@ -1324,6 +1335,8 @@ export type ServerEvent =
   | { type: 'plugins.changed' }
   | { type: 'updates.changed' }
   | { type: 'devices.changed' }
+  /** A crew on a paired machine changed (GET /api/remote/crews). */
+  | { type: 'crews.changed' }
   | { type: 'conflicts.changed' }
   /** A session created a worktree (GET /api/worktrees/children). */
   | { type: 'worktrees.changed' }

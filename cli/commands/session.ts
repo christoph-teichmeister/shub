@@ -3,6 +3,7 @@ import {
   shownStatus,
   type Approval,
   type ChatMessage,
+  type RemoteStarted,
   type Session,
   type StartSessionRequest,
 } from '../../shared/api.ts';
@@ -12,6 +13,8 @@ import { findProject } from './lib/projects.ts';
 export const summary = 'List, start, rename, park or inspect sessions.';
 export const usage = `shub session list [--project <id|name>]
 shub session start <project|global> [--prompt <text>] [--button <id> [--input <text>]] [--name <name>] [--shell] [--automated]
+                                     [--machine auto|local|<name>]  (a paired machine, see shub remote; only with
+                                     --prompt. auto: the first with room, else here. A bot's crew defaults to auto)
                    [--resume <claude session id>]   (reopens that conversation in its own folder, a worktree too)
 shub session status [<session id>]   (defaults to $SHUB_SESSION_ID inside a session)
 shub session read <session id> [--last <n>]   (what was said there; default the last 5 messages)
@@ -47,6 +50,7 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
     'then',
     'label',
     'last',
+    'machine',
     'resume',
   ]);
   if (sub === 'list' || sub === undefined) return list(flags.project, opts.json);
@@ -71,8 +75,17 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
   throw new CliError(`unknown subcommand "${sub}"\n${usage}`);
 }
 
+/** The sessions here and the crews on paired machines (an older server has no crews). */
+async function allSessions(): Promise<Session[]> {
+  const here = await api<Session[]>('GET', '/api/sessions');
+  return [...here, ...(await api<Session[]>('GET', '/api/remote/crews').catch(() => []))];
+}
+
+const isRemote = (r: Session | RemoteStarted | { approval: Approval }): r is RemoteStarted =>
+  'remote' in r && 'id' in r.remote!;
+
 async function list(projectRef: string | true | undefined, json: boolean): Promise<void> {
-  let sessions = await api<Session[]>('GET', '/api/sessions');
+  let sessions = await allSessions();
   if (typeof projectRef === 'string') {
     const project = await findProject(projectRef);
     sessions = sessions.filter((s) => s.projectId === project.id);
@@ -99,19 +112,23 @@ async function start(ref: string | undefined, flags: Record<string, string | tru
   if (typeof flags.button === 'string') request.buttonId = flags.button;
   if (typeof flags.input === 'string') request.input = flags.input;
   if (flags.automated) request.automated = true;
+  if (flags.machine === true) throw new CliError('--machine auto|local|<name>');
+  if (typeof flags.machine === 'string') request.machine = flags.machine;
   if (typeof flags.resume === 'string') request.resumeClaudeSessionId = flags.resume;
   if (request.prompt && request.buttonId) throw new CliError('use either --prompt or --button, not both');
-  const result = await api<Session | { approval: Approval }>('POST', '/api/sessions', request);
+  const result = await api<Session | RemoteStarted | { approval: Approval }>('POST', '/api/sessions', request);
   output(result, json, () =>
     'approval' in result
       ? `Waiting for approval in shub: ${result.approval.summary} (${result.approval.id}).`
-      : `Started ${result.name} (${result.id}).`,
+      : isRemote(result)
+        ? `Started ${result.remote.name} on ${result.remote.machine} (${result.remote.id}). Its last message comes to you as its report.`
+        : `Started ${result.name} (${result.id}).`,
   );
 }
 
 async function status(id: string | undefined, json: boolean): Promise<void> {
   if (!id) throw new CliError('which session? Pass an id (see "shub session list").');
-  const session = (await api<Session[]>('GET', '/api/sessions')).find((s) => s.id === id);
+  const session = (await allSessions()).find((s) => s.id === id);
   if (!session) throw new CliError(`no session "${id}"`);
   output(
     session,

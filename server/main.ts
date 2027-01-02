@@ -61,7 +61,7 @@ use(null, notes.create(ctx, services));
 use(null, sounds.create(ctx));
 use('plugins', plugins.create(ctx, services));
 use(null, updates.create(ctx, services));
-use(null, { module: remote.create(ctx, services).module });
+use('remote', remote.create(ctx, services));
 
 // The api module owns the HTTP server: auth check, routing, events WebSocket, static web app.
 const server = await api.listen(ctx, services, modules);

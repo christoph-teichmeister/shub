@@ -299,6 +299,8 @@ export class NotifyService implements Notify {
   }
 
   needsYou(session: Session, text: string): void {
+    // A paired host's crew: that host shows it and tells the user.
+    if (session.startedBy?.startsWith('remote:')) return;
     // One notification for a crew's question, in the bot's name, to the bot's chat: its card answers it.
     const crew = this.#crewOf(session);
     if (this.#services.breaks?.locked()) return;
@@ -306,7 +308,9 @@ export class NotifyService implements Notify {
     const folder = crew && readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), crew);
     const title = folder ? `${folder.name}: ${session.name}` : session.name;
     const bot = crew ?? session.bot;
-    const url = crew ? `/?bot=${crew}` : sessionUrl(session);
+    // A crew on a paired machine has no page here: the link goes to the session that started it.
+    const boss = session.remote && this.#services.sessions.get(session.startedBy.replace(/^session:/, ''));
+    const url = crew ? `/?bot=${crew}` : sessionUrl(boss || session);
     if (settings.desktopNeedsYou) this.#desktop(title, text, bot);
     // A bot's own chat pushes unless it is on a screen; commands handed over are in the reply already pushed.
     const chat = !crew && !!session.bot;
@@ -321,7 +325,8 @@ export class NotifyService implements Notify {
     // A session that runs on its own (a bot's job) reports by itself.
     // A bot's chat pushes each reply instead (replies).
     if (session.automated || session.bot) return;
-    const all = this.#services.sessions.list();
+    if (session.startedBy?.startsWith('remote:')) return;
+    const all = [...this.#services.sessions.list(), ...(this.#services.remote?.crews() ?? [])];
     const notYours =
       !session.todos?.length &&
       (!!session.board ||

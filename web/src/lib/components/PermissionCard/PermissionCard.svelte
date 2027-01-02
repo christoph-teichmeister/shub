@@ -101,7 +101,11 @@
     <header>
       <strong>{session.name}</strong>
       <span class="project">{project ? `${project} · ` : ''}needs you</span>
-      <a {href}>Open session</a>
+      {#if session.remote}
+        <a {href}>Runs on {session.remote.machine}</a>
+      {:else}
+        <a {href}>Open session</a>
+      {/if}
     </header>
     {#snippet options()}
       <div class="options">
@@ -120,16 +124,24 @@
         {@render options()}
       {:else}
         {#if said}<div class="said"><Preview md={said} bare /></div>{/if}
-        <form onsubmit={send}>
-          <TextField label="Reply to {session.name}" hideLabel placeholder="Reply…" bind:value={reply} />
-          <Button type="submit" variant="primary" disabled={sending || !reply.trim()}>Send</Button>
-        </form>
+        {#if session.remote}
+          <p class="title">It runs on {session.remote.machine}: answer there.</p>
+        {:else}
+          <form onsubmit={send}>
+            <TextField label="Reply to {session.name}" hideLabel placeholder="Reply…" bind:value={reply} />
+            <Button type="submit" variant="primary" disabled={sending || !reply.trim()}>Send</Button>
+          </form>
+        {/if}
       {/if}
     {:else if question && session.pendingPermission?.questions}
       {@render children?.()}
     {:else if question}
       <p class="text"><Linked text={session.pendingPermission?.summary ?? ''} /></p>
-      <p class="text">This question can't be answered here: open the session and answer in the terminal.</p>
+      <p class="text">
+        This question can't be answered here: {session.remote
+          ? `answer it on ${session.remote.machine}.`
+          : 'open the session and answer in the terminal.'}
+      </p>
     {:else}
       <p class="title"><Linked text={title} /></p>
       {#if dialog?.blocksIn}<p class="title">Claude Code declines it by itself in {dialog.blocksIn}.</p>{/if}

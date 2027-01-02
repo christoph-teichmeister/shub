@@ -137,6 +137,11 @@ One host starts Claude sessions on another; rules in [SECURITY.md](SECURITY.md#r
 | `GET`, `DELETE /api/remote/callers[/:id]`          | hosts that may work here; user                                              |
 | `GET`, `POST`, `DELETE /api/remote/machines[/:id]` | machines this host may work on, `{url, code}` to add; user                  |
 
+`POST /api/sessions` takes `machine` (`local`, `auto` or a paired machine's name) and then answers
+`{remote: {id, machine, name}}`; the approval rules are those of a start here, the machine's limits apply there.
+`GET /api/remote/crews` lists those crews as `Session`s with `remote: {machine, asleep?}` (event `crews.changed`), polled
+every 15 s. `/api/sessions/:id` with a crew's id forwards `messages`, `permission`, `answer`, `choice` and `DELETE`.
+
 ## Events
 
 Every bus event the caller may read (needs `read`; `plugin.action` only reaches the user and that plugin), as
