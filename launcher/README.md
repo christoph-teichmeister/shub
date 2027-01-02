@@ -1,7 +1,8 @@
 # shub launcher
 
-Installs, updates and starts [shub](https://github.com/christoph-teichmeister/shub), your session hub: all your
-Claude Code sessions in one window. Linux and macOS on Apple silicon (Windows only inside WSL2), Node 24+, tmux 3.3+, Claude Code.
+Installs, updates and starts [shub](https://github.com/christoph-teichmeister/shub), your session hub: all your Claude
+Code sessions in one window. Linux and macOS on Apple silicon (Windows only inside WSL2), Node 24+, tmux 3.3+, Claude
+Code.
 
 ```sh
 npm i -g @christoph-teichmeister/shub && shub install --advanced
