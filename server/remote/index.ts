@@ -69,7 +69,7 @@ export const remoteMayPress = (label: string): boolean =>
  * A typed line that Claude Code would not take as a plain message: shell, slash command, memory, background, a word
  * that quits it, or an `@` mention, which attaches a file without asking.
  */
-export const isCommandLine = (text: string): boolean => /^\s*[!/#&]|@|^\s*(exit|quit|:w?q!?)\s*$/i.test(text);
+export const isCommandLine = (text: string): boolean => /^\s*[!/#&]|@|\p{Cc}|^\s*(exit|quit|:w?q!?)\s*$/iu.test(text);
 
 /** Claude Code reads a file for every `@path` it is sent, with no permission prompt: no mention survives this. */
 export const noMentions = (text: string): string => text.replace(/@/g, '@\u200B');
@@ -133,7 +133,12 @@ export class RemoteService {
       throw new HttpError(400, 'bad caller key');
     }
     this.#code = undefined;
-    const label = name.trim().slice(0, 60);
+    // The name goes into every prompt and into messages: one line, no mention.
+    const label =
+      name
+        .replace(/[\p{Cc}\s@]+/gu, ' ')
+        .trim()
+        .slice(0, 60) || 'a shub host';
     this.#db
       .prepare('INSERT OR REPLACE INTO remote_callers (id, name, public_key, paired_at) VALUES (?, ?, ?, ?)')
       .run(hostId, label, JSON.stringify(jwk), new Date().toISOString());
@@ -294,7 +299,7 @@ export class RemoteService {
   /** An own session whose Claude still runs: once it quit, the terminal is a shell. */
   #inClaude(callerId: string, id: string): Session {
     const session = this.#own(callerId, id);
-    if (this.#services.sessions.claudeLeft(id)) throw new HttpError(409, 'Claude is not running in that session');
+    if (!this.#services.sessions.claudeRunning(id)) throw new HttpError(409, 'Claude is not running in that session');
     return session;
   }
 

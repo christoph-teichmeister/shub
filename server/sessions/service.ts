@@ -1330,14 +1330,19 @@ export class SessionsService implements Sessions {
     if (running) this.setStatus(id, 'working');
   }
 
-  /** Claude quit and the terminal is a shell now. */
-  claudeLeft(id: string): boolean {
-    if (!this.#tmux.has(tmuxName(id))) return false;
-    return this.#tmux.run(['display-message', '-p', '-t', `=${tmuxName(id)}:`, `#{${LEFT_OPTION}}`]).trim() === '1';
+  /** The launcher's mark on the session's pane; "" without one (a shell, or started by an older shub). */
+  #mark(id: string): string {
+    if (!this.#tmux.has(tmuxName(id))) return '';
+    return this.#tmux.run(['display-message', '-p', '-t', `=${tmuxName(id)}:`, `#{${LEFT_OPTION}}`]).trim();
+  }
+
+  /** True only where the mark says so: without one, nothing may be assumed. */
+  claudeRunning(id: string): boolean {
+    return this.#mark(id) === '0';
   }
 
   #atPrompt(id: string): boolean {
-    return !this.claudeLeft(id) && hasInputBox(this.#tmux.run(['capture-pane', '-p', '-t', `=${tmuxName(id)}:`]));
+    return this.#mark(id) !== '1' && hasInputBox(this.#tmux.run(['capture-pane', '-p', '-t', `=${tmuxName(id)}:`]));
   }
 
   /** Types into the session now, or once its Claude is up: a sleeping one is resumed first. */

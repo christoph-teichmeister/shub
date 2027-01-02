@@ -118,7 +118,7 @@ claude() {
 /** argv run inside tmux. Tests swap this for `sleep` or `bash`. */
 export type Launcher = (spec: LaunchSpec) => string[];
 
-/** tmux pane option: Claude quit and left its terminal to a shell. */
+/** tmux pane option: "0" while Claude runs, "1" once it left its terminal to a shell. */
 export const LEFT_OPTION = '@shub_left';
 
 export const defaultLauncher: Launcher = (spec) => {
@@ -133,9 +133,9 @@ export const defaultLauncher: Launcher = (spec) => {
   const fresh = spec.botPromptFile
     ? 'claude --help 2>/dev/null | grep -q -e --system-prompt-snapshot && set -- --system-prompt-snapshot off "$@"; '
     : '';
-  // The pane option says Claude is gone and what is typed here now reaches a shell (SessionsService.claudeLeft).
+  // The pane option says whether what is typed here reaches Claude or a shell (SessionsService.claudeRunning).
   const left = (flag: string) => `tmux set-option -p ${flag} 2>/dev/null; `;
-  const script = `${fresh}${left(`-u ${LEFT_OPTION}`)}claude "$@"; ${left(`${LEFT_OPTION} 1`)}exec "\${SHELL:-/bin/bash}" -l`;
+  const script = `${fresh}${left(`${LEFT_OPTION} 0`)}claude "$@"; ${left(`${LEFT_OPTION} 1`)}exec "\${SHELL:-/bin/bash}" -l`;
   const args = ['sh', ...claudeArgs(spec).slice(1)];
   const shell = process.env.SHELL || '/bin/bash';
   if (!['bash', 'zsh'].includes(basename(shell))) return ['/bin/sh', '-c', script, ...args];
