@@ -22,7 +22,7 @@
    `SHA256SUMS.sig` (base64 ed25519 signature of it) with the secret `SHUB_RELEASE_SIGNING_KEY`; `release.ts changelog`
    groups the Conventional Commits since the previous tag of the same channel; `gh release create v<version>
 --target <sha>` creates the tag and the release (beta as pre-release).
-5. **release-mac** (own workflow, `workflow_run` after `release` succeeded; finds the release tag on that commit, skips when none or Mac archives exist): builds `darwin-arm64` (Intel Macs are not supported); when the Mac build finished, its archive and bundle manifest are added to the release and `SHA256SUMS` / `.sig` are signed again over all archives, the Linux ones downloaded from the release (one upload, `--clobber`). Until then a Mac reports "no build for this platform"; if the Mac build failed, it gets the next release.
+5. **release-mac** (own workflow, `workflow_run` after `release` succeeded; finds the release tag on that commit, skips when none or the Mac archive exists): builds `darwin-arm64` (Intel Macs are not supported); when the Mac build finished, its archive and bundle manifest are added to the release and `SHA256SUMS` / `.sig` are signed again over all archives, the Linux ones downloaded from the release (one upload, `--clobber`). Until then a Mac reports "no build for this platform"; if the Mac build failed, it gets the next release.
 
 The `version` in `package.json` is not used for releases; it is what a git checkout reports. Releases run one at a
 time per branch (`concurrency: release-<ref>`). GitHub keeps only the newest waiting run of a branch, so if several

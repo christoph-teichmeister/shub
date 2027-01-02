@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
-import { doctor, realDoctorDeps } from './doctor.ts';
+import { doctor, INTEL_MAC, isIntelMac, realDoctorDeps } from './doctor.ts';
 import { source } from './releases.ts';
 import { copyToClipboard, openUrl, readToken, setup, writeChannelTo } from './setup.ts';
 import { service } from './service.ts';
@@ -165,12 +165,7 @@ async function main(argv: string[]): Promise<void> {
   }
   const home = shubHome(env);
   const [command = 'start', ...rest] = argv;
-  // Releases have no darwin-x64 archive. An x64 Node under Rosetta on Apple silicon lands here too.
-  if (process.platform === 'darwin' && process.arch === 'x64' && (command === 'install' || command === 'update')) {
-    throw new UsageError(
-      'shub does not support Intel Macs. On a Mac with Apple silicon, this Node is the x64 build: install the arm64 one.',
-    );
-  }
+  if (isIntelMac() && (command === 'install' || command === 'update')) throw new UsageError(INTEL_MAC);
   switch (command) {
     case 'start': {
       writeState(home, { port: Number(env.SHUB_PORT ?? 4780) });

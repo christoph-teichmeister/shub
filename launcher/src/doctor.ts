@@ -13,7 +13,15 @@ export interface Finding {
   detail: string;
 }
 
+export const INTEL_MAC =
+  'shub does not support Intel Macs. If this Mac has Apple silicon, your Node is the x64 build: install the arm64 one.';
+
+// Releases have no darwin-x64 archive. An x64 Node under Rosetta on Apple silicon counts too.
+export const isIntelMac = (platform: string = process.platform, arch: string = process.arch): boolean =>
+  platform === 'darwin' && arch === 'x64';
+
 export interface DoctorDeps {
+  intelMac?: boolean;
   nodeVersion: string;
   /** Output of `tmux -V`, or null when tmux is not installed. */
   tmuxVersion(): string | null;
@@ -39,6 +47,7 @@ export async function doctor(d: DoctorDeps): Promise<Finding[]> {
   const port = await d.portState(d.port);
   const unitNode = d.serviceNode?.() ?? null;
   return [
+    ...(d.intelMac ? [{ name: 'Mac', ok: false, detail: INTEL_MAC }] : []),
     {
       name: 'Node',
       ok: nodeOk,
@@ -117,6 +126,7 @@ async function portState(port: number): Promise<'free' | 'shub' | 'busy'> {
 
 export function realDoctorDeps(env: NodeJS.ProcessEnv = process.env, port: number): DoctorDeps {
   return {
+    intelMac: isIntelMac(),
     nodeVersion: process.versions.node,
     tmuxVersion: () => {
       try {
