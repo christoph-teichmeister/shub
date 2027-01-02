@@ -18,6 +18,7 @@ import * as config from '../config/index.ts';
 import * as auth from '../auth/index.ts';
 import * as permissions from '../permissions/index.ts';
 import * as remote from './index.ts';
+import { askedQuestions } from '../hooks/transition.ts';
 import { startRoute } from '../sessions/index.ts';
 import { listen } from '../api/index.ts';
 import type { Services } from '../services.ts';
@@ -386,4 +387,15 @@ test('"auto" falls back to here when the picked machine refuses; a named one and
   failure.notStarted = false;
   await assert.rejects(go('auto'), /no/);
   assert.deepEqual(here, ['here']);
+});
+
+test("a remote crew's questions keep the shape the hook gives them", () => {
+  const input = { questions: [{ question: 'Which?', header: 'h', options: [{ label: 'A' }, { label: 'B' }] }] };
+  const questions = askedQuestions(input);
+  const view = remote.crewView(
+    { id: 'm'.repeat(36), name: 'desk' } as never,
+    { id: 'p-1', boss: null, name: 'c', project_id: 'p', started_at: '' } as never,
+    { status: 'needs-you', pendingPermission: { tool: 'AskUserQuestion', summary: 'Which?', questions } },
+  );
+  assert.deepEqual(view.pendingPermission?.questions, questions);
 });

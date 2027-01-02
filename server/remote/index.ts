@@ -6,6 +6,7 @@ import { createPrivateKey, createPublicKey, createHash, randomBytes, sign, verif
 import { existsSync } from 'node:fs';
 import { remoteChallengeMessage, ROUTES } from '../../shared/api.ts';
 import type {
+  AskedQuestion,
   RemoteCaller,
   RemoteMachine,
   RemoteStarted,
@@ -82,9 +83,7 @@ export const theirText = (text: string): string => noMentions(text.replace(/[^\P
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const isQuestion = (q: any): boolean =>
-  typeof q?.question === 'string' &&
-  Array.isArray(q.options) &&
-  q.options.every((o: any) => typeof o?.label === 'string');
+  typeof q?.question === 'string' && Array.isArray(q.options) && q.options.every((o: unknown) => typeof o === 'string');
 
 /** A transcript from another host: the fields shub reads, nothing else, fit to be printed and typed. */
 export const theirMessages = (list: unknown) =>
@@ -105,12 +104,12 @@ export function theirDialog(dialog: any) {
   };
 }
 
-const theirQuestions = (list: any[]) =>
+const theirQuestions = (list: any[]): AskedQuestion[] =>
   list.map((q) => ({
     question: q.question,
-    header: str(q.header) ?? '',
     multiSelect: q.multiSelect === true,
-    options: q.options.map((o: any) => ({ label: o.label, description: str(o.description) })),
+    options: q.options,
+    ...(Array.isArray(q.descriptions) && { descriptions: q.descriptions.map((d: unknown) => str(d) ?? '') }),
   }));
 
 /** A crew as this host shows it, built field by field: nothing else the machine says gets in. */
@@ -835,6 +834,8 @@ export class RemoteService implements Remote {
                 continue;
               }
               const view = crewView(machine, row, found);
+              const boss = this.#boss(row)?.id;
+              if (boss) view.startedBy = `session:${boss}`;
               if (JSON.stringify(this.#crews.get(view.id)) !== JSON.stringify(view)) {
                 this.#crews.set(view.id, view);
                 this.#ctx.bus.emit({ type: 'crews.changed' });

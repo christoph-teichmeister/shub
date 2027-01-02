@@ -101,7 +101,11 @@
     <header>
       <strong>{session.name}</strong>
       <span class="project">{project ? `${project} · ` : ''}needs you</span>
-      <a {href}>Open session</a>
+      {#if session.remote}
+        <a {href}>Runs on {session.remote.machine}</a>
+      {:else}
+        <a {href}>Open session</a>
+      {/if}
     </header>
     {#snippet options()}
       <div class="options">
@@ -133,7 +137,11 @@
       {@render children?.()}
     {:else if question}
       <p class="text"><Linked text={session.pendingPermission?.summary ?? ''} /></p>
-      <p class="text">This question can't be answered here: open the session and answer in the terminal.</p>
+      <p class="text">
+        This question can't be answered here: {session.remote
+          ? `answer it on ${session.remote.machine}.`
+          : 'open the session and answer in the terminal.'}
+      </p>
     {:else}
       <p class="title"><Linked text={title} /></p>
       {#if dialog?.blocksIn}<p class="title">Claude Code declines it by itself in {dialog.blocksIn}.</p>{/if}
