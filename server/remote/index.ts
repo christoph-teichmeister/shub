@@ -71,6 +71,13 @@ export const remoteMayPress = (label: string): boolean =>
  */
 export const isCommandLine = (text: string): boolean => /^\s*[!/#&]|@|\p{Cc}|^\s*(exit|quit|:w?q!?)\s*$/iu.test(text);
 
+/** A name another host gave itself: one line, no control characters, no mention. */
+const cleanName = (name: string): string =>
+  name
+    .replace(/[\p{Cc}\s@]+/gu, ' ')
+    .trim()
+    .slice(0, 60) || 'a shub host';
+
 /** Claude Code reads a file for every `@path` it is sent, with no permission prompt: no mention survives this. */
 export const noMentions = (text: string): string => text.replace(/@/g, '@\u200B');
 
@@ -134,11 +141,7 @@ export class RemoteService {
     }
     this.#code = undefined;
     // The name goes into every prompt and into messages: one line, no mention.
-    const label =
-      name
-        .replace(/[\p{Cc}\s@]+/gu, ' ')
-        .trim()
-        .slice(0, 60) || 'a shub host';
+    const label = cleanName(name);
     this.#db
       .prepare('INSERT OR REPLACE INTO remote_callers (id, name, public_key, paired_at) VALUES (?, ?, ?, ?)')
       .run(hostId, label, JSON.stringify(jwk), new Date().toISOString());
@@ -390,7 +393,7 @@ export class RemoteService {
     // Another address claiming a known id could relay our sign-in to the host that really has it.
     if (this.machines().some((m) => m.id === hostId && m.url !== origin))
       throw new HttpError(409, 'that machine is paired under another address: remove it first');
-    const machine = { id: hostId, name: name.slice(0, 60), url: origin, pairedAt: new Date().toISOString() };
+    const machine = { id: hostId, name: cleanName(name), url: origin, pairedAt: new Date().toISOString() };
     this.#db
       .prepare('INSERT OR REPLACE INTO remote_machines (id, name, url, paired_at) VALUES (?, ?, ?, ?)')
       .run(machine.id, machine.name, machine.url, machine.pairedAt);
