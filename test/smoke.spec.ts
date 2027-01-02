@@ -487,6 +487,16 @@ test('the phone bot list has the machine chips, and switching there stays in the
   await expect(chips.locator('[aria-current]')).toContainText(name);
   await expect(page.getByRole('list', { name: 'Bots' })).toContainText('Ada');
   expect(errors.filter((e) => !e.includes('401'))).toEqual([]);
+
+  // A switch reloads the page: no chips while the "New bot" form is open.
+  await page.getByRole('button', { name: 'New bot' }).click();
+  await expect(chips).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
+  // A machine that does not answer says so.
+  await page.route('**/api/**', (r) => r.abort());
+  await other.click();
+  await expect(page.getByRole('alert')).toBeVisible();
 });
 
 test('when the group cannot be asked, the per-browser machines are all there is', async ({ page }) => {

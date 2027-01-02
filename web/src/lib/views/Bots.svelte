@@ -5,6 +5,7 @@
   import { botId, botRows } from '../bots.ts';
   import BotList from '../components/BotList/BotList.svelte';
   import Button from '../components/Button/Button.svelte';
+  import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
   import EmptyState from '../components/EmptyState/EmptyState.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
   import MachineSwitcher from '../components/MachineSwitcher/MachineSwitcher.svelte';
@@ -67,8 +68,11 @@
       <h1>Bots</h1>
       {#if !form}<Button size="sm" variant="primary" icon="plus" onclick={open}>New bot</Button>{/if}
     </header>
-    <!-- On the desktop the sidebar has the switcher. -->
-    {#if ui.phone}<MachineSwitcher />{/if}
+    <!-- On the desktop the sidebar has the switcher. A switch reloads the page, so no chips over a typed form. -->
+    {#if ui.phone}
+      {#if !form}<MachineSwitcher />{/if}
+      <ConnectionBanner />
+    {/if}
 
     {#if form}
       <form onsubmit={create} aria-label="New bot">
