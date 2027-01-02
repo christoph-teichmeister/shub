@@ -214,7 +214,8 @@ export function choicesOf(message: unknown): string[] {
   if (typeof message !== 'string') return [];
   const last = message.trimEnd().split('\n').pop() ?? '';
   const m = /\?\s*\(([^()]+)\)[\s*_\]"'`]*$/.exec(last);
-  const choices = m ? m[1].split(' / ').map((c) => c.trim()) : [];
+  // Typed into the prompt later: an Esc in it would end the paste early and the rest would arrive as keys.
+  const choices = m ? m[1].split(' / ').map((c) => c.replace(/\p{Cc}/gu, '').trim()) : [];
   return choices.length >= 2 && choices.length <= 4 && choices.every((c) => c && c.length <= 40) ? choices : [];
 }
 

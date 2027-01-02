@@ -42,7 +42,7 @@ import { MIGRATIONS, toSession, type Row } from './rows.ts';
 import { defaultTitler, type Titler } from './title.ts';
 import { newWaitCheck, WaitChecks } from './wait.ts';
 import { answerQuestions, checkAnswers, dialogOnScreen } from './answer.ts';
-import { emptyInput, livePaneShells } from './liveness.ts';
+import { emptyInput, hasInputBox, livePaneShells } from './liveness.ts';
 import { parseDialog } from './dialog.ts';
 import { defaultTurnChecker, type TurnChecker, type TurnNote } from './turncheck.ts';
 import { defaultWaitChecker, type WaitChecker } from './waitcheck.ts';
@@ -52,6 +52,7 @@ import {
   defaultLauncher,
   requireClaude,
   permissionModeFor,
+  LEFT_OPTION,
   shellQuote,
   shellRc,
   slugify,
@@ -120,6 +121,9 @@ const BOT_COMPACT_QUIET_MS = 2 * 60_000;
 const WAKE_TAIL = 6_000;
 /** From here on (or 70 % of a smaller window) a bot is compacted, before Claude Code does it mid-turn. */
 const BOT_COMPACT_AT = 150_000;
+
+/** Started by a session of this host or by a paired one (server/remote). */
+const isCrew = (startedBy: string): boolean => /^(session|remote):/.test(startedBy);
 
 export const tmuxName = (id: string): string => `shub-${id}`;
 const BOOT_CAP_MS = 8_000;
@@ -346,7 +350,7 @@ export class SessionsService implements Sessions {
     const crews = (
       this.#db
         .prepare(
-          `SELECT id FROM sessions WHERE kind = 'claude' AND bot IS NULL AND started_by LIKE 'session:%'
+          `SELECT id FROM sessions WHERE kind = 'claude' AND bot IS NULL AND (started_by LIKE 'session:%' OR started_by LIKE 'remote:%')
            AND status NOT IN ('exited', 'paused')`,
         )
         .all() as { id: string }[]
@@ -361,7 +365,7 @@ export class SessionsService implements Sessions {
 
   /** 429 when a session may not start another one now. */
   requireRoom(startedBy: string): void {
-    const full = startedBy.startsWith('session:') && this.full();
+    const full = isCrew(startedBy) && this.full();
     if (full) throw new HttpError(429, `${full}. Close a session or wait, then start again.`);
   }
 
@@ -476,7 +480,7 @@ export class SessionsService implements Sessions {
               button,
               this.#services.config.get().defaultPermissionMode,
               byUser || request.kind === 'global',
-              !!this.#services.config.get().trustSessions && startedBy.startsWith('session:'),
+              !!this.#services.config.get().trustSessions && isCrew(startedBy),
             ),
         startedBy,
         parent?.id ?? null,
@@ -534,7 +538,7 @@ export class SessionsService implements Sessions {
 
   #clientKind(row: Row): ClientKind {
     if (row.id === GLOBAL_ID) return 'global-claude';
-    return row.started_by.startsWith('session:') ? 'spawned-session' : 'session';
+    return isCrew(row.started_by) ? 'spawned-session' : 'session';
   }
 
   #bot(row: Row): BotFolder | null {
@@ -1318,9 +1322,27 @@ export class SessionsService implements Sessions {
     if (offered === undefined) throw new HttpError(404, 'no such choice waiting');
     if (offered !== choice) throw new HttpError(409, 'Claude asked something else meanwhile: look again');
     const running = this.#tmux.has(tmuxName(id));
+    // The choices outlive Claude: never type one into the shell it leaves behind, or into a menu.
+    if (running && !this.#booting.has(id) && !this.#afterStart.has(id) && !this.#atPrompt(id))
+      throw new HttpError(409, 'Claude is not at its prompt: answer in the terminal');
     this.tell(id, 'shub:choice', offered);
     // A woken session keeps the status its resume set until the prompt hook reports.
     if (running) this.setStatus(id, 'working');
+  }
+
+  /** The launcher's mark on the session's pane; "" without one (a shell, or started by an older shub). */
+  #mark(id: string): string {
+    if (!this.#tmux.has(tmuxName(id))) return '';
+    return this.#tmux.run(['display-message', '-p', '-t', `=${tmuxName(id)}:`, `#{${LEFT_OPTION}}`]).trim();
+  }
+
+  /** True only where the mark says so: without one, nothing may be assumed. */
+  claudeRunning(id: string): boolean {
+    return this.#mark(id) === '0';
+  }
+
+  #atPrompt(id: string): boolean {
+    return this.#mark(id) !== '1' && hasInputBox(this.#tmux.run(['capture-pane', '-p', '-t', `=${tmuxName(id)}:`]));
   }
 
   /** Types into the session now, or once its Claude is up: a sleeping one is resumed first. */

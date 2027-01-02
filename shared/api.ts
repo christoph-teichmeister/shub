@@ -154,6 +154,8 @@ export interface Config {
   /** Project sessions may start sessions and change projects/buttons/links without asking (still one level deep,
    *  still rate limited); local.json. Absent: false. */
   trustSessions?: boolean;
+  /** Paired hosts may start sessions on this one; off only when false. local.json. */
+  acceptRemote?: boolean;
   /** Automatic session starts per rolling hour before an approval is needed; local.json. Absent: 5. */
   autoStartLimit?: number;
   /** Most crew sessions (started by another session) plus bot jobs that run at once on this machine; local.json.
@@ -202,6 +204,22 @@ export interface HostPeer {
 }
 
 /** What one host tells another to join its group: id, name, tailnet URL and public key (the host key never leaves). */
+/** A paired host that may start Claude sessions on this one. */
+export interface RemoteCaller {
+  id: string;
+  name: string;
+  pairedAt: string;
+  lastSeenAt?: string;
+}
+
+/** A host this one may start Claude sessions on. */
+export interface RemoteMachine {
+  id: string;
+  name: string;
+  url: string;
+  pairedAt: string;
+}
+
 export interface HostInfo {
   id: string;
   name: string;
@@ -1087,6 +1105,8 @@ export interface ReleaseNotes {
 
 /** What a device or host signs to sign in: bound to the host it signs in on, so a nonce relayed from another host is refused. */
 export const challengeMessage = (hostId: string, nonce: string): string => `shub-login:${hostId}:${nonce}`;
+/** What a paired host signs to work on `hostId` (server/remote). Its own prefix: no signature fits both. */
+export const remoteChallengeMessage = (hostId: string, nonce: string): string => `shub-remote:${hostId}:${nonce}`;
 
 export const ROUTES = {
   health: 'GET /api/health',
@@ -1119,6 +1139,26 @@ export const ROUTES = {
   groupPull: 'POST /api/group/pull', // Bearer -> { items }
   groupPush: 'POST /api/group/push', // Bearer, { items } -> { changed, conflicts }
   // Join two hosts after a browser paired (see docs/SECURITY.md): the browser carries each host's info to the other.
+  // Remote work (server/remote, docs/SECURITY.md). The first group is what a paired host calls with its own token.
+  remotePair: 'POST /api/remote/pair', // { code, hostId, name, publicKey } -> { hostId, name }
+  remoteChallenge: 'POST /api/remote/challenge', // { hostId } -> { nonce, hostId }; sign remoteChallengeMessage
+  remoteSignIn: 'POST /api/remote/signin', // { hostId, nonce, signature } -> { token }
+  remoteStatus: 'GET /api/remote/status', // -> { accepting, full, projects }
+  remoteSessions: 'GET /api/remote/sessions', // -> Session[] this host started here
+  remoteStart: 'POST /api/remote/sessions', // { projectId, prompt, name? } -> Session
+  remoteMessages: 'GET /api/remote/sessions/:id/messages', // -> ChatMessage[]
+  remotePermission: 'GET /api/remote/sessions/:id/permission', // -> { dialog }
+  remotePermissionAnswer: 'POST /api/remote/sessions/:id/permission', // { key, text }; one yes or no only
+  remoteAnswer: 'POST /api/remote/sessions/:id/answer', // { summary, answers }
+  remoteChoice: 'POST /api/remote/sessions/:id/choice', // { index, choice }
+  remoteClose: 'DELETE /api/remote/sessions/:id',
+  // The user of this host.
+  remoteCode: 'POST /api/remote/code', // -> { code, expiresAt, url? }; only on the machine itself
+  remoteCallers: 'GET /api/remote/callers', // -> RemoteCaller[]
+  remoteCallerDelete: 'DELETE /api/remote/callers/:id',
+  remoteMachines: 'GET /api/remote/machines', // -> RemoteMachine[]
+  remoteMachineAdd: 'POST /api/remote/machines', // { url, code } -> RemoteMachine
+  remoteMachineDelete: 'DELETE /api/remote/machines/:id',
   groupJoinOffer: 'POST /api/group/join/offer', // -> HostInfo of this host; only a trusted host or a browser just approved here
   groupJoin: 'POST /api/group/join', // { host: HostInfo } -> { ok }; same checks, adds that host to the group and syncs
   groupPeers: 'GET /api/group/peers', // -> HostPeer[], user only

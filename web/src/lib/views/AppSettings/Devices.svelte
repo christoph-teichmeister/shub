@@ -9,6 +9,7 @@
   import Section from '../../components/Section/Section.svelte';
   import Skeleton from '../../components/Skeleton/Skeleton.svelte';
   import TextField from '../../components/TextField/TextField.svelte';
+  import RemoteWork from './RemoteWork.svelte';
   import { mmss, when } from '../../format.ts';
   import { api } from '../../stores/api.ts';
   import { addPasskey, onOwnMachine, passkeysSupported } from '../../stores/passkey.ts';
@@ -200,6 +201,8 @@
     </Section>
   </div>
 {/if}
+
+<div class="card"><RemoteWork /></div>
 
 {#if fleet.list.length > 0}
   <div class="card">

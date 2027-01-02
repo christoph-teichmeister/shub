@@ -10,6 +10,7 @@ import type {
   ContextFill,
   Decision,
   OldSession,
+  PermissionDialog,
   PermissionMode,
   Project,
   ProjectView,
@@ -95,6 +96,12 @@ export interface Sessions {
   closedClaudeIds(): Set<string>;
   /** Why no further crew session or bot job fits on this machine (local.json `sessionLimit`); null while one does. */
   full(): string | null;
+  /** 429 when `startedBy` is a crew (a session's or a paired host's) and no further one fits. */
+  requireRoom(startedBy: string): void;
+  answerQuestions(id: string, summary: unknown, answers: unknown, mayType: boolean): Promise<void>;
+  permissionDialog(id: string): PermissionDialog | null;
+  answerChoice(id: string, index: number, choice: string): void;
+  claudeRunning(id: string): boolean;
   /** Permission checks happen before; this just starts. */
   /** byUser: the user (web or CLI) asked, so the app's default permission mode applies. */
   /** `run`: a command the terminal runs instead of Claude (a bot's job), the Claude session id appended. */

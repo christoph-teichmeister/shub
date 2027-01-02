@@ -24,6 +24,7 @@ import * as projects from './projects/index.ts';
 import * as notes from './notes/index.ts';
 import * as plugins from './plugins/index.ts';
 import * as updates from './updates/index.ts';
+import * as remote from './remote/index.ts';
 import * as api from './api/index.ts';
 
 // Started from a git hook or another repo's tooling, GIT_DIR and friends would point every `git` call shub
@@ -60,6 +61,7 @@ use(null, notes.create(ctx, services));
 use(null, sounds.create(ctx));
 use('plugins', plugins.create(ctx, services));
 use(null, updates.create(ctx, services));
+use(null, { module: remote.create(ctx, services).module });
 
 // The api module owns the HTTP server: auth check, routing, events WebSocket, static web app.
 const server = await api.listen(ctx, services, modules);
