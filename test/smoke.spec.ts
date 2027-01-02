@@ -88,6 +88,7 @@ const API: Record<string, unknown> = {
   '/api/auth/me': { caller: { kind: 'user', id: 'user' }, device: null, machine: true },
   '/api/devices': [],
   '/api/remote/callers': [],
+  '/api/remote/crews': [],
   '/api/group/conflicts': [],
   '/api/group/handovers': [],
   '/api/group/transcripts': { running: false, done: 0, total: 0, size: 3_145_728 },

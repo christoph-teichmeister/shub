@@ -120,10 +120,14 @@
         {@render options()}
       {:else}
         {#if said}<div class="said"><Preview md={said} bare /></div>{/if}
-        <form onsubmit={send}>
-          <TextField label="Reply to {session.name}" hideLabel placeholder="Reply…" bind:value={reply} />
-          <Button type="submit" variant="primary" disabled={sending || !reply.trim()}>Send</Button>
-        </form>
+        {#if session.remote}
+          <p class="title">It runs on {session.remote.machine}: answer there.</p>
+        {:else}
+          <form onsubmit={send}>
+            <TextField label="Reply to {session.name}" hideLabel placeholder="Reply…" bind:value={reply} />
+            <Button type="submit" variant="primary" disabled={sending || !reply.trim()}>Send</Button>
+          </form>
+        {/if}
       {/if}
     {:else if question && session.pendingPermission?.questions}
       {@render children?.()}

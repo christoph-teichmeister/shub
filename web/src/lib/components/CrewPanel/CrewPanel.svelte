@@ -59,8 +59,14 @@
         {#each sorted as s (s.id)}
           <li class="member" class:hot={s.status === 'needs-you'}>
             <StatusDot status={shownStatus(s)} />
-            <a class="name" href={hrefFor(s)} title={s.name}>{s.name}</a>
-            <span class="status">{s.status === 'needs-you' ? STATUS_LABEL[s.status] : statusLabel(s)}</span>
+            {#if s.remote}
+              <span class="name" title={`${s.name} on ${s.remote.machine}`}>{s.name} · {s.remote.machine}</span>
+            {:else}
+              <a class="name" href={hrefFor(s)} title={s.name}>{s.name}</a>
+            {/if}
+            <span class="status"
+              >{s.remote?.asleep ? 'Asleep' : s.status === 'needs-you' ? STATUS_LABEL[s.status] : statusLabel(s)}</span
+            >
             {#if s.links.length}
               <span class="links">
                 {#each s.links as l (l.url)}{@render link(l.url, l.label)}{/each}

@@ -308,7 +308,9 @@ export class NotifyService implements Notify {
     const folder = crew && readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), crew);
     const title = folder ? `${folder.name}: ${session.name}` : session.name;
     const bot = crew ?? session.bot;
-    const url = crew ? `/?bot=${crew}` : sessionUrl(session);
+    // A crew on a paired machine has no page here: the link goes to the session that started it.
+    const boss = session.remote && this.#services.sessions.get(session.startedBy.replace(/^session:/, ''));
+    const url = crew ? `/?bot=${crew}` : sessionUrl(boss || session);
     if (settings.desktopNeedsYou) this.#desktop(title, text, bot);
     // A bot's own chat pushes unless it is on a screen; commands handed over are in the reply already pushed.
     const chat = !crew && !!session.bot;

@@ -49,6 +49,7 @@
   import { api, ApiError } from '../stores/api.ts';
   import { go, href, parseHash, router } from '../stores/router.svelte.ts';
   import {
+    allSessions,
     app,
     closeSession,
     compact,
@@ -124,7 +125,13 @@
   const notesOpen = $derived(views(root?.id).notes && !paused);
   const chromeOpen = $derived(views(root?.id).chrome && !paused);
   // Sessions the open one started, and the list it wrote for you: with either, it is an orchestrator.
-  const crew = $derived(root ? app.sessions.filter((s) => bossOf(s, app.sessions) === root.id).map(rolledUp) : []);
+  const crew = $derived(
+    root
+      ? allSessions()
+          .filter((s) => bossOf(s, app.sessions) === root.id)
+          .map(rolledUp)
+      : [],
+  );
   const hasCrew = $derived(!!crew.length || !!root?.todos?.length || !!root?.board);
   const crewOpen = $derived(hasCrew && !views(root?.id).crewHidden && !paused);
   // A page the server (or a link click) wants shown opens that session's pane: for the open tab group it is `root`.
