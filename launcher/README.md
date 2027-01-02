@@ -4,8 +4,10 @@ Installs, updates and starts [shub](https://github.com/christoph-teichmeister/sh
 Claude Code sessions in one window. Linux and macOS (Windows only inside WSL2), Node 24+, tmux 3.3+, Claude Code.
 
 ```sh
-npm i -g @christoph-teichmeister/shub && shub install
+npm i -g @christoph-teichmeister/shub && shub install --advanced
 ```
+
+There is no stable release yet: answer `beta` when asked for the channel.
 
 | Command                                                      | What it does                                                                                                                                                            |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

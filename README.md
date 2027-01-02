@@ -47,8 +47,10 @@ All features: [docs/FEATURES.md](docs/FEATURES.md).
 ## Install
 
 ```sh
-npm i -g @christoph-teichmeister/shub && shub install
+npm i -g @christoph-teichmeister/shub && shub install --advanced
 ```
+
+There is no stable release yet: answer `beta` when asked for the channel.
 
 The npm package is only the launcher (`shub`). In a terminal, `shub install` walks you through the setup: it checks
 Node, tmux and Claude Code (and says how to install what is missing), downloads the latest signed release from GitHub,

@@ -85,7 +85,7 @@
   <body>
     <main>
       <header>
-        <h1>shub<span>_</span></h1>
+        <h1>shub<span aria-hidden="true">_</span></h1>
         <p class="lead">Your session hub: all your Claude Code sessions in one window, grouped by project.</p>
         <p>
           <a href="#install">Install</a> · <a href="#phone">Phone setup</a> ·
@@ -118,7 +118,7 @@
             width="1440"
             height="860"
             loading="lazy"
-            alt="shub with the crew panel: a Your turn list and three started sessions with their status and PR links"
+            alt="shub with the crew panel: a Your turn list and three started sessions with their status, two with PR links"
         /></a>
         <figcaption>A session and the crew sessions it started.</figcaption>
       </figure>
@@ -132,8 +132,9 @@
         <li>
           Install and set up:
           <pre><code>npm i -g @christoph-teichmeister/shub && shub install --advanced</code></pre>
-          There is no stable release yet: answer <code>beta</code> when asked for the channel. The guided setup checks
-          what is missing, downloads the latest signed release and runs it as a background service.
+          There is no stable release yet: answer <code>beta</code> when asked for the channel and press Enter for the
+          other questions. The guided setup checks what is missing, downloads the latest signed release and runs it as a
+          background service.
         </li>
         <li>
           Open <code>http://127.0.0.1:4780</code> (<code>shub open</code>) and paste the token from
@@ -151,7 +152,7 @@
       <h2 id="phone">Phone setup</h2>
       <p>
         The phone reaches your machine over <a href="https://tailscale.com">Tailscale</a>. shub listens on
-        <code>127.0.0.1</code> only and is never exposed to the public internet.
+        <code>127.0.0.1</code> only and does not expose itself to the public internet: tailnet only, no Funnel.
       </p>
       <ol>
         <li>
@@ -163,7 +164,7 @@
           In shub on the machine, open <strong>Settings &gt; Devices &gt; Phone access</strong> and press
           <strong>Share shub in the tailnet</strong> (it runs <code>tailscale serve</code>).
         </li>
-        <li>Under the paired devices, press <strong>+ Pair a device</strong> to get a QR code.</li>
+        <li>In Paired devices (same page), press <strong>+ Pair a device</strong> to get a QR code.</li>
         <li>Scan the code with the phone camera. No token to type.</li>
         <li>Approve the phone when shub on the machine asks.</li>
         <li>Add shub to the home screen and allow notifications.</li>

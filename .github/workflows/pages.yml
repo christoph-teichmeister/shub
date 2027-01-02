@@ -24,7 +24,10 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - run: cp -r docs/screenshots web/public/icons/icon.svg site/
+      - run: |
+          mkdir site/screenshots
+          cp docs/screenshots/{desktop,crew,phone}.png site/screenshots/
+          cp web/public/icons/icon.svg site/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

@@ -51,7 +51,7 @@ const sessions: Session[] = [
   },
   sess('s2', 'webshop', 'Add coupon codes', 'working', 1),
   sess('s3', 'mobile-app', 'Dark mode for settings', 'your-turn', 6),
-  sess('s4', 'mobile-app', 'Review PR 214', 'waiting', 12),
+  sess('s4', 'mobile-app', 'Review PR 87', 'waiting', 12),
   sess('s5', 'infra', 'Upgrade Postgres to 17', 'working', 3),
   sess('s6', 'blog', 'Draft post on tmux', 'your-turn', 25),
 ];
@@ -147,7 +147,7 @@ test('desktop: sidebar and control center', async ({ page }) => {
   await page.locator('.xterm').waitFor();
   await page.waitForTimeout(1500); // the mocked terminal output draws
   await page.waitForTimeout(500); // fonts and the status pulse settle
-  await page.screenshot({ path: `${OUT}/desktop.png` });
+  await page.screenshot({ path: `${OUT}/desktop.png`, animations: 'disabled' });
 });
 
 test('desktop: orchestrator with its crew panel', async ({ page }) => {
@@ -186,7 +186,7 @@ test('desktop: orchestrator with its crew panel', async ({ page }) => {
   await page.getByRole('region', { name: 'Crew' }).waitFor();
   await page.locator('.xterm').waitFor();
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: `${OUT}/crew.png` });
+  await page.screenshot({ path: `${OUT}/crew.png`, animations: 'disabled' });
 });
 
 test('phone: overview with a question to answer', async ({ page }) => {
@@ -195,5 +195,5 @@ test('phone: overview with a question to answer', async ({ page }) => {
   await page.goto('/#/');
   await page.getByRole('heading', { name: /Needs you/ }).waitFor();
   await page.waitForTimeout(500);
-  await page.screenshot({ path: `${OUT}/phone.png` });
+  await page.screenshot({ path: `${OUT}/phone.png`, animations: 'disabled' });
 });
