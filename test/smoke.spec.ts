@@ -407,6 +407,49 @@ test('the machine chips come from the group: one pairing signs the browser in on
   expect(calls.filter((c) => c.path === '/api/group/peers').length).toBeGreaterThan(1);
 });
 
+test('switching machines in the bot view stays there: the same bot if that machine has it, else the list', async ({
+  page,
+}) => {
+  const ada = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const { errors } = await mockApi(page, {
+    'POST /api/auth/bootstrap': { device: { id: 'desk-1', state: 'active', level: 'control' } },
+    'POST /api/auth/challenge': { nonce: 'n1', hostId: 'host-1' },
+    'POST /api/auth/session': { token: 't1', expiresAt: '2099-01-01T00:00:00Z' },
+    '/api/bots': [ada],
+  });
+  let here: unknown[] = [ada];
+  await page.route(
+    (url) => url.hostname === '127.0.0.1' && url.pathname === '/api/bots',
+    (r) => r.fulfill({ json: here }),
+  );
+  await page.route('**/api/config', (r) => r.fulfill({ status: 401, json: { error: 'login required' } }), { times: 1 });
+  await page.goto('/#/');
+  await page.getByLabel('Access token').fill('secret');
+  const reloaded = page.waitForEvent('load');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await reloaded;
+  const machine = page.getByRole('button', { name: /^Machine / });
+  const switchMachine = async () => {
+    await machine.click();
+    const loaded = page.waitForEvent('load');
+    await page.getByRole('menu').locator('[role=menuitem]:enabled').first().click();
+    await loaded;
+  };
+
+  await page.goto('/#/bot/ada');
+  await switchMachine();
+  await expect(page.getByRole('link', { name: 'Profile of Ada' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/bot\/ada$/);
+
+  // The machine switched back to has another bot only: its list, without the "New bot" form.
+  here = [{ ...ada, slug: 'bob', name: 'Bob' }];
+  await switchMachine();
+  await expect(page).toHaveURL(/#\/bots\/list$/);
+  await expect(page.getByRole('list', { name: 'Bots' })).toContainText('Bob');
+  await expect(page.getByRole('form', { name: 'New bot' })).toHaveCount(0);
+  expect(errors.filter((e) => !e.includes('401'))).toEqual([]);
+});
+
 test('when the group cannot be asked, the per-browser machines are all there is', async ({ page }) => {
   await mockApi(page, {
     '/api/group/peers': { status: 500, json: { error: 'boom' } },

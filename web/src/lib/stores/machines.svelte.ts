@@ -18,6 +18,7 @@ import {
   setHidden,
 } from './device.ts';
 import { pushEnabled, sharePush } from './push.ts';
+import { parseHash } from './router.svelte.ts';
 
 interface MachineStatus {
   state: 'online' | 'offline' | 'pending';
@@ -97,10 +98,16 @@ async function pollOthers(): Promise<void> {
   }
 }
 
-/** Shows another machine: everything (sessions, events, terminals) reloads against it. */
+/**
+ * Shows another machine: everything (sessions, events, terminals) reloads against it. The bot view stays, with the
+ * open bot (App.svelte goes to the list if that machine lacks it); every other view becomes the sessions view.
+ */
 export function switchTo(origin: string): void {
   select(origin);
-  history.replaceState(null, '', '/#/'); // names the sessions view: a switch ignores the start view
+  const view = parseHash(location.hash).name;
+  // A hash in either case, so a switch ignores the start view.
+  const hash = view === 'bot' ? location.hash : view === 'bots' ? '#/bots/list' : '#/';
+  history.replaceState({ switched: true }, '', `/${hash}`);
   location.reload();
 }
 

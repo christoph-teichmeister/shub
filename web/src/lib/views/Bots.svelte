@@ -11,7 +11,7 @@
   import TextField from '../components/TextField/TextField.svelte';
   import BotMenu from './BotMenu.svelte';
   import { api } from '../stores/api.ts';
-  import { go, href } from '../stores/router.svelte.ts';
+  import { go, href, router } from '../stores/router.svelte.ts';
   import { app, loadBots, ui } from '../stores/state.svelte.ts';
   import { toastError } from '../stores/toasts.svelte.ts';
 
@@ -41,10 +41,12 @@
     }
   }
 
-  // On the desktop the sidebar lists the bots, so "New bot" there lands straight in the form.
+  // On the desktop the sidebar lists the bots, so "New bot" there lands straight in the form. Not at #/bots/list
+  // (after a machine switch), where the list is what was asked for.
   let offered = false;
   $effect(() => {
-    if (offered || ui.phone || !app.bots.length || !app.projects.length) return;
+    const list = router.route.name === 'bots' && location.hash === '#/bots/list';
+    if (offered || list || ui.phone || !app.bots.length || !app.projects.length) return;
     offered = true;
     untrack(open);
   });
