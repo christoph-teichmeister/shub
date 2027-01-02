@@ -4,13 +4,15 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'n
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import webpush from 'web-push';
-import { ROUTES, type Approval, type Session } from '../../shared/api.ts';
+import { ROUTES, type Approval, type ChatMessage, type Session } from '../../shared/api.ts';
 import { HttpError, requireUser, type Router } from '../api/router.ts';
 import { avatarFile, botsDir, readBot } from '../bots/files.ts';
 import { publicUrl } from '../config/index.ts';
 import type { Context } from '../context.ts';
 import type { ShubModule } from '../module.ts';
 import type { Notify, Services } from '../services.ts';
+import { chatSince, followTranscript } from '../sessions/chat.ts';
+import { findTranscript } from '../sessions/old.ts';
 
 const MIGRATIONS = [
   `CREATE TABLE push_subscriptions (
@@ -76,6 +78,21 @@ export const notifySendArgs = (title: string, body: string, icon: string, pictur
 /** Heartbeats come every 30 s; one missed beat is still "in use". */
 const DESKTOP_ACTIVE_MS = 75_000;
 
+/** A push body holds about this much; the notification shows less anyway. */
+const BODY_MAX = 500;
+
+/** A chat reply as a notification shows it: markdown signs gone, one stretch of text. */
+export const plainBody = (text: string): string => {
+  const plain = text
+    .replace(/^[ \t]*```.*$/gm, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^[ \t]*(#{1,6}|>)[ \t]*/gm, '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+  return plain.length > BODY_MAX ? `${plain.slice(0, BODY_MAX - 1)}…` : plain;
+};
+
 const sessionUrl = (session: Session): string => `/?session=${encodeURIComponent(session.id)}`;
 
 export class NotifyService implements Notify {
@@ -84,6 +101,17 @@ export class NotifyService implements Notify {
   #vapid: Vapid | undefined;
   #desktopSeen = 0;
   #migrated = false;
+  /** Chats on a screen right now, by browser tab. */
+  #viewing = new Map<string, { chats: string[]; until: number }>();
+  /** Endpoints a push service refused: the next subscribe with one is told to make a new subscription. */
+  #dead = new Set<string>();
+  /** Replies written before this shub started are old news. */
+  #started = new Date().toISOString();
+  /** How far each bot chat's transcript is read, by session. */
+  #read = new Map<string, { file: string; offset: number }>();
+  /** The newest reply already seen, by bot: a resumed transcript repeats old lines. */
+  #said = new Map<string, string>();
+  #sending: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: Context, services: Services) {
     this.#ctx = ctx;
@@ -144,6 +172,67 @@ export class NotifyService implements Notify {
     );
   }
 
+  viewing(tab: string, chats: string[]): void {
+    if (chats.length) this.#viewing.set(tab, { chats, until: Date.now() + DESKTOP_ACTIVE_MS });
+    else this.#viewing.delete(tab);
+  }
+
+  #watching(sessionId: string): boolean {
+    return [...this.#viewing.values()].some((v) => v.until > Date.now() && v.chats.includes(sessionId));
+  }
+
+  /** True when this endpoint was refused since it was last handed in (once). */
+  dropped(endpoint: string): boolean {
+    return this.#dead.delete(endpoint);
+  }
+
+  /** A bot's own chat, not a job run or a replaced session finishing its handoff. */
+  #botChat(session: Session): boolean {
+    return (
+      !!session.bot &&
+      !session.automated &&
+      // Continued on another host, which pushes from now on.
+      !session.movedTo &&
+      this.#services.sessions
+        .list()
+        .filter((s) => s.bot === session.bot)
+        .at(-1)?.id === session.id
+    );
+  }
+
+  /** Pushes every reply a bot's chat got since the last call. */
+  replies(sessionId: string): void {
+    const session = this.#services.sessions.list().find((s) => s.id === sessionId);
+    if (!session?.claudeSessionId || !this.#botChat(session)) return;
+    const file = findTranscript(session.claudeSessionId, session.cwd)?.file;
+    if (!file) return;
+    // Also while nobody has the chat open: a reply before a long tool call has no hook of its own.
+    followTranscript(file, () => this.#ctx.bus.emit({ type: 'session.messages', sessionId }));
+    const known = this.#read.get(sessionId);
+    const delta = chatSince(file, known?.file === file ? known.offset : undefined, false);
+    this.#read.set(sessionId, { file, offset: delta.offset });
+    this.#pushReplies(session, delta.messages);
+  }
+
+  #pushReplies(session: Session, messages: ChatMessage[]): void {
+    const slug = session.bot!;
+    const since = this.#said.get(slug) ?? this.#started;
+    const settings = this.#services.config.get().notifications;
+    for (const m of messages) {
+      // `to`: told another bot, nothing said to the user.
+      if (m.role !== 'assistant' || 'to' in m || !m.at || m.at <= since) continue;
+      this.#said.set(slug, m.at);
+      // A question card: needsYou pushes it.
+      if (m.id.endsWith(':question') && settings.pushNeedsYou) continue;
+      const body = plainBody(m.text);
+      if (!body || !settings.pushYourTurn || this.#watching(session.id) || this.#services.breaks?.locked()) continue;
+      const name = readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), slug)?.name;
+      const payload = { title: name ?? session.name, body, url: `/?bot=${slug}`, tag: `session-${session.id}` };
+      // One after the other: the notifications of a turn replace each other, the last one must be the newest.
+      this.#sending = this.#sending.then(() => this.push({ ...payload, bot: slug })).catch(() => {});
+    }
+  }
+
   #desktop(title: string, body: string, bot?: string): void {
     const icon = join(this.#ctx.paths.appDir, 'web', 'dist', 'icons', 'icon-192.png');
     const folder = bot ? readBot(botsDir(this.#services.config.get(), this.#ctx.paths.configDir), bot) : null;
@@ -181,13 +270,16 @@ export class NotifyService implements Notify {
       rows.map(({ endpoint, subscription, vapid }) =>
         webpush
           .sendNotification(JSON.parse(subscription), body, {
-            TTL: 3600,
+            TTL: 24 * 3600,
+            // Every push shows a notification; Android holds back normal ones while the phone dozes.
+            urgency: 'high',
             ...(vapid ? { vapidDetails: { subject, ...(JSON.parse(vapid) as Vapid) } } : {}),
           })
           .catch((err) => {
             // Gone, unknown or rejected: the push service dropped the subscription.
             if ([401, 403, 404, 410].includes(err?.statusCode)) {
               this.#db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint);
+              this.#dead.add(endpoint);
             } else console.error('shub: push failed', err?.statusCode ?? err);
           }),
       ),
@@ -216,7 +308,10 @@ export class NotifyService implements Notify {
     const bot = crew ?? session.bot;
     const url = crew ? `/?bot=${crew}` : sessionUrl(session);
     if (settings.desktopNeedsYou) this.#desktop(title, text, bot);
-    if (settings.pushNeedsYou && !this.#phoneQuiet())
+    // A bot's own chat pushes unless it is on a screen; commands handed over are in the reply already pushed.
+    const chat = !crew && !!session.bot;
+    if (chat && session.pendingCommands?.length && settings.pushYourTurn) return;
+    if (settings.pushNeedsYou && !(chat ? this.#watching(session.id) : this.#phoneQuiet()))
       void this.push({ title, body: text, url, tag: `session-${session.id}`, bot });
   }
 
@@ -224,10 +319,9 @@ export class NotifyService implements Notify {
     // Not your turn: an orchestrator (board, or a working crew) or a crew member whose turn goes to its
     // orchestrator, unless it wrote something for you.
     // A session that runs on its own (a bot's job) reports by itself.
-    if (session.automated) return;
+    // A bot's chat pushes each reply instead (replies).
+    if (session.automated || session.bot) return;
     const all = this.#services.sessions.list();
-    // A bot's replaced session finishing its handoff is nothing for the user.
-    if (session.bot && all.filter((s) => s.bot === session.bot).at(-1)?.id !== session.id) return;
     const notYours =
       !session.todos?.length &&
       (!!session.board ||
@@ -242,7 +336,7 @@ export class NotifyService implements Notify {
       return;
     const title = session.name;
     const tag = `session-${session.id}`;
-    void this.push({ title, body: 'Claude finished.', url: sessionUrl(session), tag, bot: session.bot });
+    void this.push({ title, body: 'Claude finished.', url: sessionUrl(session), tag });
   }
 
   approval(approval: Approval): void {
@@ -318,6 +412,7 @@ function routes(notify: NotifyService, services: Services, router: Router): void
     if (body.vapid !== undefined && !isVapid(body.vapid)) {
       throw new HttpError(400, 'vapid: { publicKey, privateKey } as base64url P-256 keys');
     }
+    if (notify.dropped(body.endpoint)) return { ok: true, gone: true };
     if (!notify.subscribe({ endpoint: body.endpoint, keys: body.keys }, req.caller.deviceId ?? null, body.vapid))
       throw new HttpError(409, 'endpoint belongs to another device');
     return { ok: true };
@@ -329,6 +424,12 @@ function routes(notify: NotifyService, services: Services, router: Router): void
     services.breaks?.presence();
     return { ok: true };
   });
+  router.add(ROUTES.pushViewing, (req) => {
+    requireUser(req.caller);
+    const chats = (req.query.get('chats') ?? '').split(',').filter(Boolean).slice(0, 20);
+    notify.viewing(String(req.query.get('tab')).slice(0, 40), chats);
+    return { ok: true };
+  });
   router.add(ROUTES.pushTest, async (req) => {
     requireUser(req.caller);
     await notify.test(req.query.get('device') ?? req.caller.deviceId);
@@ -338,5 +439,13 @@ function routes(notify: NotifyService, services: Services, router: Router): void
 
 export function create(ctx: Context, services: Services): { module: ShubModule; service: NotifyService } {
   const notify = new NotifyService(ctx, services);
+  ctx.bus.on((e) => {
+    if (e.type !== 'session.status' && e.type !== 'session.messages') return;
+    try {
+      notify.replies(e.sessionId);
+    } catch (err) {
+      console.error('shub: reading a bot reply for push failed', err);
+    }
+  });
   return { module: { name: 'notify', routes: (router) => routes(notify, services, router) }, service: notify };
 }

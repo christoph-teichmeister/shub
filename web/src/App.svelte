@@ -9,6 +9,8 @@
   import { select } from './lib/stores/device.ts';
   import { checkAppUpdate } from './lib/stores/loader.ts';
   import { fleet, loadMachines } from './lib/stores/machines.svelte.ts';
+  import { resyncPush } from './lib/stores/push.ts';
+  import { viewed } from './lib/stores/viewing.svelte.ts';
   import { toast } from './lib/stores/toasts.svelte.ts';
   import { go, router } from './lib/stores/router.svelte.ts';
   import {
@@ -69,10 +71,20 @@
     const checkApp = () =>
       checkAppUpdate(fleet.list.map((m) => m.origin)).then((r) => r.updated && r.version && reloadForUpdate(r.version));
     // The loader also announces an install it made on its own (another tab's check, a page navigation).
-    const onLoader = (e: MessageEvent) =>
-      e.data?.type === 'app-updated' && e.data.version && reloadForUpdate(e.data.version);
+    const onLoader = (e: MessageEvent) => {
+      if (e.data?.type === 'push-changed') void resyncPush().catch(() => {});
+      if (e.data?.type === 'app-updated' && e.data.version) reloadForUpdate(e.data.version);
+    };
     navigator.serviceWorker?.addEventListener('message', onLoader);
-    void loadMachines().then(checkApp);
+    // The push subscription is handed in again at start and, hourly at most, when the app comes back.
+    let synced = 0;
+    const syncPush = () => {
+      if (document.hidden || Date.now() - synced < 60 * 60_000) return;
+      synced = Date.now();
+      void resyncPush().catch(() => (synced = 0));
+    };
+    document.addEventListener('visibilitychange', syncPush);
+    void loadMachines().then(() => (syncPush(), checkApp()));
     const appTimer = setInterval(() => void checkApp(), 30 * 60_000);
     // Child worktrees: busy ends when a headless run goes quiet, merged needs a fetch now and then.
     // Skipped while the tab is hidden or no child exists; coming back to the tab ticks at once.
@@ -100,8 +112,32 @@
       void api('presence', ui.phone ? { query: { phone: '1' } } : undefined).catch(() => {});
     const beatTimer = setInterval(beat, 30_000);
     beat();
+    // Which chats are on this screen: their replies push nowhere. A desktop counts only while it is in use.
+    const tab = Math.random().toString(36).slice(2);
+    let told = '';
+    const look = () => {
+      const here =
+        document.visibilityState === 'visible' &&
+        (ui.phone || (document.hasFocus() && Date.now() - lastInput < 5 * 60_000));
+      const chats = here ? viewed.join(',') : '';
+      if (chats || told) void api('pushViewing', { query: { tab, chats } }).catch(() => {});
+      told = chats;
+    };
+    const lookEvents = ['visibilitychange', 'focus', 'blur'] as const;
+    for (const e of lookEvents) addEventListener(e, look, { capture: e === 'visibilitychange' });
+    const lookTimer = setInterval(look, 30_000);
+    const stopLooking = $effect.root(() => {
+      $effect(() => {
+        void viewed.join(',');
+        untrack(look);
+      });
+    });
     return () => (
       clearInterval(beatTimer),
+      clearInterval(lookTimer),
+      stopLooking(),
+      lookEvents.forEach((e) => removeEventListener(e, look, { capture: e === 'visibilitychange' })),
+      document.removeEventListener('visibilitychange', syncPush),
       events.forEach((e) => removeEventListener(e, onInput)),
       clearInterval(appTimer),
       clearInterval(childTimer),
