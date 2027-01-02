@@ -165,7 +165,7 @@ export interface Sessions {
   ensureClaude(id?: string): Promise<void>;
   /** Claude's SessionStart hook fired: types a command that waited for this session to come up. */
   started(id: string): void;
-  oldSessions(projectId: string): OldSession[];
+  oldSessions(projectId: string, worktrees?: string[]): OldSession[];
 }
 
 /** server/notify: desktop notifications and web push. */

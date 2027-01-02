@@ -810,6 +810,8 @@ export interface OldSession {
   firstPrompt: string;
   turns: number;
   lastAt: string;
+  /** Folder name of the worktree it ran in; absent for the project folder itself. */
+  worktree?: string;
   /** Ran on this other host; resuming it forks. */
   host?: string;
   /** Its owner runs it right now: resuming here is refused unless taken over. */

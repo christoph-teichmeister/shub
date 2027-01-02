@@ -402,3 +402,38 @@ test('bot fresh start: the new session is there at once, the old one hands off a
   assert.deepEqual([ada.last?.text, ada.last?.own], ['are you there?', true]);
   await json('DELETE', `/api/sessions/${next.id}`);
 });
+
+test('session start --resume runs claude --resume in the worktree the conversation belongs to', async () => {
+  const repo = join(root, 'resume-repo');
+  const tree = join(root, 'resume-wt');
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+  mkdirSync(repo);
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { env, stdio: 'ignore' });
+  git('init', '-q');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x', '--allow-empty');
+  git('worktree', 'add', '-q', '-b', 'b', tree);
+  const id = '3f59675d-6a39-4d55-9f7e-0c6a1d2c3b4a';
+  const folder = join(dirs.claude, 'projects', tree.replace(/[^A-Za-z0-9]/g, '-'));
+  mkdirSync(folder, { recursive: true });
+  const said = { type: 'user', cwd: tree, message: { content: 'fix it' } };
+  writeFileSync(join(folder, `${id}.jsonl`), JSON.stringify(said));
+
+  const project = await json<ProjectView>('POST', '/api/projects', { name: 'Resume', path: repo });
+  const old = await json<{ worktree?: string }[]>('GET', `/api/projects/${project.id}/old-sessions`);
+  assert.equal(old[0]?.worktree, 'resume-wt');
+
+  const cli = (resume: string) =>
+    promisify(execFile)(
+      process.execPath,
+      [join(appDir, 'cli', 'shub.ts'), 'session', 'start', project.id, '--resume', resume, '--json'],
+      { env: { ...env, SHUB_URL: base, SHUB_TOKEN: readFileSync(join(dirs.state, 'token'), 'utf8').trim() } },
+    );
+  const before = (await json<Session[]>('GET', '/api/sessions')).length;
+  await assert.rejects(cli('1b0e4c2a-6a39-4d55-9f7e-0c6a1d2c3b4a'), /no such conversation/);
+  assert.equal((await json<Session[]>('GET', '/api/sessions')).length, before);
+  const started = JSON.parse((await cli(id)).stdout) as Session;
+  assert.equal(started.cwd, tree);
+  const args = join(dirs.out, `${started.id}.args`);
+  const argv = await waitFor(() => existsSync(args) && readFileSync(args, 'utf8'), 'fake claude');
+  assert.match(String(argv), new RegExp(`--resume ${id}`));
+});
