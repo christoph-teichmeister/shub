@@ -7,10 +7,12 @@
   import Button from '../components/Button/Button.svelte';
   import EmptyState from '../components/EmptyState/EmptyState.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
+  import MachineSwitcher from '../components/MachineSwitcher/MachineSwitcher.svelte';
   import SelectField from '../components/SelectField/SelectField.svelte';
   import TextField from '../components/TextField/TextField.svelte';
   import BotMenu from './BotMenu.svelte';
   import { api } from '../stores/api.ts';
+  import { fleet } from '../stores/machines.svelte.ts';
   import { go, href, router } from '../stores/router.svelte.ts';
   import { app, loadBots, ui } from '../stores/state.svelte.ts';
   import { toastError } from '../stores/toasts.svelte.ts';
@@ -66,6 +68,8 @@
       <h1>Bots</h1>
       {#if !form}<Button size="sm" variant="primary" icon="plus" onclick={open}>New bot</Button>{/if}
     </header>
+    <!-- The desktop has its chip in the sidebar. -->
+    {#if ui.phone && fleet.list.length}<MachineSwitcher />{/if}
 
     {#if form}
       <form onsubmit={create} aria-label="New bot">

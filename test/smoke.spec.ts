@@ -460,6 +460,34 @@ test('switching machines in the bot view stays there: the same bot if that machi
   expect(errors.filter((e) => !e.includes('401'))).toEqual([]);
 });
 
+test('the phone bot list shows the machine chips, and switching there stays in the bot list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { errors } = await mockApi(page, {
+    'POST /api/auth/bootstrap': { device: { id: 'phone-1', state: 'active', level: 'control' } },
+    'POST /api/auth/challenge': { nonce: 'n1', hostId: 'host-1' },
+    'POST /api/auth/session': { token: 't1', expiresAt: '2099-01-01T00:00:00Z' },
+    '/api/bots': [{ slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 }],
+  });
+  await page.route('**/api/config', (r) => r.fulfill({ status: 401, json: { error: 'login required' } }), { times: 1 });
+  await page.goto('/#/');
+  await page.getByLabel('Access token').fill('secret');
+  const reloaded = page.waitForEvent('load');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await reloaded;
+  await page.goto('/#/bots');
+  const chips = page.getByRole('navigation', { name: 'Machines' });
+  const other = chips.getByRole('button', { name: /Laptop/ });
+  await expect(other).toBeVisible();
+  await page.screenshot({ path: 'test-results/bot-list-machines-phone.png' });
+  const loaded = page.waitForEvent('load');
+  await other.click();
+  await loaded;
+  await expect(page).toHaveURL(/#\/bots\/list$/);
+  await expect(page.getByRole('list', { name: 'Bots' })).toContainText('Ada');
+  await expect(chips.locator('[aria-current="true"]')).toContainText('Laptop');
+  expect(errors.filter((e) => !e.includes('401'))).toEqual([]);
+});
+
 test('when the group cannot be asked, the per-browser machines are all there is', async ({ page }) => {
   await mockApi(page, {
     '/api/group/peers': { status: 500, json: { error: 'boom' } },
