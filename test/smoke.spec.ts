@@ -2631,6 +2631,7 @@ test('a bot opens as a chat in the bot view, its terminal in the sessions view',
   await tidy.click();
   await expect.poll(() => calls.find((c) => c.path === '/api/bots/ada/tell')?.body).toEqual({ run: 'tidy' });
   await expect(page.getByRole('button', { name: 'Executive TLDR Summary' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Offenes abarbeiten' })).toBeEnabled();
   const columns = [page.getByRole('region', { name: 'Chat', exact: true })];
   // The chat fills its column, however wide the window is.
   await page.setViewportSize({ width: 3200, height: 800 });

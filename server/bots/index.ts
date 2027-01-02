@@ -282,7 +282,7 @@ export function create(
       return body.message.trim() ? body.message : ' ';
     }
     if (body.run !== undefined) {
-      if (!Object.hasOwn(DESK_RUNS, body.run as string)) throw new HttpError(400, 'run: summary or tidy');
+      if (!Object.hasOwn(DESK_RUNS, body.run as string)) throw new HttpError(400, 'run: summary, tidy or open');
       return DESK_RUNS[body.run as DeskRun].prompt;
     }
     if (body.ask !== undefined) {

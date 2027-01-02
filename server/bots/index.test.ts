@@ -248,7 +248,7 @@ test('a new bot gets a plain folder, and the desk talks to its session', async (
   await post(ROUTES.botTell, 'bo', { run: 'tidy' });
   assert.deepEqual(sent, [DESK_RUNS.tidy.prompt]);
   assert.equal(deskRunLabel(sent[0]!), 'Desk aufräumen');
-  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { run: 'toString' }), /summary or tidy/);
+  await assert.rejects(async () => post(ROUTES.botTell, 'bo', { run: 'toString' }), /summary, tidy or open/);
   writeFileSync(join(root, 'bots', 'bo', 'desk.md'), '## Zu tun\n- Upload it\n');
   const todos = async () => {
     const found = router.match('GET', '/api/bots/bo/desk')!;
