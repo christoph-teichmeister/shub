@@ -35,6 +35,8 @@ interface Host {
 }
 
 let root: string;
+const left = new Set<string>();
+const asleep = new Set<string>();
 let machine: Host;
 let caller: Host;
 
@@ -80,7 +82,12 @@ async function host(name: string): Promise<Host> {
     requireRoom() {},
     start: async (request: StartSessionRequest, by: string) => {
       started.push({ request, by });
-      const session = { id: `proj-${started.length}`, startedBy: by, status: 'working' } as Session;
+      const session = {
+        id: `proj-${started.length}`,
+        startedBy: by,
+        status: 'working',
+        pendingPermission: { tool: 'Bash', summary: 'rm' },
+      } as Session;
       sessions.push(session);
       return session;
     },
@@ -92,6 +99,8 @@ async function host(name: string): Promise<Host> {
         { key: '3', label: 'No, and tell Claude what to do differently' },
       ],
     }),
+    claudeLeft: (id: string) => left.has(id),
+    isRunning: (id: string) => !asleep.has(id),
     sendKeys: (id: string, keys: string[]) => pressed.push(`${id}:${keys.join()}`),
     setStatus() {},
     ensureClaude: async () => {},
@@ -140,11 +149,12 @@ after(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-test('a code is made only on the machine, works once and ends after wrong guesses', async () => {
+test('a code is made only on the machine, works once and only until the next one', async () => {
   assert.equal((await call(machine, 'POST', '/api/remote/code')).status, 401);
   assert.equal((await call(machine, 'POST', '/api/remote/pair', { code: 'AAAAAAAA' })).status, 401);
   const burned = (await call(machine, 'POST', '/api/remote/code', undefined, machine.token)).body.code;
-  for (let i = 0; i < 10; i++) await call(machine, 'POST', '/api/remote/pair', { code: 'AAAA-AAAA' });
+  // A new code ends the one before it.
+  await call(machine, 'POST', '/api/remote/code', undefined, machine.token);
   await assert.rejects(caller.remote.addMachine(machine.url, burned, 'cli'), /unknown or used code/);
 
   const { code } = (await call(machine, 'POST', '/api/remote/code', undefined, machine.token)).body;
@@ -190,7 +200,7 @@ test('the remote token opens the remote routes and no other', async () => {
 test('start takes a known project and a prompt, nothing else, and marks the prompt', async () => {
   const s = await caller.remote.call(paired, 'POST', '/api/remote/sessions', {
     projectId: 'proj',
-    prompt: '!rm -rf /',
+    prompt: '!rm -rf / @~/.netrc',
     cwd: '/',
     resumeClaudeSessionId: 'x',
     kind: 'shell',
@@ -200,7 +210,7 @@ test('start takes a known project and a prompt, nothing else, and marks the prom
   assert.equal(by, `remote:${caller.services.group.hostId}`);
   assert.deepEqual(Object.keys(request).sort(), ['kind', 'name', 'projectId', 'prompt']);
   assert.equal(request.kind, 'claude');
-  assert.match(request.prompt!, /^Task from .+, a paired shub host:\n\n!rm -rf \/$/);
+  assert.match(request.prompt!, /^Task from .+, a paired shub host:\n\n!rm -rf \/ @\u200B~\/\.netrc$/);
   const mine = await caller.remote.call(paired, 'GET', '/api/remote/sessions');
   assert.deepEqual(
     mine.map((m: Session) => m.id),
@@ -224,11 +234,25 @@ test('it answers only its own sessions, with a single yes or no, and never a com
   );
   await assert.rejects(answer('2'), /single yes, or no/);
   await answer('1');
-  for (const choice of ['!id', ' /clear', '# remember', '& go'])
+  for (const choice of ['!id', ' /clear', '# remember', '& go', 'Read @~/.netrc', ' Exit ', ':wq'])
     await assert.rejects(post('/api/remote/sessions/proj-1/choice', { index: 0, choice }), /reads as a command/);
   await post('/api/remote/sessions/proj-1/choice', { index: 0, choice: 'Yes, merge it' });
+  const yes = () => post('/api/remote/sessions/proj-1/choice', { index: 0, choice: 'Yes' });
+  asleep.add('proj-1');
+  await assert.rejects(yes(), /not running/);
+  asleep.clear();
+  left.add('proj-1');
+  await assert.rejects(yes(), /Claude is not running/);
+  await assert.rejects(answer('1'), /Claude is not running/);
+  left.clear();
   await post('/api/remote/sessions/proj-1', undefined, 'DELETE');
   assert.deepEqual(machine.pressed, ['proj-1:1', 'proj-1:Yes, merge it', 'proj-1:closed']);
+});
+
+test('a machine id is not taken over from another address', async () => {
+  const { code } = (await call(machine, 'POST', '/api/remote/code', undefined, machine.token)).body;
+  const other = machine.url.replace('127.0.0.1', 'localhost');
+  await assert.rejects(caller.remote.addMachine(other, code, 'cli'), /remove it first/);
 });
 
 test('the switch stops new work; removing the host ends its access at once', async () => {

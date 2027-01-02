@@ -170,7 +170,7 @@ test('claude sessions fall back to a login shell when claude exits', () => {
     resume: false,
   });
   const c = argv.indexOf('-c');
-  assert.match(argv[c + 1], /claude "\$@"; exec /);
+  assert.match(argv[c + 1], /claude "\$@"; tmux set-option -p @shub_left 1 [^;]*; exec /);
   assert.deepEqual(argv.slice(c + 3, c + 6), ['--session-id', 'u', '--settings']);
 });
 

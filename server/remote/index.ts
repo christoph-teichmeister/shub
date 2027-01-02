@@ -17,11 +17,11 @@ import { findTranscript } from '../sessions/old.ts';
 
 const CODE_TTL_MS = 5 * 60_000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const MAX_CODE_MISSES = 10;
 const CHALLENGE_TTL_MS = 60_000;
 const TOKEN_TTL_MS = 5 * 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 const PROMPT_MAX = 50_000;
+const CHALLENGES_MAX = 100;
 // shortcut: fixed cap of open sessions per caller, on top of the machine's sessionLimit; a setting when it is too low.
 export const REMOTE_OPEN_MAX = 5;
 
@@ -62,15 +62,23 @@ export function machineUrl(value: unknown): string {
  * Claude may do from then on ("don't ask again", "auto-accept edits").
  */
 export const remoteMayPress = (label: string): boolean =>
-  /^(yes|yes, proceed|yes, manually approve edits)$/i.test(label.trim()) || /^no\b/i.test(label.trim());
+  /^(yes|yes, proceed|yes, manually approve edits)$/i.test(label.trim()) ||
+  (/^no\b/i.test(label.trim()) && !/\bexit\b/i.test(label));
 
-/** A typed line that Claude Code would not take as a message: shell, slash command, memory or background. */
-export const isCommandLine = (text: string): boolean => /^\s*[!/#&]/.test(text);
+/**
+ * A typed line that Claude Code would not take as a plain message: shell, slash command, memory, background, a word
+ * that quits it, or an `@` mention, which attaches a file without asking.
+ */
+export const isCommandLine = (text: string): boolean => /^\s*[!/#&]|@|^\s*(exit|quit|:w?q!?)\s*$/i.test(text);
+
+/** Claude Code reads a file for every `@path` it is sent, with no permission prompt: no mention survives this. */
+export const noMentions = (text: string): string => text.replace(/@/g, '@\u200B');
 
 export class RemoteService {
   #ctx: Context;
   #services: Services;
-  #code?: { code: string; expires: number; misses: number };
+  #code?: { code: string; expires: number };
+  #starting = new Map<string, number>(); // caller -> starts under way
   #challenges = new Map<string, { callerId: string; expires: number }>(); // nonce -> caller
   #tokens = new Map<string, { callerId: string; expires: number }>(); // token hash -> caller
   #out = new Map<string, string>(); // tokens we hold for machines, by their id
@@ -103,7 +111,7 @@ export class RemoteService {
   newCode(): { code: string; expiresAt: string; url?: string } {
     const code = Array.from(randomBytes(8), (b) => CODE_ALPHABET[b % 32]).join('');
     const expires = Date.now() + CODE_TTL_MS;
-    this.#code = { code, expires, misses: 0 };
+    this.#code = { code, expires };
     return { code, expiresAt: new Date(expires).toISOString(), url: publicUrl(this.#services.config.get()) };
   }
 
@@ -111,7 +119,6 @@ export class RemoteService {
   pair(body: Record<string, unknown>): { hostId: string; name: string } {
     const pairing = this.#code;
     if (!pairing || pairing.expires < Date.now() || normalizeCode(body.code) !== pairing.code) {
-      if (pairing && ++pairing.misses >= MAX_CODE_MISSES) this.#code = undefined;
       throw new HttpError(401, 'unknown or used code');
     }
     const { hostId, name, publicKey } = body;
@@ -171,6 +178,7 @@ export class RemoteService {
     if (!caller) throw new HttpError(403, 'not paired with this machine');
     const now = Date.now();
     for (const [n, c] of this.#challenges) if (c.expires < now) this.#challenges.delete(n);
+    if (this.#challenges.size >= CHALLENGES_MAX) this.#challenges.delete(this.#challenges.keys().next().value!);
     const nonce = randomBytes(32).toString('base64url');
     this.#challenges.set(nonce, { callerId: caller.id, expires: now + CHALLENGE_TTL_MS });
     return { nonce, hostId: this.#services.group.hostId };
@@ -226,7 +234,7 @@ export class RemoteService {
     };
   }
 
-  /** The sessions this caller started, closed ones included. */
+  /** The sessions this caller started that are not closed. */
   sessions(callerId: string): Session[] {
     return this.#services.sessions.list().filter((s) => s.startedBy === startedBy(callerId));
   }
@@ -245,19 +253,25 @@ export class RemoteService {
       throw new HttpError(400, `prompt: 1 to ${PROMPT_MAX} characters`);
     if (name !== undefined && typeof name !== 'string') throw new HttpError(400, 'name: string');
     if (!this.#projects().some((p) => p.id === projectId)) throw new HttpError(404, 'no such project on this machine');
-    const open = this.sessions(caller.id).filter((s) => !['exited', 'paused'].includes(s.status)).length;
+    const starting = this.#starting.get(caller.id) ?? 0;
+    const open = starting + this.sessions(caller.id).filter((s) => !['exited', 'paused'].includes(s.status)).length;
     if (open >= REMOTE_OPEN_MAX) throw new HttpError(429, `${caller.name} has ${open} sessions open here already`);
     this.#services.sessions.requireRoom(startedBy(caller.id));
-    return this.#services.sessions.start(
-      {
-        kind: 'claude',
-        projectId: projectId as string,
-        name: name as string | undefined,
-        // The first line keeps the prompt from starting like a command, and says it is not the user typing.
-        prompt: `Task from ${caller.name}, a paired shub host:\n\n${prompt}`,
-      },
-      startedBy(caller.id),
-    );
+    this.#starting.set(caller.id, starting + 1);
+    try {
+      return await this.#services.sessions.start(
+        {
+          kind: 'claude',
+          projectId: projectId as string,
+          name: (name as string | undefined)?.replace(/[\p{Cc}\s]+/gu, ' ').trim(),
+          // The first line keeps the prompt from starting like a command, and says it is not the user typing.
+          prompt: `Task from ${caller.name}, a paired shub host:\n\n${noMentions(prompt)}`,
+        },
+        startedBy(caller.id),
+      );
+    } finally {
+      this.#starting.set(caller.id, this.#starting.get(caller.id)! - 1);
+    }
   }
 
   messages(callerId: string, id: string) {
@@ -269,20 +283,34 @@ export class RemoteService {
   }
 
   async answer(callerId: string, id: string, body: Record<string, unknown>): Promise<void> {
-    this.#own(callerId, id);
-    await this.#services.sessions.answerQuestions(id, body.summary, body.answers, true);
+    this.#inClaude(callerId, id);
+    const answers = Array.isArray(body.answers)
+      ? body.answers.map((a) => (typeof a?.other === 'string' ? { ...a, other: noMentions(a.other) } : a))
+      : body.answers;
+    await this.#services.sessions.answerQuestions(id, body.summary, answers, true);
     this.#log(startedBy(callerId), 'remote.answer', id);
   }
 
+  /** An own session whose Claude still runs: once it quit, the terminal is a shell. */
+  #inClaude(callerId: string, id: string): Session {
+    const session = this.#own(callerId, id);
+    if (this.#services.sessions.claudeLeft(id)) throw new HttpError(409, 'Claude is not running in that session');
+    return session;
+  }
+
+  /** Only what a hook reported as a permission request: not a question, not the dialogs of Claude Code's own setup. */
+  #dialog(callerId: string, id: string) {
+    const pending = this.#inClaude(callerId, id).pendingPermission;
+    return pending && !pending.questions ? this.#services.sessions.permissionDialog(id) : null;
+  }
+
   permission(callerId: string, id: string) {
-    this.#own(callerId, id);
-    const dialog = this.#services.sessions.permissionDialog(id);
+    const dialog = this.#dialog(callerId, id);
     return { dialog: dialog && { ...dialog, options: dialog.options.filter((o) => remoteMayPress(o.label)) } };
   }
 
   answerPermission(callerId: string, id: string, body: Record<string, unknown>): void {
-    this.#own(callerId, id);
-    const dialog = this.#services.sessions.permissionDialog(id);
+    const dialog = this.#dialog(callerId, id);
     const option = dialog?.options.find((o) => o.key === body.key);
     if (!dialog || dialog.text !== body.text || !option)
       throw new HttpError(409, 'Claude asks something else by now: look again');
@@ -299,7 +327,9 @@ export class RemoteService {
       throw new HttpError(400, 'index: number, choice: string');
     // The choices are Claude's own words, typed into its prompt: one shaped like a command would run as one.
     if (isCommandLine(choice)) throw new HttpError(403, 'this choice reads as a command: answer it on the machine');
-    await this.#services.sessions.ensureClaude(id);
+    // A sleeping session is not woken: that would start a Claude past the switch and the limits.
+    if (!this.#services.sessions.isRunning(id)) throw new HttpError(409, 'that session is not running');
+    this.#inClaude(callerId, id);
     this.#services.sessions.answerChoice(id, index, choice);
     this.#log(startedBy(callerId), 'remote.choice', id);
   }
@@ -352,6 +382,9 @@ export class RemoteService {
       },
     });
     if (typeof hostId !== 'string' || typeof name !== 'string') throw new HttpError(502, 'that is no shub');
+    // Another address claiming a known id could relay our sign-in to the host that really has it.
+    if (this.machines().some((m) => m.id === hostId && m.url !== origin))
+      throw new HttpError(409, 'that machine is paired under another address: remove it first');
     const machine = { id: hostId, name: name.slice(0, 60), url: origin, pairedAt: new Date().toISOString() };
     this.#db
       .prepare('INSERT OR REPLACE INTO remote_machines (id, name, url, paired_at) VALUES (?, ?, ?, ?)')
@@ -413,8 +446,8 @@ export function routes(remote: RemoteService, services: Services, router: Router
   router.add(
     ROUTES.remoteStart,
     async (req) => {
-      const who = caller(req);
-      return remote.start(who, await object(req));
+      const body = await object(req);
+      return remote.start(caller(req), body);
     },
     open,
   );
@@ -423,8 +456,8 @@ export function routes(remote: RemoteService, services: Services, router: Router
   router.add(
     ROUTES.remotePermissionAnswer,
     async (req) => {
-      const who = caller(req);
-      remote.answerPermission(who.id, req.params.id, await object(req));
+      const body = await object(req);
+      remote.answerPermission(caller(req).id, req.params.id, body);
       return { ok: true };
     },
     open,
@@ -432,8 +465,8 @@ export function routes(remote: RemoteService, services: Services, router: Router
   router.add(
     ROUTES.remoteAnswer,
     async (req) => {
-      const who = caller(req);
-      await remote.answer(who.id, req.params.id, await object(req));
+      const body = await object(req);
+      await remote.answer(caller(req).id, req.params.id, body);
       return { ok: true };
     },
     open,
@@ -441,8 +474,8 @@ export function routes(remote: RemoteService, services: Services, router: Router
   router.add(
     ROUTES.remoteChoice,
     async (req) => {
-      const who = caller(req);
-      await remote.choice(who.id, req.params.id, await object(req));
+      const body = await object(req);
+      await remote.choice(caller(req).id, req.params.id, body);
       return { ok: true };
     },
     open,

@@ -101,6 +101,7 @@ export interface Sessions {
   answerQuestions(id: string, summary: unknown, answers: unknown, mayType: boolean): Promise<void>;
   permissionDialog(id: string): PermissionDialog | null;
   answerChoice(id: string, index: number, choice: string): void;
+  claudeLeft(id: string): boolean;
   /** Permission checks happen before; this just starts. */
   /** byUser: the user (web or CLI) asked, so the app's default permission mode applies. */
   /** `run`: a command the terminal runs instead of Claude (a bot's job), the Claude session id appended. */

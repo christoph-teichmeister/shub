@@ -42,7 +42,7 @@ import { MIGRATIONS, toSession, type Row } from './rows.ts';
 import { defaultTitler, type Titler } from './title.ts';
 import { newWaitCheck, WaitChecks } from './wait.ts';
 import { answerQuestions, checkAnswers, dialogOnScreen } from './answer.ts';
-import { emptyInput, livePaneShells } from './liveness.ts';
+import { emptyInput, hasInputBox, livePaneShells } from './liveness.ts';
 import { parseDialog } from './dialog.ts';
 import { defaultTurnChecker, type TurnChecker, type TurnNote } from './turncheck.ts';
 import { defaultWaitChecker, type WaitChecker } from './waitcheck.ts';
@@ -52,6 +52,7 @@ import {
   defaultLauncher,
   requireClaude,
   permissionModeFor,
+  LEFT_OPTION,
   shellQuote,
   shellRc,
   slugify,
@@ -1321,9 +1322,22 @@ export class SessionsService implements Sessions {
     if (offered === undefined) throw new HttpError(404, 'no such choice waiting');
     if (offered !== choice) throw new HttpError(409, 'Claude asked something else meanwhile: look again');
     const running = this.#tmux.has(tmuxName(id));
+    // The choices outlive Claude: never type one into the shell it leaves behind, or into a menu.
+    if (running && !this.#booting.has(id) && !this.#afterStart.has(id) && !this.#atPrompt(id))
+      throw new HttpError(409, 'Claude is not at its prompt: answer in the terminal');
     this.tell(id, 'shub:choice', offered);
     // A woken session keeps the status its resume set until the prompt hook reports.
     if (running) this.setStatus(id, 'working');
+  }
+
+  /** Claude quit and the terminal is a shell now. */
+  claudeLeft(id: string): boolean {
+    if (!this.#tmux.has(tmuxName(id))) return false;
+    return this.#tmux.run(['display-message', '-p', '-t', `=${tmuxName(id)}:`, `#{${LEFT_OPTION}}`]).trim() === '1';
+  }
+
+  #atPrompt(id: string): boolean {
+    return !this.claudeLeft(id) && hasInputBox(this.#tmux.run(['capture-pane', '-p', '-t', `=${tmuxName(id)}:`]));
   }
 
   /** Types into the session now, or once its Claude is up: a sleeping one is resumed first. */
