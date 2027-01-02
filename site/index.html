@@ -96,41 +96,32 @@
       <h2>What it is</h2>
       <p>
         shub runs the real Claude Code CLI in tmux on your machine and shows it in the browser: one sidebar row per
-        session, a badge when a session needs you, the Docker services of the session's worktree next to it, and a phone
-        view to answer permission questions on the go. It is free, open source (MIT) and at an early stage. There is no
-        hosted service: the app always comes from your own machine.
+        session you start, a badge when a session needs you, the Docker services of the session's worktree next to it,
+        and a phone view to answer permission questions on the go. It is free, open source (MIT) and at an early stage.
+        There is no hosted service: the app always comes from your own machine.
       </p>
 
       <figure>
-        <img
-          src="screenshots/desktop.png"
-          width="1440"
-          height="860"
-          alt="shub on the desktop: sessions grouped by project in the sidebar, Claude Code asking for permission"
-        />
+        <a href="screenshots/desktop.png"
+          ><img
+            src="screenshots/desktop.png"
+            width="1440"
+            height="860"
+            alt="shub on the desktop: sessions grouped by project in the sidebar, Claude Code asking for permission"
+        /></a>
         <figcaption>Sessions grouped by project; one of them needs you.</figcaption>
       </figure>
       <figure>
-        <img
-          src="screenshots/crew.png"
-          width="1440"
-          height="860"
-          loading="lazy"
-          alt="shub showing a session next to the sessions it started"
-        />
+        <a href="screenshots/crew.png"
+          ><img
+            src="screenshots/crew.png"
+            width="1440"
+            height="860"
+            loading="lazy"
+            alt="shub with the crew panel: a Your turn list and three started sessions with their status and PR links"
+        /></a>
         <figcaption>A session and the crew sessions it started.</figcaption>
       </figure>
-      <figure>
-        <img
-          src="screenshots/bots-heartbeat.png"
-          width="1280"
-          height="760"
-          loading="lazy"
-          alt="A bot's chat in shub with a report about new review comments and a question to you"
-        />
-        <figcaption>Bots watch a project and report what needs you.</figcaption>
-      </figure>
-
       <h2 id="install">Install</h2>
       <p>
         You need Linux or macOS (Windows only inside WSL2), Node 24+, tmux 3.3+ and Claude Code. Docker and Tailscale
@@ -140,9 +131,9 @@
         <li>Run <code>claude</code> once in a terminal and log in.</li>
         <li>
           Install and set up:
-          <pre><code>npm i -g @christoph-teichmeister/shub && shub install</code></pre>
-          The guided setup checks what is missing, downloads the latest signed release and runs it as a background
-          service.
+          <pre><code>npm i -g @christoph-teichmeister/shub && shub install --advanced</code></pre>
+          There is no stable release yet: answer <code>beta</code> when asked for the channel. The guided setup checks
+          what is missing, downloads the latest signed release and runs it as a background service.
         </li>
         <li>
           Open <code>http://127.0.0.1:4780</code> (<code>shub open</code>) and paste the token from
@@ -163,11 +154,16 @@
         <code>127.0.0.1</code> only and is never exposed to the public internet.
       </p>
       <ol>
-        <li>Install Tailscale on the machine and on the phone, signed in to the same tailnet.</li>
         <li>
-          In shub on the machine, open <strong>Settings &gt; Devices &gt; Phone access</strong> and follow it. It sets
-          up <code>tailscale serve</code> and shows a QR code.
+          Install Tailscale on the machine and on the phone, signed in to the same tailnet. Turn on MagicDNS and HTTPS
+          Certificates on the DNS page of the Tailscale admin console; on Linux,
+          <code>sudo tailscale set --operator=$USER</code> may be needed once.
         </li>
+        <li>
+          In shub on the machine, open <strong>Settings &gt; Devices &gt; Phone access</strong> and press
+          <strong>Share shub in the tailnet</strong> (it runs <code>tailscale serve</code>).
+        </li>
+        <li>Under the paired devices, press <strong>+ Pair a device</strong> to get a QR code.</li>
         <li>Scan the code with the phone camera. No token to type.</li>
         <li>Approve the phone when shub on the machine asks.</li>
         <li>Add shub to the home screen and allow notifications.</li>
@@ -179,24 +175,15 @@
 
       <div class="phones">
         <figure>
-          <img
-            src="screenshots/phone.png"
-            width="390"
-            height="844"
-            loading="lazy"
-            alt="shub on a phone: sessions sorted by who is waiting, a permission question with Yes and No"
-          />
+          <a href="screenshots/phone.png"
+            ><img
+              src="screenshots/phone.png"
+              width="390"
+              height="844"
+              loading="lazy"
+              alt="shub on a phone: sessions sorted by who is waiting, a permission question with Yes and No"
+          /></a>
           <figcaption>Answer permission questions on the go.</figcaption>
-        </figure>
-        <figure>
-          <img
-            src="screenshots/bots-phone.png"
-            width="390"
-            height="844"
-            loading="lazy"
-            alt="The list of bots in shub on a phone"
-          />
-          <figcaption>Your bots on the phone.</figcaption>
         </figure>
       </div>
     </main>
