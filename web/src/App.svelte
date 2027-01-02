@@ -12,7 +12,7 @@
   import { resyncPush } from './lib/stores/push.ts';
   import { viewed } from './lib/stores/viewing.svelte.ts';
   import { toast } from './lib/stores/toasts.svelte.ts';
-  import { go, router } from './lib/stores/router.svelte.ts';
+  import { go, href, router } from './lib/stores/router.svelte.ts';
   import {
     app,
     connectEvents,
@@ -98,6 +98,15 @@
       if (s) go(...(s.projectId ? ['p', s.projectId, s.id] : ['g']));
       const found = app.bots.find((b) => b.slug === bot);
       if (found) go('bot', found.slug);
+      // Arrived by switching machines with a bot open that this one lacks: the bot list instead.
+      const open = router.route;
+      // Asks again: app.bots is also empty when loading it failed, and that must not drop the open bot.
+      if (history.state?.switched && open.name === 'bot')
+        void api<{ slug: string }[]>('bots').then(
+          (bots) =>
+            router.route !== open || bots.some((b) => b.slug === open.slug) || location.replace(href('bots', 'list')),
+          () => {},
+        );
     });
     const stopEvents = connectEvents();
     // The desktop UI tells the server it is in use (window focused, input in the last 5 min): the phone gets no push then.
