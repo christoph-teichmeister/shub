@@ -1,5 +1,5 @@
 name: pages
-# Landing page (site/) on GitHub Pages. The screenshots are the README's, copied in at deploy time.
+# Landing page (site/) on GitHub Pages. The screenshots come from docs/screenshots, copied in at deploy time.
 on:
   push:
     branches: [develop]
