@@ -51,7 +51,7 @@ const sessions: Session[] = [
   },
   sess('s2', 'webshop', 'Add coupon codes', 'working', 1),
   sess('s3', 'mobile-app', 'Dark mode for settings', 'your-turn', 6),
-  sess('s4', 'mobile-app', 'Review PR 214', 'waiting', 12),
+  sess('s4', 'mobile-app', 'Review PR 87', 'waiting', 12),
   sess('s5', 'infra', 'Upgrade Postgres to 17', 'working', 3),
   sess('s6', 'blog', 'Draft post on tmux', 'your-turn', 25),
 ];
@@ -67,7 +67,7 @@ const config = {
 };
 
 const api: Record<string, unknown> = {
-  '/api/health': { ok: true, version: '2026.12.0', apiVersion: 1, machine: 'laptop' },
+  '/api/health': { ok: true, version: '2027.1.0', apiVersion: 1, machine: 'laptop' },
   '/api/breaks': {
     lockedUntil: null,
     snoozeUntil: null,
@@ -89,7 +89,7 @@ const api: Record<string, unknown> = {
   '/api/devices': [],
   '/api/group/conflicts': [],
   '/api/updates': {
-    current: '2026.12.0',
+    current: '2027.1.0',
     channel: 'stable',
     mode: 'ask',
     managedBy: 'launcher',
@@ -101,6 +101,14 @@ const api: Record<string, unknown> = {
   '/api/updates/changelog': [],
 };
 
+// A yellow box; lines are padded by their visible width, colour codes not counted.
+function box(lines: string[]) {
+  const side = '\x1b[33m│\x1b[0m';
+  const edge = (l: string, r: string) => `\x1b[33m${l}${'─'.repeat(46)}${r}\x1b[0m\r\n`;
+  const pad = (line: string) => ' '.repeat(46 - line.replace(/\x1b\[[\d;]*m/g, '').length);
+  return [edge('╭', '╮'), ...lines.map((line) => `${side}${line}${pad(line)}${side}\r\n`), edge('╰', '╯')];
+}
+
 // What the Claude pane shows: plain ANSI, no real conversation.
 const TERMINAL = [
   '\x1b[1;38;5;209m✻ Claude Code\x1b[0m  \x1b[2mOpus · ~/code/webshop\x1b[0m\r\n\r\n',
@@ -110,14 +118,14 @@ const TERMINAL = [
   '\x1b[32m●\x1b[0m \x1b[1mUpdate\x1b[0m(src/cart/totals.ts)\r\n  \x1b[2m⎿  Sum in cents, round once at the end\x1b[0m\r\n',
   '     \x1b[31m- const total = items.reduce((s, i) => s + round(i.price * i.qty), 0);\x1b[0m\r\n',
   '     \x1b[32m+ const total = round(items.reduce((s, i) => s + i.price * i.qty, 0));\x1b[0m\r\n\r\n',
-  '\x1b[33m╭──────────────────────────────────────────────╮\x1b[0m\r\n',
-  '\x1b[33m│\x1b[0m Bash command                                  \x1b[33m│\x1b[0m\r\n',
-  '\x1b[33m│\x1b[0m   npm test -- checkout                        \x1b[33m│\x1b[0m\r\n',
-  '\x1b[33m│\x1b[0m Do you want to proceed?                       \x1b[33m│\x1b[0m\r\n',
-  '\x1b[33m│\x1b[0m \x1b[36m❯ 1. Yes\x1b[0m                                    \x1b[33m│\x1b[0m\r\n',
-  '\x1b[33m│\x1b[0m   2. Yes, and do not ask again for npm test  \x1b[33m│\x1b[0m\r\n',
-  '\x1b[33m│\x1b[0m   3. No, tell Claude what to do instead      \x1b[33m│\x1b[0m\r\n',
-  '\x1b[33m╰──────────────────────────────────────────────╯\x1b[0m\r\n',
+  ...box([
+    ' Bash command',
+    '   npm test -- checkout',
+    ' Do you want to proceed?',
+    ' \x1b[36m❯ 1. Yes\x1b[0m',
+    '   2. Yes, and do not ask again for npm test',
+    '   3. No, tell Claude what to do instead',
+  ]),
 ].join('');
 
 async function mock(page: Page) {
@@ -139,7 +147,7 @@ test('desktop: sidebar and control center', async ({ page }) => {
   await page.locator('.xterm').waitFor();
   await page.waitForTimeout(1500); // the mocked terminal output draws
   await page.waitForTimeout(500); // fonts and the status pulse settle
-  await page.screenshot({ path: `${OUT}/desktop.png` });
+  await page.screenshot({ path: `${OUT}/desktop.png`, animations: 'disabled' });
 });
 
 test('desktop: orchestrator with its crew panel', async ({ page }) => {
@@ -161,17 +169,24 @@ test('desktop: orchestrator with its crew panel', async ({ page }) => {
   });
   const all = [
     boss,
-    crew('c1', '#28 Fix checkout rounding', 'your-turn', [mr(214)]),
+    crew('c1', '#28 Fix checkout rounding', 'waiting', [mr(214)]),
     crew('c2', '#31 Add coupon codes', 'needs-you', [mr(215)]),
     crew('c3', '#33 Export orders as CSV', 'working', []),
     ...sessions.filter((s) => s.projectId !== 'webshop'),
   ];
   await page.route('**/api/sessions', (r) => r.fulfill({ json: all }));
+  const text = [
+    '\x1b[1;38;5;209m✻ Claude Code\x1b[0m  \x1b[2mOpus · ~/code/webshop\x1b[0m\r\n\r\n',
+    '\x1b[1m>\x1b[0m Work through the sprint: one session per ticket.\r\n\r\n',
+    '\x1b[32m●\x1b[0m Started three sessions: #28, #31 and #33.\r\n\r\n',
+    '\x1b[32m●\x1b[0m PR #214 is ready for your review. One question on coupon codes is open.\r\n',
+  ].join('');
+  await page.routeWebSocket('**/api/terminals/**', (ws) => ws.send(text));
   await page.goto('/#/p/webshop/o1');
   await page.getByRole('region', { name: 'Crew' }).waitFor();
   await page.locator('.xterm').waitFor();
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: `${OUT}/crew.png` });
+  await page.screenshot({ path: `${OUT}/crew.png`, animations: 'disabled' });
 });
 
 test('phone: overview with a question to answer', async ({ page }) => {
@@ -180,5 +195,5 @@ test('phone: overview with a question to answer', async ({ page }) => {
   await page.goto('/#/');
   await page.getByRole('heading', { name: /Needs you/ }).waitFor();
   await page.waitForTimeout(500);
-  await page.screenshot({ path: `${OUT}/phone.png` });
+  await page.screenshot({ path: `${OUT}/phone.png`, animations: 'disabled' });
 });

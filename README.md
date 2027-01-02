@@ -8,20 +8,23 @@ session's worktree next to it, and a phone view to answer permission questions o
 
 > Status: early. Version scheme: CalVer `YYYY.M.MICRO`.
 
+Website: <https://christoph-teichmeister.github.io/shub/>
+
 <p align="center"><img src="docs/screenshots/desktop.png" alt="shub on the desktop: sessions grouped by project in the sidebar, Claude Code in the control center" width="900"></p>
 
 <p align="center"><img src="docs/screenshots/phone.png" alt="shub on a phone: sessions sorted by who is waiting, a permission question with Yes and No" width="280"></p>
 
 ## Requirements
 
-Linux or macOS, Node 24+, tmux 3.3+, Claude Code, optionally Docker and Tailscale. Windows only inside WSL2: install
-and run shub there.
+Linux or macOS on Apple silicon, Node 24+, tmux 3.3+, Claude Code, optionally Docker and Tailscale. Windows only inside
+WSL2: install and run shub there.
 
 ## Quickstart (5 min)
 
 1. Run `claude` once in a terminal and log in. shub starts the real Claude Code, so it must already work.
-2. Install and set up: `npm i -g @christoph-teichmeister/shub && shub install` (the guided setup checks Node, tmux and
-   Claude Code and says how to install what is missing).
+2. Install and set up: `npm i -g @christoph-teichmeister/shub && shub install --advanced` (there is no stable release
+   yet: answer `beta` for the channel; the guided setup checks Node, tmux and Claude Code and says how to install what
+   is missing).
 3. Open <http://127.0.0.1:4780> (`shub open`) and paste the token from `shub token`.
 4. Add a project: use the app's "Add a project" page (it has a folder picker) or `shub project add ~/code/my-repo`.
 5. Press **New session** on a project. Claude starts in a terminal in the browser; the sidebar row shows when it needs you.
@@ -44,8 +47,10 @@ All features: [docs/FEATURES.md](docs/FEATURES.md).
 ## Install
 
 ```sh
-npm i -g @christoph-teichmeister/shub && shub install
+npm i -g @christoph-teichmeister/shub && shub install --advanced
 ```
+
+There is no stable release yet: answer `beta` when asked for the channel.
 
 The npm package is only the launcher (`shub`). In a terminal, `shub install` walks you through the setup: it checks
 Node, tmux and Claude Code (and says how to install what is missing), downloads the latest signed release from GitHub,

@@ -1,16 +1,19 @@
 # shub launcher
 
-Installs, updates and starts [shub](https://github.com/christoph-teichmeister/shub), your session hub: all your
-Claude Code sessions in one window. Linux and macOS (Windows only inside WSL2), Node 24+, tmux 3.3+, Claude Code.
+Installs, updates and starts [shub](https://github.com/christoph-teichmeister/shub), your session hub: all your Claude
+Code sessions in one window. Linux and macOS on Apple silicon (Windows only inside WSL2), Node 24+, tmux 3.3+, Claude
+Code.
 
 ```sh
-npm i -g @christoph-teichmeister/shub && shub install
+npm i -g @christoph-teichmeister/shub && shub install --advanced
 ```
+
+There is no stable release yet: answer `beta` when asked for the channel.
 
 | Command                                                      | What it does                                                                                                                                                            |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `shub` / `shub start`                                        | runs the installed version                                                                                                                                              |
-| `shub install`                                               | guided setup: checks, channel, port, release, service, access token                                                                                                     |
+| `shub install`                                               | guided setup: checks, release, service, access token (`--advanced`: also channel, port, phone address)                                                                  |
 | `shub install --yes [--channel beta]`                        | no questions: downloads and installs the latest release (scripts, CI)                                                                                                   |
 | `shub token`                                                 | prints the access token to log in with                                                                                                                                  |
 | `shub update [--to <version>] [--allow-downgrade] [--check]` | installs a newer release and restarts shub; rolls back if it does not come up. A `--to` older than the installed version is refused unless `--allow-downgrade` is given |

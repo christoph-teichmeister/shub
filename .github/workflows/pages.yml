@@ -1,0 +1,35 @@
+name: pages
+# Landing page (site/) on GitHub Pages. The screenshots come from docs/screenshots, copied in at deploy time.
+on:
+  push:
+    branches: [develop]
+    paths: ['site/**', 'docs/screenshots/**', 'web/public/icons/icon.svg', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir site/screenshots
+          cp docs/screenshots/{desktop,crew,phone}.png site/screenshots/
+          cp web/public/icons/icon.svg site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
