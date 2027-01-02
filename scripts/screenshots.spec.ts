@@ -67,7 +67,7 @@ const config = {
 };
 
 const api: Record<string, unknown> = {
-  '/api/health': { ok: true, version: '2026.12.0', apiVersion: 1, machine: 'laptop' },
+  '/api/health': { ok: true, version: '2027.1.0', apiVersion: 1, machine: 'laptop' },
   '/api/breaks': {
     lockedUntil: null,
     snoozeUntil: null,
@@ -89,7 +89,7 @@ const api: Record<string, unknown> = {
   '/api/devices': [],
   '/api/group/conflicts': [],
   '/api/updates': {
-    current: '2026.12.0',
+    current: '2027.1.0',
     channel: 'stable',
     mode: 'ask',
     managedBy: 'launcher',

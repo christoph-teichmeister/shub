@@ -16,7 +16,7 @@ Website: <https://christoph-teichmeister.github.io/shub/>
 
 ## Requirements
 
-Linux or macOS, Node 24+, tmux 3.3+, Claude Code, optionally Docker and Tailscale. Windows only inside WSL2: install
+Linux or macOS on Apple silicon, Node 24+, tmux 3.3+, Claude Code, optionally Docker and Tailscale. Windows only inside WSL2: install
 and run shub there.
 
 ## Quickstart (5 min)
