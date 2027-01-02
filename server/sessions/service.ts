@@ -121,6 +121,9 @@ const WAKE_TAIL = 6_000;
 /** From here on (or 70 % of a smaller window) a bot is compacted, before Claude Code does it mid-turn. */
 const BOT_COMPACT_AT = 150_000;
 
+/** Started by a session of this host or by a paired one (server/remote). */
+const isCrew = (startedBy: string): boolean => /^(session|remote):/.test(startedBy);
+
 export const tmuxName = (id: string): string => `shub-${id}`;
 const BOOT_CAP_MS = 8_000;
 const AFTER_START_TTL_MS = 120_000;
@@ -346,7 +349,7 @@ export class SessionsService implements Sessions {
     const crews = (
       this.#db
         .prepare(
-          `SELECT id FROM sessions WHERE kind = 'claude' AND bot IS NULL AND started_by LIKE 'session:%'
+          `SELECT id FROM sessions WHERE kind = 'claude' AND bot IS NULL AND (started_by LIKE 'session:%' OR started_by LIKE 'remote:%')
            AND status NOT IN ('exited', 'paused')`,
         )
         .all() as { id: string }[]
@@ -361,7 +364,7 @@ export class SessionsService implements Sessions {
 
   /** 429 when a session may not start another one now. */
   requireRoom(startedBy: string): void {
-    const full = startedBy.startsWith('session:') && this.full();
+    const full = isCrew(startedBy) && this.full();
     if (full) throw new HttpError(429, `${full}. Close a session or wait, then start again.`);
   }
 
@@ -476,7 +479,7 @@ export class SessionsService implements Sessions {
               button,
               this.#services.config.get().defaultPermissionMode,
               byUser || request.kind === 'global',
-              !!this.#services.config.get().trustSessions && startedBy.startsWith('session:'),
+              !!this.#services.config.get().trustSessions && isCrew(startedBy),
             ),
         startedBy,
         parent?.id ?? null,
@@ -534,7 +537,7 @@ export class SessionsService implements Sessions {
 
   #clientKind(row: Row): ClientKind {
     if (row.id === GLOBAL_ID) return 'global-claude';
-    return row.started_by.startsWith('session:') ? 'spawned-session' : 'session';
+    return isCrew(row.started_by) ? 'spawned-session' : 'session';
   }
 
   #bot(row: Row): BotFolder | null {

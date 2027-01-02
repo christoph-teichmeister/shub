@@ -103,6 +103,7 @@ function normalize(raw: Partial<Config>): Config {
   if (!['auto', 'ask', 'off'].includes(config.updateMode!)) delete config.updateMode;
   if (config.trustSessions !== true) delete config.trustSessions;
   if (!Number.isInteger(config.autoStartLimit) || config.autoStartLimit! < 1) delete config.autoStartLimit;
+  if (config.acceptRemote !== false) delete config.acceptRemote;
   if (!Number.isInteger(config.sessionLimit) || config.sessionLimit! < 1) delete config.sessionLimit;
   if (!/^https:\/\/\S+$/.test(config.publicUrl ?? '')) delete config.publicUrl;
   if (typeof config.syncFolder !== 'string' || !config.syncFolder.trim()) delete config.syncFolder;
@@ -120,6 +121,7 @@ export const LOCAL_KEYS: (keyof Config)[] = [
   'trustSessions',
   'autoStartLimit',
   'sessionLimit',
+  'acceptRemote',
   'publicUrl',
   'sync',
   'syncFolder',

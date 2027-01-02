@@ -1,0 +1,497 @@
+// Remote work (docs/SECURITY.md): one shub host, the caller, starts Claude sessions on another, the machine. The
+// caller pairs with a one-time code made on the machine, signs in with its host key and reaches the routes below and
+// nothing else: its token is unknown to auth.resolve, so no other route or WebSocket takes it. The caller dials,
+// never the machine.
+import { createPrivateKey, createPublicKey, createHash, randomBytes, sign, verify } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { remoteChallengeMessage, ROUTES } from '../../shared/api.ts';
+import type { RemoteCaller, RemoteMachine, Session } from '../../shared/api.ts';
+import { HttpError, requireUser, type Request, type Router } from '../api/router.ts';
+import { publicUrl } from '../config/index.ts';
+import type { Context } from '../context.ts';
+import type { ShubModule } from '../module.ts';
+import { machineName } from '../notify/index.ts';
+import type { Services } from '../services.ts';
+import { chatSince } from '../sessions/chat.ts';
+import { findTranscript } from '../sessions/old.ts';
+
+const CODE_TTL_MS = 5 * 60_000;
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MAX_CODE_MISSES = 10;
+const CHALLENGE_TTL_MS = 60_000;
+const TOKEN_TTL_MS = 5 * 60_000;
+const REQUEST_TIMEOUT_MS = 15_000;
+const PROMPT_MAX = 50_000;
+// shortcut: fixed cap of open sessions per caller, on top of the machine's sessionLimit; a setting when it is too low.
+export const REMOTE_OPEN_MAX = 5;
+
+const MIGRATIONS = [
+  `CREATE TABLE remote_callers (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL, public_key TEXT NOT NULL, paired_at TEXT NOT NULL, last_seen_at TEXT)`,
+  `CREATE TABLE remote_machines (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, paired_at TEXT NOT NULL)`,
+];
+
+interface CallerRow {
+  id: string;
+  name: string;
+  public_key: string;
+  paired_at: string;
+  last_seen_at: string | null;
+}
+
+const sha256 = (v: string): string => createHash('sha256').update(v).digest('hex');
+const normalizeCode = (v: unknown): string => (typeof v === 'string' ? v.toUpperCase().replace(/[^A-Z0-9]/g, '') : '');
+const startedBy = (callerId: string): string => `remote:${callerId}`;
+
+/**
+ * Where another host may be dialled: https (the tailnet name), or http on this machine only. Returns the origin.
+ */
+export function machineUrl(value: unknown): string {
+  let url: URL | undefined;
+  try {
+    url = new URL(String(value));
+  } catch {}
+  const local = url && ['127.0.0.1', 'localhost'].includes(url.hostname);
+  if (!url || (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)))
+    throw new HttpError(400, 'url: the https address of the other shub');
+  return url.origin;
+}
+
+/**
+ * The permission options a caller may press: a plain yes for this one call, and any no. Never one that widens what
+ * Claude may do from then on ("don't ask again", "auto-accept edits").
+ */
+export const remoteMayPress = (label: string): boolean =>
+  /^(yes|yes, proceed|yes, manually approve edits)$/i.test(label.trim()) || /^no\b/i.test(label.trim());
+
+/** A typed line that Claude Code would not take as a message: shell, slash command, memory or background. */
+export const isCommandLine = (text: string): boolean => /^\s*[!/#&]/.test(text);
+
+export class RemoteService {
+  #ctx: Context;
+  #services: Services;
+  #code?: { code: string; expires: number; misses: number };
+  #challenges = new Map<string, { callerId: string; expires: number }>(); // nonce -> caller
+  #tokens = new Map<string, { callerId: string; expires: number }>(); // token hash -> caller
+  #out = new Map<string, string>(); // tokens we hold for machines, by their id
+
+  constructor(ctx: Context, services: Services) {
+    this.#ctx = ctx;
+    this.#services = services;
+    services.state.migrate('remote', MIGRATIONS);
+  }
+
+  get #db() {
+    return this.#services.state.db;
+  }
+
+  #log(actor: string, action: string, detail: string): void {
+    this.#services.permissions.log({ actor, action, detail });
+  }
+
+  #changed(): void {
+    this.#ctx.bus.emit({ type: 'devices.changed' });
+  }
+
+  // ---------- this host as the machine ----------
+
+  get accepting(): boolean {
+    return this.#services.config.get().acceptRemote !== false;
+  }
+
+  /** One code at a time, single use, 5 minutes. Only whoever is on this machine makes one. */
+  newCode(): { code: string; expiresAt: string; url?: string } {
+    const code = Array.from(randomBytes(8), (b) => CODE_ALPHABET[b % 32]).join('');
+    const expires = Date.now() + CODE_TTL_MS;
+    this.#code = { code, expires, misses: 0 };
+    return { code, expiresAt: new Date(expires).toISOString(), url: publicUrl(this.#services.config.get()) };
+  }
+
+  /** The caller redeems the code with its host id and key; that is the consent, so it may work here from now on. */
+  pair(body: Record<string, unknown>): { hostId: string; name: string } {
+    const pairing = this.#code;
+    if (!pairing || pairing.expires < Date.now() || normalizeCode(body.code) !== pairing.code) {
+      if (pairing && ++pairing.misses >= MAX_CODE_MISSES) this.#code = undefined;
+      throw new HttpError(401, 'unknown or used code');
+    }
+    const { hostId, name, publicKey } = body;
+    const key = publicKey as { kty?: unknown; crv?: unknown; x?: unknown; y?: unknown; d?: unknown } | undefined;
+    if (typeof hostId !== 'string' || !/^[\w-]{8,64}$/.test(hostId) || typeof name !== 'string' || !name.trim())
+      throw new HttpError(400, 'bad caller');
+    if (key?.kty !== 'EC' || key.crv !== 'P-256' || 'd' in key) throw new HttpError(400, 'bad caller key');
+    const jwk = { kty: 'EC', crv: 'P-256', x: String(key.x), y: String(key.y) };
+    try {
+      createPublicKey({ key: jwk, format: 'jwk' });
+    } catch {
+      throw new HttpError(400, 'bad caller key');
+    }
+    this.#code = undefined;
+    const label = name.trim().slice(0, 60);
+    this.#db
+      .prepare('INSERT OR REPLACE INTO remote_callers (id, name, public_key, paired_at) VALUES (?, ?, ?, ?)')
+      .run(hostId, label, JSON.stringify(jwk), new Date().toISOString());
+    this.#log(startedBy(hostId), 'remote.pair', `${label} may start sessions here`);
+    this.#services.notify.info(
+      'A shub host may work here',
+      `${label} can now start Claude sessions on this machine. Remove it under Settings > Devices.`,
+      '/#/settings/devices',
+      `remote-pair-${hostId}`,
+    );
+    this.#changed();
+    return { hostId: this.#services.group.hostId, name: machineName() };
+  }
+
+  callers(): RemoteCaller[] {
+    const rows = this.#db.prepare('SELECT * FROM remote_callers ORDER BY paired_at').all() as unknown as CallerRow[];
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      pairedAt: r.paired_at,
+      lastSeenAt: r.last_seen_at ?? undefined,
+    }));
+  }
+
+  /** Its sessions stay; it can no longer reach them. */
+  removeCaller(id: string, actor: string): void {
+    const gone = this.#db.prepare('DELETE FROM remote_callers WHERE id = ?').run(id).changes;
+    if (!Number(gone)) throw new HttpError(404, 'no such host');
+    for (const [h, t] of this.#tokens) if (t.callerId === id) this.#tokens.delete(h);
+    this.#log(actor, 'remote.remove', id);
+    this.#changed();
+  }
+
+  #caller(id: unknown): CallerRow | undefined {
+    return typeof id === 'string'
+      ? (this.#db.prepare('SELECT * FROM remote_callers WHERE id = ?').get(id) as CallerRow | undefined)
+      : undefined;
+  }
+
+  challenge(body: Record<string, unknown>): { nonce: string; hostId: string } {
+    const caller = this.#caller(body.hostId);
+    if (!caller) throw new HttpError(403, 'not paired with this machine');
+    const now = Date.now();
+    for (const [n, c] of this.#challenges) if (c.expires < now) this.#challenges.delete(n);
+    const nonce = randomBytes(32).toString('base64url');
+    this.#challenges.set(nonce, { callerId: caller.id, expires: now + CHALLENGE_TTL_MS });
+    return { nonce, hostId: this.#services.group.hostId };
+  }
+
+  signIn(body: Record<string, unknown>): { token: string } {
+    const nonce = typeof body.nonce === 'string' ? body.nonce : '';
+    const challenge = this.#challenges.get(nonce);
+    this.#challenges.delete(nonce);
+    const caller = this.#caller(body.hostId);
+    const now = Date.now();
+    if (!challenge || challenge.expires < now || challenge.callerId !== body.hostId || !caller)
+      throw new HttpError(401, 'unknown or expired challenge');
+    const ok =
+      typeof body.signature === 'string' &&
+      verify(
+        'sha256',
+        Buffer.from(remoteChallengeMessage(this.#services.group.hostId, nonce)),
+        { key: createPublicKey({ key: JSON.parse(caller.public_key), format: 'jwk' }), dsaEncoding: 'ieee-p1363' },
+        Buffer.from(body.signature, 'base64url'),
+      );
+    if (!ok) throw new HttpError(401, 'bad signature');
+    for (const [h, t] of this.#tokens) if (t.expires < now) this.#tokens.delete(h);
+    const token = randomBytes(32).toString('hex');
+    this.#tokens.set(sha256(token), { callerId: caller.id, expires: now + TOKEN_TTL_MS });
+    return { token };
+  }
+
+  /** The paired host behind a request's token; 401 without one. A removed host is out at once. */
+  authenticate(authorization: string | undefined): { id: string; name: string } {
+    const token = /^Bearer\s+(\S+)$/i.exec(authorization ?? '')?.[1];
+    const entry = token ? this.#tokens.get(sha256(token)) : undefined;
+    const caller = entry && entry.expires >= Date.now() ? this.#caller(entry.callerId) : undefined;
+    if (!caller) throw new HttpError(401, 'sign in first');
+    this.#db
+      .prepare('UPDATE remote_callers SET last_seen_at = ? WHERE id = ?')
+      .run(new Date().toISOString(), caller.id);
+    return { id: caller.id, name: caller.name };
+  }
+
+  #projects(): { id: string; name: string }[] {
+    return this.#services.config
+      .get()
+      .projects.filter((p) => existsSync(p.path))
+      .map((p) => ({ id: p.id, name: p.name }));
+  }
+
+  status() {
+    return {
+      accepting: this.accepting,
+      full: this.#services.sessions.full(),
+      projects: this.#projects(),
+    };
+  }
+
+  /** The sessions this caller started, closed ones included. */
+  sessions(callerId: string): Session[] {
+    return this.#services.sessions.list().filter((s) => s.startedBy === startedBy(callerId));
+  }
+
+  #own(callerId: string, id: string): Session {
+    const session = this.sessions(callerId).find((s) => s.id === id);
+    if (!session) throw new HttpError(404, 'no such session of yours');
+    return session;
+  }
+
+  /** A plain new Claude session in a known project: no folder, button, resume, pane or shell. */
+  async start(caller: { id: string; name: string }, body: Record<string, unknown>): Promise<Session> {
+    if (!this.accepting) throw new HttpError(403, 'this machine takes no remote work (switched off in its settings)');
+    const { projectId, prompt, name } = body;
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > PROMPT_MAX)
+      throw new HttpError(400, `prompt: 1 to ${PROMPT_MAX} characters`);
+    if (name !== undefined && typeof name !== 'string') throw new HttpError(400, 'name: string');
+    if (!this.#projects().some((p) => p.id === projectId)) throw new HttpError(404, 'no such project on this machine');
+    const open = this.sessions(caller.id).filter((s) => !['exited', 'paused'].includes(s.status)).length;
+    if (open >= REMOTE_OPEN_MAX) throw new HttpError(429, `${caller.name} has ${open} sessions open here already`);
+    this.#services.sessions.requireRoom(startedBy(caller.id));
+    return this.#services.sessions.start(
+      {
+        kind: 'claude',
+        projectId: projectId as string,
+        name: name as string | undefined,
+        // The first line keeps the prompt from starting like a command, and says it is not the user typing.
+        prompt: `Task from ${caller.name}, a paired shub host:\n\n${prompt}`,
+      },
+      startedBy(caller.id),
+    );
+  }
+
+  messages(callerId: string, id: string) {
+    const s = this.#own(callerId, id);
+    if (!s.claudeSessionId) return [];
+    const file = findTranscript(s.claudeSessionId, s.cwd)?.file;
+    if (!file) return [];
+    return chatSince(file, undefined, true).messages.filter((m) => m.role === 'user' || m.role === 'assistant');
+  }
+
+  async answer(callerId: string, id: string, body: Record<string, unknown>): Promise<void> {
+    this.#own(callerId, id);
+    await this.#services.sessions.answerQuestions(id, body.summary, body.answers, true);
+    this.#log(startedBy(callerId), 'remote.answer', id);
+  }
+
+  permission(callerId: string, id: string) {
+    this.#own(callerId, id);
+    const dialog = this.#services.sessions.permissionDialog(id);
+    return { dialog: dialog && { ...dialog, options: dialog.options.filter((o) => remoteMayPress(o.label)) } };
+  }
+
+  answerPermission(callerId: string, id: string, body: Record<string, unknown>): void {
+    this.#own(callerId, id);
+    const dialog = this.#services.sessions.permissionDialog(id);
+    const option = dialog?.options.find((o) => o.key === body.key);
+    if (!dialog || dialog.text !== body.text || !option)
+      throw new HttpError(409, 'Claude asks something else by now: look again');
+    if (!remoteMayPress(option.label)) throw new HttpError(403, 'only a single yes, or no, from another host');
+    this.#services.sessions.sendKeys(id, [option.key]);
+    this.#services.sessions.setStatus(id, 'working', null, null);
+    this.#log(startedBy(callerId), 'remote.permission', `${id}: ${option.label}`);
+  }
+
+  async choice(callerId: string, id: string, body: Record<string, unknown>): Promise<void> {
+    this.#own(callerId, id);
+    const { index, choice } = body;
+    if (typeof index !== 'number' || typeof choice !== 'string')
+      throw new HttpError(400, 'index: number, choice: string');
+    // The choices are Claude's own words, typed into its prompt: one shaped like a command would run as one.
+    if (isCommandLine(choice)) throw new HttpError(403, 'this choice reads as a command: answer it on the machine');
+    await this.#services.sessions.ensureClaude(id);
+    this.#services.sessions.answerChoice(id, index, choice);
+    this.#log(startedBy(callerId), 'remote.choice', id);
+  }
+
+  close(callerId: string, id: string): void {
+    this.#own(callerId, id);
+    this.#services.sessions.close(id, startedBy(callerId));
+  }
+
+  // ---------- this host as the caller ----------
+
+  machines(): RemoteMachine[] {
+    return this.#db
+      .prepare('SELECT id, name, url, paired_at AS pairedAt FROM remote_machines ORDER BY paired_at')
+      .all() as unknown as RemoteMachine[];
+  }
+
+  async #post(url: string, path: string, init: { method: string; body?: unknown; token?: string }): Promise<any> {
+    let res: Response;
+    try {
+      res = await fetch(url + path, {
+        method: init.method,
+        headers: {
+          'content-type': 'application/json',
+          ...(init.token && { authorization: `Bearer ${init.token}` }),
+        },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+        redirect: 'error',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      throw new HttpError(502, `cannot reach ${url}`);
+    }
+    const json = (await res.json().catch(() => null)) as any;
+    if (!res.ok) throw new HttpError(res.status === 401 ? 401 : 502, String(json?.error ?? res.statusText));
+    return json;
+  }
+
+  /** Pair with a machine using the code made there. */
+  async addMachine(url: unknown, code: unknown, actor: string): Promise<RemoteMachine> {
+    const origin = machineUrl(url);
+    const key = createPublicKey(createPrivateKey(this.#services.group.meta('hostKey')!)).export({ format: 'jwk' });
+    const { hostId, name } = await this.#post(origin, '/api/remote/pair', {
+      method: 'POST',
+      body: {
+        code: normalizeCode(code),
+        hostId: this.#services.group.hostId,
+        name: machineName(),
+        publicKey: { kty: key.kty, crv: key.crv, x: key.x, y: key.y },
+      },
+    });
+    if (typeof hostId !== 'string' || typeof name !== 'string') throw new HttpError(502, 'that is no shub');
+    const machine = { id: hostId, name: name.slice(0, 60), url: origin, pairedAt: new Date().toISOString() };
+    this.#db
+      .prepare('INSERT OR REPLACE INTO remote_machines (id, name, url, paired_at) VALUES (?, ?, ?, ?)')
+      .run(machine.id, machine.name, machine.url, machine.pairedAt);
+    this.#out.delete(machine.id);
+    this.#log(actor, 'remote.machine.add', `${machine.name} (${machine.url})`);
+    return machine;
+  }
+
+  removeMachine(id: string, actor: string): void {
+    const gone = this.#db.prepare('DELETE FROM remote_machines WHERE id = ?').run(id).changes;
+    if (!Number(gone)) throw new HttpError(404, 'no such machine');
+    this.#out.delete(id);
+    this.#log(actor, 'remote.machine.remove', id);
+  }
+
+  /** A signed-in request to a paired machine; signs in first, and again once when the token ran out. */
+  async call(machine: RemoteMachine, method: string, path: string, body?: unknown): Promise<any> {
+    for (let retry = 0; ; retry++) {
+      let token = this.#out.get(machine.id);
+      if (!token) {
+        const hostId = this.#services.group.hostId;
+        const challenge = await this.#post(machine.url, '/api/remote/challenge', { method: 'POST', body: { hostId } });
+        // An answer from another host would be a relay.
+        if (challenge.hostId !== machine.id) throw new HttpError(502, `another host answers at ${machine.url}`);
+        const signature = sign('sha256', Buffer.from(remoteChallengeMessage(machine.id, challenge.nonce)), {
+          key: createPrivateKey(this.#services.group.meta('hostKey')!),
+          dsaEncoding: 'ieee-p1363',
+        }).toString('base64url');
+        const session = await this.#post(machine.url, '/api/remote/signin', {
+          method: 'POST',
+          body: { hostId, nonce: challenge.nonce, signature },
+        });
+        token = String(session.token);
+        this.#out.set(machine.id, token);
+      }
+      try {
+        return await this.#post(machine.url, path, { method, body, token });
+      } catch (err) {
+        if ((err as HttpError).status !== 401 || retry) throw err;
+        this.#out.delete(machine.id);
+      }
+    }
+  }
+}
+
+const object = async (req: Request): Promise<Record<string, unknown>> =>
+  (await req.json<Record<string, unknown> | null>()) ?? {};
+
+export function routes(remote: RemoteService, services: Services, router: Router): void {
+  // ---- called by the paired host: public to the user login, each handler checks the host's own token ----
+  const open = { public: true };
+  router.add(ROUTES.remotePair, async (req) => remote.pair(await object(req)), open);
+  router.add(ROUTES.remoteChallenge, async (req) => remote.challenge(await object(req)), open);
+  router.add(ROUTES.remoteSignIn, async (req) => remote.signIn(await object(req)), open);
+  const caller = (req: Request) => remote.authenticate(req.raw.headers.authorization);
+  router.add(ROUTES.remoteStatus, (req) => (caller(req), remote.status()), open);
+  router.add(ROUTES.remoteSessions, (req) => remote.sessions(caller(req).id), open);
+  router.add(
+    ROUTES.remoteStart,
+    async (req) => {
+      const who = caller(req);
+      return remote.start(who, await object(req));
+    },
+    open,
+  );
+  router.add(ROUTES.remoteMessages, (req) => remote.messages(caller(req).id, req.params.id), open);
+  router.add(ROUTES.remotePermission, (req) => remote.permission(caller(req).id, req.params.id), open);
+  router.add(
+    ROUTES.remotePermissionAnswer,
+    async (req) => {
+      const who = caller(req);
+      remote.answerPermission(who.id, req.params.id, await object(req));
+      return { ok: true };
+    },
+    open,
+  );
+  router.add(
+    ROUTES.remoteAnswer,
+    async (req) => {
+      const who = caller(req);
+      await remote.answer(who.id, req.params.id, await object(req));
+      return { ok: true };
+    },
+    open,
+  );
+  router.add(
+    ROUTES.remoteChoice,
+    async (req) => {
+      const who = caller(req);
+      await remote.choice(who.id, req.params.id, await object(req));
+      return { ok: true };
+    },
+    open,
+  );
+  router.add(
+    ROUTES.remoteClose,
+    (req) => {
+      remote.close(caller(req).id, req.params.id);
+      return { ok: true };
+    },
+    open,
+  );
+
+  // ---- the user of this host ----
+  router.add(ROUTES.remoteCode, (req) => {
+    // A code lets another host run Claude here: made on the machine itself, never from a phone or another browser.
+    if (req.caller.kind !== 'cli' && !services.auth.isMachine(req.raw, req.caller))
+      throw new HttpError(403, 'only possible in shub on the machine itself');
+    return remote.newCode();
+  });
+  router.add(ROUTES.remoteCallers, (req) => {
+    requireUser(req.caller);
+    return remote.callers();
+  });
+  router.add(ROUTES.remoteCallerDelete, (req) => {
+    requireUser(req.caller);
+    remote.removeCaller(req.params.id, req.caller.id);
+    return { ok: true };
+  });
+  router.add(ROUTES.remoteMachines, (req) => {
+    requireUser(req.caller);
+    return remote.machines();
+  });
+  router.add(ROUTES.remoteMachineAdd, async (req) => {
+    requireUser(req.caller);
+    const { url, code } = await object(req);
+    return remote.addMachine(url, code, req.caller.id);
+  });
+  router.add(ROUTES.remoteMachineDelete, (req) => {
+    requireUser(req.caller);
+    remote.removeMachine(req.params.id, req.caller.id);
+    return { ok: true };
+  });
+}
+
+export function create(ctx: Context, services: Services): { module: ShubModule; service: RemoteService } {
+  const remote = new RemoteService(ctx, services);
+  return {
+    module: { name: 'remote', routes: (router) => routes(remote, services, router) },
+    service: remote,
+  };
+}

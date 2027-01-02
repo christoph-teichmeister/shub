@@ -119,6 +119,24 @@ All routes are in `ROUTES` in `shared/api.ts`. Notes on the ones that are not ob
 | `PATCH /api/updates/channel`                               | `{channel: 'stable'\|'beta'}` -> `UpdateStatus`; the machine itself only (its own desktop browser on loopback, like install; else 403); stored as `updateChannel` in config and checked again                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `PATCH /api/updates/mode`                                  | `{mode: 'auto'\|'ask'\|'off'}` -> `UpdateStatus`; the machine itself only (like install; else 403); stored as `updateMode` in config; `auto` installs a newer release after each check (on a release push from ntfy.sh, else every 6 h), `off` skips them                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
+## Remote work
+
+One host starts Claude sessions on another; rules in [SECURITY.md](SECURITY.md#remote-work). `/api/remote/pair`, `/challenge` and `/signin` need no login; the rest of the first block takes the token of `/signin` and no other token.
+
+| Route                                              | Does                                                                        |
+| -------------------------------------------------- | --------------------------------------------------------------------------- |
+| `POST /api/remote/pair`                            | `{code, hostId, name, publicKey}` -> `{hostId, name}`                       |
+| `POST /api/remote/challenge`, `/signin`            | `{hostId}` -> `{nonce, hostId}`; `{hostId, nonce, signature}` -> `{token}`  |
+| `GET /api/remote/status`                           | `{accepting, full, projects: [{id, name}]}`                                 |
+| `GET`, `POST /api/remote/sessions`                 | the caller's sessions; `{projectId, prompt, name?}` -> `Session`            |
+| `GET /api/remote/sessions/:id/messages`            | `ChatMessage[]` (user and assistant)                                        |
+| `GET`, `POST /api/remote/sessions/:id/permission`  | `{dialog}` with yes and no options only; `{key, text}`                      |
+| `POST /api/remote/sessions/:id/answer`, `/choice`  | `{summary, answers}`; `{index, choice}`                                     |
+| `DELETE /api/remote/sessions/:id`                  | closes it                                                                   |
+| `POST /api/remote/code`                            | `{code, expiresAt, url?}`; the machine itself only (CLI or its own browser) |
+| `GET`, `DELETE /api/remote/callers[/:id]`          | hosts that may work here; user                                              |
+| `GET`, `POST`, `DELETE /api/remote/machines[/:id]` | machines this host may work on, `{url, code}` to add; user                  |
+
 ## Events
 
 Every bus event the caller may read (needs `read`; `plugin.action` only reaches the user and that plugin), as
@@ -138,7 +156,7 @@ Other modules add their own WebSocket paths (e.g. `/api/terminals/:id`) through 
 ## CLI
 
 `shub status | open | project list|show|add | session list|start|status|read|rename|wait|ready|link|todo|close | claude |
-device list|approve|level|remove | plugin add|list|enable|update|remove`, `--json` for machine output, `--help` per
+device list|approve|level|remove | remote code|add|revoke|remove | plugin add|list|enable|update|remove`, `--json` for machine output, `--help` per
 command (`shub --help` lists them all). Talks to `SHUB_URL` (default `http://127.0.0.1:4780`) with `SHUB_TOKEN` or
 the token file. Installed with the launcher (`launcher/`), `shub` is the launcher: it handles `start`, `install`,
 `update`, `rollback`, `service`, `token` and `doctor` and passes every other command to this CLI of the installed
