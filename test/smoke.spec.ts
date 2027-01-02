@@ -497,6 +497,7 @@ test('the phone bot list has the machine chips, and switching there stays in the
   await page.route('**/api/**', (r) => r.abort());
   await other.click();
   await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('No bots yet')).toHaveCount(0);
 });
 
 test('when the group cannot be asked, the per-browser machines are all there is', async ({ page }) => {

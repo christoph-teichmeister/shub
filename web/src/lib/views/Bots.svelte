@@ -113,7 +113,7 @@
         onmenu={(bot, at) => (menu = { bot, ...at })}
       />
       <BotMenu bind:menu />
-    {:else if !app.bots.length && !form}
+    {:else if !app.bots.length && !form && !app.unreachable}
       <EmptyState title="No bots yet" body="A bot looks after one project and keeps a desk you can read at a glance." />
     {/if}
   </div>
