@@ -189,6 +189,19 @@ function machineTitle(data) {
   return `${title} · ${data.machine || new URL(data.origin).hostname.split('.')[0]}`;
 }
 
+// The browser replaced or dropped the subscription: make one again; an open window hands it to the machines
+// (the app does that at its next start otherwise).
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      const options = event.oldSubscription?.options;
+      if (!event.newSubscription && options) await self.registration.pushManager.subscribe(options);
+      for (const client of await self.clients.matchAll({ type: 'window' }))
+        client.postMessage({ type: 'push-changed' });
+    })(),
+  );
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const { url, origin } = event.notification.data || {};

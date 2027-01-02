@@ -216,3 +216,67 @@ test('a device cannot take over another device’s endpoint', () => {
   assert.equal(notify.subscribe(sub, 'a'), true);
   assert.equal((db.prepare('SELECT device_id FROM push_subscriptions').get() as { device_id: string }).device_id, 'a');
 });
+
+test('every reply of a bot chat pushes its text, unless the chat is on a screen', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shub-notify-'));
+  const claude = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = dir;
+  const project = join(dir, 'projects', '-tmp-bot');
+  mkdirSync(project, { recursive: true });
+  const transcript = join(project, 'abc.jsonl');
+  let line = 0;
+  const say = (text: string) =>
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({
+        type: 'assistant',
+        uuid: `u${++line}`,
+        timestamp: new Date(Date.now() + line).toISOString(),
+        message: { content: [{ type: 'text', text }] },
+      })}\n`,
+      { flag: 'a' },
+    );
+  const notifications = { desktopNeedsYou: false, pushNeedsYou: true, pushYourTurn: true };
+  const session = { id: 's', name: 'S', bot: 'b', cwd: '/tmp/bot', claudeSessionId: 'abc' } as Session;
+  const services = {
+    config: { get: () => ({ notifications, botsDir: dir }) },
+    sessions: { list: () => [session] },
+  } as unknown as Services;
+  const notify = new NotifyService({ paths: { configDir: dir }, bus: new EventBus() } as unknown as Context, services);
+  const pushes: { body: string; url: string }[] = [];
+  notify.push = async (p) => void pushes.push(p);
+  const read = async () => {
+    notify.replies('s');
+    await new Promise((r) => setImmediate(r));
+  };
+  say('**Done**, see [the PR](https://example.com/1).\n[react 🎉]');
+  say('.');
+  say('[react 🎉]');
+  await read();
+  await read();
+  assert.deepEqual(
+    pushes.map((p) => [p.body, p.url]),
+    [['Done, see the PR.', '/?bot=b']],
+  );
+  notify.yourTurn(session);
+  assert.equal(pushes.length, 1);
+  // Desktop in use does not mute a bot; its open chat does.
+  notify.desktopActive();
+  notify.viewing('tab', ['s']);
+  say('seen');
+  await read();
+  notify.needsYou(session, 'Question');
+  assert.equal(pushes.length, 1);
+  notify.viewing('tab', []);
+  say('again');
+  await read();
+  notify.needsYou(session, 'Question');
+  assert.equal(pushes.length, 3);
+  notifications.pushYourTurn = false;
+  say('off');
+  await read();
+  assert.equal(pushes.length, 3);
+  if (claude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = claude;
+  rmSync(dir, { recursive: true, force: true });
+});

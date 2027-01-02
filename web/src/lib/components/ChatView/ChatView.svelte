@@ -23,6 +23,7 @@
   import { parseDraft } from '../../draft.ts';
   import Typed from './Typed.svelte';
   import TypingBubble from './TypingBubble.svelte';
+  import { viewing } from '../../stores/viewing.svelte.ts';
   import { app, resumeSession } from '../../stores/state.svelte.ts';
   import { toastError } from '../../stores/toasts.svelte.ts';
   import Button from '../Button/Button.svelte';
@@ -32,7 +33,7 @@
   import Linked from '../Linked/Linked.svelte';
   import EmojiSuggest from '../EmojiSuggest/EmojiSuggest.svelte';
   import type { Snippet } from 'svelte';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { fade, scale, slide } from 'svelte/transition';
   import { motionMs } from '../../motion.ts';
@@ -47,6 +48,10 @@
     bot?: { name: string; avatar?: string | null; color?: string; projectId?: string | null };
   }
   let { session, children, bot }: Props = $props();
+  $effect(() => {
+    const id = session.id;
+    return untrack(() => viewing(id));
+  });
   // Paused: a message wakes it. Until then it takes text only.
   const asleep = $derived(session.status === 'paused');
 

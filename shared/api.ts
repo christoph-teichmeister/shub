@@ -942,6 +942,7 @@ export const ROUTE_LEVELS: Partial<Record<keyof typeof ROUTES, DeviceLevel>> = {
   pushSubscribe: 'view',
   pushTest: 'view',
   presence: 'view',
+  pushViewing: 'view',
   breakOverride: 'view',
   breakStart: 'view',
   approvalDecide: 'prompts',
@@ -1226,6 +1227,7 @@ export const ROUTES = {
 
   pushKey: 'GET /api/push/key',
   pushSubscribe: 'POST /api/push/subscribe',
+  pushViewing: 'POST /api/push/viewing', // ?tab=&chats=<session ids on this screen>: those push no reply -> { ok }
   pushTest: 'POST /api/push/test',
   breaks: 'GET /api/breaks', // -> BreaksState
   breakOverride: 'POST /api/breaks/override', // ends the lock, snoozes 20 min -> BreaksState

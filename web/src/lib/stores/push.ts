@@ -3,12 +3,15 @@
 // machine can push to the one subscription this origin can have.
 import { api } from './api.ts';
 import { machines } from './device.ts';
+import { store, stored } from '../stored.ts';
 
 interface AppVapid {
   publicKey: string;
   privateKey: string;
 }
 const VAPID = 'shub.vapid';
+/** This device turned push on: kept so a lost subscription is made again. */
+const WANTED = 'shub.push';
 
 const b64url = (bytes: ArrayBuffer) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -54,36 +57,60 @@ export async function pushEnabled(): Promise<boolean> {
 export async function subscribePush(): Promise<void> {
   if (!pushSupported()) throw new Error('This browser has no web push');
   if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked');
+  await register();
+  store(WANTED, '1');
+}
+
+/**
+ * Hands the subscription to the machines again, without a prompt: a machine drops one its push service refused, the
+ * browser may drop or replace it, and a machine joined through the group never got it.
+ */
+export async function resyncPush(): Promise<void> {
+  if (!pushSupported() || Notification.permission !== 'granted') return;
+  if (!stored(WANTED) && !(await pushEnabled())) return;
+  await register();
+  store(WANTED, '1');
+}
+
+/** `retry`: a machine that says its push service refused this subscription gets a new one, once. */
+async function register(retry = true): Promise<void> {
   const reg =
     (await navigator.serviceWorker.getRegistration()) ??
     (await navigator.serviceWorker.register('/sw.js', { type: 'module' }));
   await navigator.serviceWorker.ready;
   const list = await machines();
-  if (!list.length) {
-    const { publicKey } = await api<{ publicKey: string }>('pushKey');
-    const sub =
-      (await reg.pushManager.getSubscription()) ??
-      (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) }));
-    await api('pushSubscribe', { body: sub.toJSON() });
-    return;
-  }
-  const vapid = await appVapid();
+  const vapid = list.length ? await appVapid() : undefined;
+  const publicKey = vapid?.publicKey ?? (await api<{ publicKey: string }>('pushKey')).publicKey;
   let sub = await reg.pushManager.getSubscription();
-  // A subscription made with a machine's key (before the app knew several) cannot take the app's key.
-  const key = sub?.options.applicationServerKey;
-  if (sub && (!key || b64url(key) !== vapid.publicKey)) {
+  // A subscription made with another key (before the app knew several machines, or a new machine key) is useless.
+  const key = sub?.options?.applicationServerKey;
+  if (sub && key && b64url(key) !== publicKey) {
     await sub.unsubscribe();
     sub = null;
   }
-  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(vapid.publicKey) });
-  const failed: string[] = [];
-  for (const m of list) await sharePush(m.origin, sub).catch(() => failed.push(m.name));
-  if (failed.length === list.length) throw new Error('No machine took the push subscription');
+  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+  let gone = false;
+  if (!vapid) gone = !!(await api<{ gone?: boolean }>('pushSubscribe', { body: sub.toJSON() }))?.gone;
+  else {
+    const failed: string[] = [];
+    for (const m of list) {
+      await sharePush(m.origin, sub).then(
+        (refused) => (gone ||= refused),
+        () => failed.push(m.name),
+      );
+    }
+    if (failed.length === list.length) throw new Error('No machine took the push subscription');
+  }
+  if (gone && retry) {
+    await sub.unsubscribe();
+    await register(false);
+  }
 }
 
 /** Hands this phone's subscription and the app's VAPID pair to one machine (e.g. right after adding it). */
-export async function sharePush(origin: string, sub?: PushSubscription | null): Promise<void> {
+export async function sharePush(origin: string, sub?: PushSubscription | null): Promise<boolean> {
   sub ??= await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
-  if (!sub) return;
-  await api('pushSubscribe', { origin, body: { ...sub.toJSON(), vapid: await appVapid() } });
+  if (!sub) return false;
+  const body = { ...sub.toJSON(), vapid: await appVapid() };
+  return !!(await api<{ gone?: boolean }>('pushSubscribe', { origin, body }))?.gone;
 }

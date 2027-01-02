@@ -295,7 +295,7 @@ export function followTranscript(file: string, onChange: () => void, throttleMs 
   let timer: NodeJS.Timeout | undefined;
   let watcher: FSWatcher;
   try {
-    watcher = watch(file, () => {
+    watcher = watch(file, { persistent: false }, () => {
       timer ??= setTimeout(() => {
         timer = undefined;
         onChange();
