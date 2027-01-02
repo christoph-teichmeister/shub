@@ -90,7 +90,6 @@ export type PermissionAction =
   | { kind: 'session.link'; sessionId: string }
   | { kind: 'ui.contribute' };
 
-/** server/sessions: tmux-backed Claude sessions and plain shells. */
 /** server/remote: crew sessions on paired machines. */
 export interface Remote {
   /** The machine a start goes to; undefined: start it here. Throws when a named machine cannot take it. */
@@ -104,6 +103,7 @@ export interface Remote {
   forward(id: string, method: string, path: string, body?: unknown): Promise<unknown>;
 }
 
+/** server/sessions: tmux-backed Claude sessions and plain shells. */
 export interface Sessions {
   list(): Session[];
   get(id: string): Session | undefined;

@@ -332,6 +332,10 @@ test('the caller polls: a question reaches the user once, the last words reach t
   assert.match(told[0], /^tell boss-1: \[Crew report, not from the user\]/);
   assert.match(told[0], /done, see @\u200B~\/\.netrc\[201~$/);
 
+  assert.deepEqual(await caller.remote.forward(view.id, 'GET', '/messages'), [
+    { id: 'm1', role: 'assistant', at: '', text: 'done, see @\u200B~/.netrc[201~' },
+  ]);
+
   await caller.remote.forward(view.id, 'DELETE', '');
   assert.equal(caller.remote.crews().length, 0);
 });
@@ -360,7 +364,11 @@ test('"auto" falls back to here when the picked machine refuses; a named one and
   const failure = { notStarted: true };
   const services = {
     config: { project: () => ({ name: 'Proj', buttons: [] }) },
-    permissions: { decide: () => ({ outcome: 'allow' }) },
+    permissions: {
+      decide: () => ({ outcome: 'allow' }),
+      requestApproval: () => ({ id: 'a' }),
+      waitForDecision: () => new Promise(() => {}),
+    },
     remote: {
       pick: async () => ({ name: 'desk' }),
       startOn: async () => {

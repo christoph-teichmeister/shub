@@ -89,16 +89,17 @@ export async function startRoute(
     simpleInput: isSimpleInput(request.input),
   };
   // Nothing goes out for a caller the gate below refuses anyway.
-  const refused = decide(caller, action, { recentAutoStarts: 0 }).outcome === 'deny';
+  const refused = decide(caller, action, { recentAutoStarts: 0, button }).outcome === 'deny';
   const machine = refused ? undefined : await services.remote?.pick(request, caller);
   /** A machine that refuses after it was picked leaves "auto" to start here; a named one does not. */
-  const start = async (byUser = false) => {
+  const start = async (byUser: boolean, fallback: boolean) => {
     if (!machine) return sessions.start(request, caller.id, byUser);
     try {
       return await services.remote!.startOn(machine, request, caller);
     } catch (err) {
       const named = request.machine && request.machine !== 'auto';
-      if (named || !(err as { notStarted?: boolean }).notStarted) throw err;
+      // An approval named the machine, so it does not cover a start here.
+      if (!fallback || named || !(err as { notStarted?: boolean }).notStarted) throw err;
       console.warn(`shub: ${machine.name} did not take a session, starting it here: ${(err as Error).message}`);
       sessions.requireRoom(caller.id);
       return sessions.start(request, caller.id, byUser);
@@ -121,7 +122,7 @@ export async function startRoute(
         : (request.prompt ?? (request.resumeClaudeSessionId ? `resume ${request.resumeClaudeSessionId}` : '')),
     }),
     () =>
-      start().catch((err) => {
+      start(false, false).catch((err) => {
         // Approved, then the machine is full (or gone): the caller went on waiting, so it and the user hear of it.
         if (err.status === 429 || machine) {
           const which = (request.name || request.prompt || request.input || '').trim().slice(0, 80);
@@ -136,7 +137,7 @@ export async function startRoute(
         throw err;
       }),
   );
-  if (!approval) return start(isUser(caller));
+  if (!approval) return start(isUser(caller), true);
   sendJson(res, 202, { approval });
 }
 

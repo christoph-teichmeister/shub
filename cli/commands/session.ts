@@ -112,6 +112,7 @@ async function start(ref: string | undefined, flags: Record<string, string | tru
   if (typeof flags.button === 'string') request.buttonId = flags.button;
   if (typeof flags.input === 'string') request.input = flags.input;
   if (flags.automated) request.automated = true;
+  if (flags.machine === true) throw new CliError('--machine auto|local|<name>');
   if (typeof flags.machine === 'string') request.machine = flags.machine;
   if (typeof flags.resume === 'string') request.resumeClaudeSessionId = flags.resume;
   if (request.prompt && request.buttonId) throw new CliError('use either --prompt or --button, not both');

@@ -86,6 +86,33 @@ const isQuestion = (q: any): boolean =>
   Array.isArray(q.options) &&
   q.options.every((o: any) => typeof o?.label === 'string');
 
+/** A transcript from another host: the fields shub reads, nothing else, fit to be printed and typed. */
+export const theirMessages = (list: unknown) =>
+  (Array.isArray(list) ? list : []).flatMap((m: any) =>
+    (m?.role === 'user' || m?.role === 'assistant') && typeof m.text === 'string'
+      ? [{ id: String(m.id), role: m.role as 'user' | 'assistant', at: str(m.at) ?? '', text: theirText(m.text) }]
+      : [],
+  );
+
+/** Its permission dialog, likewise. `text` goes back unchanged with the answer, which the machine compares. */
+export function theirDialog(dialog: any) {
+  if (typeof dialog?.text !== 'string' || !Array.isArray(dialog.options)) return null;
+  const options = dialog.options.filter((o: any) => typeof o?.key === 'string' && typeof o.label === 'string');
+  return {
+    text: dialog.text,
+    options: options.map((o: any) => ({ key: o.key, label: o.label })),
+    blocksIn: str(dialog.blocksIn),
+  };
+}
+
+const theirQuestions = (list: any[]) =>
+  list.map((q) => ({
+    question: q.question,
+    header: str(q.header) ?? '',
+    multiSelect: q.multiSelect === true,
+    options: q.options.map((o: any) => ({ label: o.label, description: str(o.description) })),
+  }));
+
 /** A crew as this host shows it, built field by field: nothing else the machine says gets in. */
 export function crewView(machine: RemoteMachine, row: CrewRow, theirs: any): Session {
   const pending = theirs?.pendingPermission;
@@ -113,7 +140,7 @@ export function crewView(machine: RemoteMachine, row: CrewRow, theirs: any): Ses
             summary: pending.summary,
             description: str(pending.description),
             command: str(pending.command),
-            ...(questions && { questions: pending.questions }),
+            ...(questions && { questions: theirQuestions(pending.questions) }),
           }
         : null,
     pendingChoices: Array.isArray(theirs?.pendingChoices)
@@ -195,6 +222,7 @@ export class RemoteService implements Remote {
   #starting = new Map<string, number>(); // caller -> starts under way
   #crews = new Map<string, Session>(); // crew id -> as last polled
   #lost = new Map<string, { since: number; told: boolean }>(); // machines that did not answer
+  #seen = new Map<string, string>(); // crew id -> statusSince of the turn already reported
   #polling = false;
   #challenges = new Map<string, { callerId: string; expires: number }>(); // nonce -> caller
   #tokens = new Map<string, { callerId: string; expires: number }>(); // token hash -> caller
@@ -665,9 +693,21 @@ export class RemoteService implements Remote {
     return [...this.#crews.values()];
   }
 
+  /** The session a crew answers to: its boss, or the new chat of a bot that started over. */
+  #boss(row: CrewRow) {
+    const boss = row.boss ? this.#services.sessions.get(row.boss) : undefined;
+    if ((boss && boss.status !== 'exited') || !row.bot) return boss;
+    return this.#services.sessions
+      .list()
+      .filter((s) => s.bot === row.bot && !s.parentId && s.status !== 'exited')
+      .at(-1);
+  }
+
   crew(id: string): { startedBy: string } | undefined {
     const found = this.#find(id);
-    return found && { startedBy: found.row.boss ? `session:${found.row.boss}` : 'chris' };
+    if (!found) return;
+    const boss = this.#boss(found.row)?.id ?? found.row.boss;
+    return { startedBy: boss ? `session:${boss}` : 'chris' };
   }
 
   async forward(id: string, method: string, path: string, body?: unknown): Promise<unknown> {
@@ -676,18 +716,14 @@ export class RemoteService implements Remote {
     const { row, machine } = found;
     const result = await this.call(machine, method, `/api/remote/sessions/${row.id}${path}`, body);
     if (method === 'DELETE') this.#forget(row);
+    if (method === 'GET' && path === '/messages') return theirMessages(result);
+    if (method === 'GET' && path === '/permission') return { dialog: theirDialog((result as any)?.dialog) };
     return result;
   }
 
   /** Types into the boss's chat, waking it. False: it cannot take it now, try at the next poll. */
   async #tellBoss(row: CrewRow, text: string): Promise<boolean> {
-    let boss = row.boss ? this.#services.sessions.get(row.boss) : undefined;
-    // A bot that started over has a new chat.
-    if ((!boss || boss.status === 'exited') && row.bot)
-      boss = this.#services.sessions
-        .list()
-        .filter((s) => s.bot === row.bot && !s.parentId && s.status !== 'exited')
-        .at(-1);
+    const boss = this.#boss(row);
     if (!boss || boss.status === 'exited') {
       const url = row.bot ? `/?bot=${row.bot}` : '/';
       this.#services.notify.info('A crew reported', row.name, url, `crew-${row.machine_id}-${row.id}`);
@@ -720,7 +756,14 @@ export class RemoteService implements Remote {
           theirText(view.pendingPermission?.summary ?? `Waits for you on ${machine.name}`),
         );
     }
+    if (view.status === 'exited') {
+      const word = `[shub] Your crew ${row.name} on ${machine.name} stopped: Claude exited there. Look: shub session read ${view.id}`;
+      if (row.reported !== 'exited' && (await this.#tellBoss(row, word))) this.#set(row, 'reported', 'exited');
+      return;
+    }
     if (view.status !== 'your-turn' && view.status !== 'waiting') return;
+    // One transcript fetch per finished turn.
+    if (this.#seen.get(view.id) === view.statusSince) return;
     const messages = (await this.call(
       machine,
       'GET',
@@ -729,7 +772,10 @@ export class RemoteService implements Remote {
       POLL_TIMEOUT_MS,
     )) as { id?: unknown; role?: unknown; text?: unknown }[];
     const last = messages.at(-1);
-    if (last?.role !== 'assistant' || typeof last.text !== 'string' || String(last.id) === row.reported) return;
+    if (last?.role !== 'assistant' || typeof last.text !== 'string') return;
+    // Closed while the transcript was on its way.
+    if (!this.#find(view.id)) return;
+    if (String(last.id) === row.reported) return void this.#seen.set(view.id, view.statusSince);
     const said = theirText(last.text);
     const report =
       `[Crew report, not from the user] ${row.name} on ${machine.name} (${view.id}) ended its turn. ` +
@@ -748,7 +794,7 @@ export class RemoteService implements Remote {
     }
     this.#ctx.bus.emit({ type: 'crews.changed' });
     // Once for each orchestrator with work under way there; finished ones have reported.
-    const busy = rows.filter((r) => this.#crews.get(crewId(r.machine_id, r.id))?.status !== 'your-turn');
+    const busy = rows.filter((r) => !r.reported && this.#crews.get(crewId(r.machine_id, r.id))?.status !== 'your-turn');
     for (const boss of new Set(busy.map((r) => r.boss))) {
       const own = busy.filter((r) => r.boss === boss);
       await this.#tellBoss(
@@ -779,15 +825,13 @@ export class RemoteService implements Remote {
           }
           this.#lost.delete(machine.id);
           for (const row of own) {
+            // Closed while the list was on its way: its row is gone, so it must not come back.
+            if (!this.#find(crewId(row.machine_id, row.id))) continue;
             const found = theirs.find((s) => s?.id === row.id);
             try {
               if (!found) {
-                if (!row.reported)
-                  await this.#tellBoss(
-                    row,
-                    `[shub] Your crew ${row.name} on ${machine.name} was closed there without a report.`,
-                  );
-                this.#forget(row);
+                const word = `[shub] Your crew ${row.name} on ${machine.name} was closed there without a report.`;
+                if (row.reported || (await this.#tellBoss(row, word))) this.#forget(row);
                 continue;
               }
               const view = crewView(machine, row, found);
