@@ -103,7 +103,8 @@
       // Asks again: app.bots is also empty when loading it failed, and that must not drop the open bot.
       if (history.state?.switched && open.name === 'bot')
         void api<{ slug: string }[]>('bots').then(
-          (bots) => bots.some((b) => b.slug === open.slug) || location.replace(href('bots', 'list')),
+          (bots) =>
+            router.route !== open || bots.some((b) => b.slug === open.slug) || location.replace(href('bots', 'list')),
           () => {},
         );
     });
