@@ -120,6 +120,11 @@ export const DESK_RUNS = {
     prompt:
       'Desk aufräumen: Prüfe jeden Eintrag in jedem Abschnitt deines Desks gegen die Wirklichkeit von jetzt (PRs, Sitzungen, Dateien, Termine: live nachsehen, nicht aus alten Notizen oder dem Gedächtnis). Entferne, was erledigt, beantwortet oder überholt ist. Was ich selbst hinzugefügt habe (die Zeile endet mit <!-- user -->), bleibt mit Markierung und Notiz, bis es nachweislich erledigt ist; bearbeite es nicht ungefragt. Was du nicht prüfen kannst, bleibt stehen. Hast du Jobs, prüfe auch die offenen Fragen deiner Läufe (`shub bot jobs`) und schließe überholte mit `shub bot answered <bot> <key> "<kurzer Grund>"`; was noch meine Entscheidung braucht, bleibt. Aktualisiere die „Stand“-Zeile und sag mir im Chat kurz, was du entfernt hast, oder dass nichts wegkonnte.',
   },
+  open: {
+    label: 'Offenes abarbeiten',
+    prompt:
+      'Offenes abarbeiten: Lass uns gemeinsam abarbeiten, was auf deinem Desk offen ist, immer nur einen Punkt auf einmal. Zuerst die Entscheidungen unter „Für dich“ (frag mich zu jeder einzeln), dann Vorbereitetes und die To-dos. Was du selbst erledigen oder delegieren kannst, tu; sag mir klar, was nur ich tun kann. To-dos, die ich selbst eingetragen habe (die Zeile endet mit <!-- user -->), nur, wenn ich es sage. Aktualisiere den Desk dabei laufend.',
+  },
 } as const;
 export type DeskRun = keyof typeof DESK_RUNS;
 
