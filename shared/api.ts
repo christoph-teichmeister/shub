@@ -212,6 +212,11 @@ export interface RemoteCaller {
   lastSeenAt?: string;
 }
 
+/** What a start on a paired machine answers, in place of a Session. */
+export interface RemoteStarted {
+  remote: { id: string; machine: string; name: string };
+}
+
 /** A host this one may start Claude sessions on. */
 export interface RemoteMachine {
   id: string;
@@ -725,6 +730,9 @@ export type CreateProjectRequest = Partial<Omit<Project, 'id' | 'order'>> & {
 
 export interface StartSessionRequest {
   projectId: string | null;
+  /** Where it runs (server/remote): "local" (default), "auto" (the first paired machine with room, else here) or a
+   *  machine's name. A bot's crew gets "auto" unless said otherwise. */
+  machine?: string;
   kind: SessionKind;
   name?: string;
   /** Exactly one of buttonId (+ input) or prompt, or neither for an empty session. */
@@ -1209,7 +1217,7 @@ export const ROUTES = {
   botFileSave: 'PUT /api/bots/:slug/file', // { path: 'bot.md' | 'memory/…', text, base: BotFile.version | null }
   botFileDelete: 'DELETE /api/bots/:slug/file', // ?path=memory/…&base=
   botAvatar: 'PUT /api/bots/:slug/avatar', // the picture as body, its type as content-type, at most 256 KB
-  sessionStart: 'POST /api/sessions', // StartSessionRequest -> Session | { approval: Approval }
+  sessionStart: 'POST /api/sessions', // StartSessionRequest -> Session | RemoteStarted | { approval: Approval }
   sessionUpdate: 'PATCH /api/sessions/:id', // { name } rename, { automated: boolean } (user only), { waitingFor: string | null, waitCheck?, waitEveryMinutes?, waitOnDone? } wait / stop
   sessionsReorder: 'POST /api/sessions/reorder', // { positions: { [id]: number | null } } -> Session[], user only
   sessionClose: 'DELETE /api/sessions/:id',

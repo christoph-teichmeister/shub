@@ -78,6 +78,7 @@ async function host(name: string): Promise<Host> {
   const sessions: Session[] = [{ id: 'own-of-nobody', startedBy: 'chris', status: 'working' } as Session];
   services.sessions = {
     list: () => sessions,
+    get: (id: string) => sessions.find((x) => x.id === id),
     full: () => null,
     requireRoom() {},
     start: async (request: StartSessionRequest, by: string) => {
@@ -265,4 +266,31 @@ test('the switch stops new work; removing the host ends its access at once', asy
   await start();
   machine.remote.removeCaller(caller.services.group.hostId, 'cli');
   await assert.rejects(start(), /not paired/);
+});
+
+test('a start goes to a paired machine with room: a bot crew by default, with its orders', async () => {
+  const { code } = (await call(machine, 'POST', '/api/remote/code', undefined, machine.token)).body;
+  await caller.remote.addMachine(machine.url, code, 'cli');
+  const bot = { kind: 'session', id: 'session:boss-1', rights: [] } as never;
+  caller.sessions.push({ id: 'boss-1', bot: 'shubert', startedBy: 'chris', status: 'working' } as Session);
+  const request = { kind: 'claude', projectId: 'proj', prompt: 'fix it' } as const;
+  const picked = await caller.remote.pick(request, bot);
+  assert.equal(picked?.id, machine.services.group.hostId);
+  const started = await caller.remote.startOn(picked!, request, bot);
+  assert.match(started.remote.id, /^remote-[0-9a-f-]{8}-proj-\d+$/);
+  const sent = machine.started.at(-1)!.request.prompt!;
+  assert.match(sent, /You work for shub session boss-1 /);
+  assert.match(sent, /last message is your report[\s\S]*fix it$/);
+
+  // Stays here: the user's own start, "local", anything that is not a plain prompt, and when no machine takes it.
+  const user = { kind: 'cli', id: 'cli', rights: [] } as never;
+  assert.equal(await caller.remote.pick(request, user), undefined);
+  assert.equal(await caller.remote.pick({ ...request, machine: 'local' }, bot), undefined);
+  assert.equal(await caller.remote.pick({ ...request, cwd: '/x' }, bot), undefined);
+  await assert.rejects(caller.remote.pick({ ...request, cwd: '/x', machine: picked!.name }, user), /nothing else/);
+  await assert.rejects(caller.remote.pick({ ...request, machine: 'nas' }, user), /no paired machine/);
+  machine.services.config.update((c) => void (c.acceptRemote = false), 'test');
+  assert.equal(await caller.remote.pick(request, bot), undefined);
+  await assert.rejects(caller.remote.pick({ ...request, machine: picked!.name }, user), /takes no remote work/);
+  machine.services.config.update((c) => void (c.acceptRemote = true), 'test');
 });

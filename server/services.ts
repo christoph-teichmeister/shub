@@ -14,6 +14,8 @@ import type {
   PermissionMode,
   Project,
   ProjectView,
+  RemoteMachine,
+  RemoteStarted,
   Right,
   ServiceContainer,
   Session,
@@ -89,6 +91,13 @@ export type PermissionAction =
   | { kind: 'ui.contribute' };
 
 /** server/sessions: tmux-backed Claude sessions and plain shells. */
+/** server/remote: crew sessions on paired machines. */
+export interface Remote {
+  /** The machine a start goes to; undefined: start it here. Throws when a named machine cannot take it. */
+  pick(request: StartSessionRequest, caller: Caller): Promise<RemoteMachine | undefined>;
+  startOn(machine: RemoteMachine, request: StartSessionRequest, caller: Caller): Promise<RemoteStarted>;
+}
+
 export interface Sessions {
   list(): Session[];
   get(id: string): Session | undefined;
@@ -238,4 +247,5 @@ export interface Services {
   plugins: Plugins;
   stats: Stats;
   breaks: Breaks;
+  remote?: Remote;
 }

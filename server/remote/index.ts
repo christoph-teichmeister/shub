@@ -5,13 +5,13 @@
 import { createPrivateKey, createPublicKey, createHash, randomBytes, sign, verify } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { remoteChallengeMessage, ROUTES } from '../../shared/api.ts';
-import type { RemoteCaller, RemoteMachine, Session } from '../../shared/api.ts';
-import { HttpError, requireUser, type Request, type Router } from '../api/router.ts';
+import type { RemoteCaller, RemoteMachine, RemoteStarted, Session, StartSessionRequest } from '../../shared/api.ts';
+import { HttpError, requireUser, type Caller, type Request, type Router } from '../api/router.ts';
 import { publicUrl } from '../config/index.ts';
 import type { Context } from '../context.ts';
 import type { ShubModule } from '../module.ts';
 import { machineName } from '../notify/index.ts';
-import type { Services } from '../services.ts';
+import type { Remote, Services } from '../services.ts';
 import { chatSince } from '../sessions/chat.ts';
 import { findTranscript } from '../sessions/old.ts';
 
@@ -29,7 +29,25 @@ const MIGRATIONS = [
   `CREATE TABLE remote_callers (
      id TEXT PRIMARY KEY, name TEXT NOT NULL, public_key TEXT NOT NULL, paired_at TEXT NOT NULL, last_seen_at TEXT)`,
   `CREATE TABLE remote_machines (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, paired_at TEXT NOT NULL)`,
+  // The sessions this host started on a machine: `id` is the machine's, `boss` the session here that asked for it.
+  `CREATE TABLE remote_crews (
+     machine_id TEXT NOT NULL, id TEXT NOT NULL, boss TEXT, name TEXT NOT NULL, project_id TEXT NOT NULL,
+     started_at TEXT NOT NULL, PRIMARY KEY (machine_id, id))`,
 ];
+
+const PICK_TIMEOUT_MS = 4_000;
+
+/** What a crew on another machine must know: nothing reaches its orchestrator by itself. */
+export const crewRules = (boss: string): string =>
+  `You work for shub session ${boss} on ${machineName()}, your orchestrator. SendMessage does not reach it: ` +
+  'your last message is your report and is passed to it, so say there what is done and what is not. ' +
+  'Work in your own worktree from the pushed branch, commit and push often: nothing uncommitted leaves this ' +
+  "machine, and your orchestrator's memory is not here.";
+
+const sessionIdOf = (caller: Caller): string | undefined => /^session:(.+)$/.exec(caller.id)?.[1];
+
+/** This host's name for a session on another one: the route says which machine, the rest is that machine's id. */
+export const crewId = (machineId: string, id: string): string => `remote-${machineId.slice(0, 8)}-${id}`;
 
 interface CallerRow {
   id: string;
@@ -81,7 +99,7 @@ const cleanName = (name: string): string =>
 /** Claude Code reads a file for every `@path` it is sent, with no permission prompt: no mention survives this. */
 export const noMentions = (text: string): string => text.replace(/@/g, '@\u200B');
 
-export class RemoteService {
+export class RemoteService implements Remote {
   #ctx: Context;
   #services: Services;
   #code?: { code: string; expires: number };
@@ -355,7 +373,11 @@ export class RemoteService {
       .all() as unknown as RemoteMachine[];
   }
 
-  async #post(url: string, path: string, init: { method: string; body?: unknown; token?: string }): Promise<any> {
+  async #post(
+    url: string,
+    path: string,
+    init: { method: string; body?: unknown; token?: string; timeout?: number },
+  ): Promise<any> {
     let res: Response;
     try {
       res = await fetch(url + path, {
@@ -366,7 +388,7 @@ export class RemoteService {
         },
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
         redirect: 'error',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(init.timeout ?? REQUEST_TIMEOUT_MS),
       });
     } catch {
       throw new HttpError(502, `cannot reach ${url}`);
@@ -410,12 +432,16 @@ export class RemoteService {
   }
 
   /** A signed-in request to a paired machine; signs in first, and again once when the token ran out. */
-  async call(machine: RemoteMachine, method: string, path: string, body?: unknown): Promise<any> {
+  async call(machine: RemoteMachine, method: string, path: string, body?: unknown, timeout?: number): Promise<any> {
     for (let retry = 0; ; retry++) {
       let token = this.#out.get(machine.id);
       if (!token) {
         const hostId = this.#services.group.hostId;
-        const challenge = await this.#post(machine.url, '/api/remote/challenge', { method: 'POST', body: { hostId } });
+        const challenge = await this.#post(machine.url, '/api/remote/challenge', {
+          method: 'POST',
+          body: { hostId },
+          timeout,
+        });
         // An answer from another host would be a relay.
         if (challenge.hostId !== machine.id) throw new HttpError(502, `another host answers at ${machine.url}`);
         const signature = sign('sha256', Buffer.from(remoteChallengeMessage(machine.id, challenge.nonce)), {
@@ -425,17 +451,79 @@ export class RemoteService {
         const session = await this.#post(machine.url, '/api/remote/signin', {
           method: 'POST',
           body: { hostId, nonce: challenge.nonce, signature },
+          timeout,
         });
         token = String(session.token);
         this.#out.set(machine.id, token);
       }
       try {
-        return await this.#post(machine.url, path, { method, body, token });
+        return await this.#post(machine.url, path, { method, body, token, timeout });
       } catch (err) {
         if ((err as HttpError).status !== 401 || retry) throw err;
         this.#out.delete(machine.id);
       }
     }
+  }
+
+  // ---------- crews on paired machines ----------
+
+  /** The project there: same id (synced or cloned alike), else the same name. */
+  async #projectThere(machine: RemoteMachine, projectId: string, mustBeFree: boolean): Promise<string> {
+    const status = await this.call(machine, 'GET', '/api/remote/status', undefined, PICK_TIMEOUT_MS);
+    if (!status.accepting) throw new HttpError(409, `${machine.name} takes no remote work`);
+    if (mustBeFree && status.full) throw new HttpError(429, `${machine.name}: ${status.full}`);
+    const name = this.#services.config.project(projectId)?.name;
+    const projects = status.projects as { id: string; name: string }[];
+    const there = projects.find((p) => p.id === projectId) ?? projects.find((p) => p.name === name);
+    if (!there) throw new HttpError(404, `${machine.name} has no project "${name ?? projectId}"`);
+    return there.id;
+  }
+
+  /**
+   * Where a start goes. Only a plain new Claude session with a prompt leaves this host; "auto" stays here for
+   * anything else and when no machine can take it. Machines are asked in the order they were paired.
+   */
+  async pick(request: StartSessionRequest, caller: Caller): Promise<RemoteMachine | undefined> {
+    const boss = sessionIdOf(caller);
+    const wanted = request.machine ?? (boss && this.#services.sessions.get(boss)?.bot ? 'auto' : 'local');
+    if (wanted === 'local') return;
+    const { kind, projectId, prompt, cwd, parentId, buttonId, resumeClaudeSessionId, automated } = request;
+    const plain = kind === 'claude' && !!projectId && !!prompt?.trim();
+    const sendable = plain && !cwd && !parentId && !buttonId && !resumeClaudeSessionId && !automated;
+    const machines = this.machines();
+    if (wanted === 'auto') {
+      if (!sendable) return;
+      const answers = await Promise.allSettled(machines.map((m) => this.#projectThere(m, projectId!, true)));
+      return machines.find((_, i) => answers[i].status === 'fulfilled');
+    }
+    const machine = machines.find((m) => m.name.toLowerCase() === wanted.toLowerCase() || m.id === wanted);
+    if (!machine) throw new HttpError(404, `no paired machine "${wanted}" (see shub remote)`);
+    if (!sendable)
+      throw new HttpError(400, 'a start on another machine takes a project and a prompt, and nothing else but a name');
+    await this.#projectThere(machine, projectId!, true);
+    return machine;
+  }
+
+  async startOn(machine: RemoteMachine, request: StartSessionRequest, caller: Caller): Promise<RemoteStarted> {
+    const boss = sessionIdOf(caller);
+    const projectId = await this.#projectThere(machine, request.projectId!, false);
+    const prompt = boss ? `${crewRules(boss)}\n\n${request.prompt}` : request.prompt;
+    const session = await this.call(machine, 'POST', '/api/remote/sessions', {
+      projectId,
+      prompt,
+      name: request.name,
+    });
+    const name = cleanName(String(session.name));
+    const id = String(session.id);
+    if (!/^[\w-]{1,80}$/.test(id)) throw new HttpError(502, `${machine.name} answered with no session id`);
+    this.#db
+      .prepare(
+        `INSERT OR REPLACE INTO remote_crews (machine_id, id, boss, name, project_id, started_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(machine.id, id, boss ?? null, name, request.projectId!, new Date().toISOString());
+    this.#log(caller.id, 'session.start', `${crewId(machine.id, id)} on ${machine.name}: ${name}`);
+    return { remote: { id: crewId(machine.id, id), machine: machine.name, name } };
   }
 }
 
