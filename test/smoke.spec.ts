@@ -460,6 +460,46 @@ test('switching machines in the bot view stays there: the same bot if that machi
   expect(errors.filter((e) => !e.includes('401'))).toEqual([]);
 });
 
+test('the phone bot list has the machine chips, and switching there stays in the bot list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ada = { slug: 'ada', name: 'Ada', projectId: 'ai-portal', decisions: 0 };
+  const { errors } = await mockApi(page, {
+    'POST /api/auth/bootstrap': { device: { id: 'desk-1', state: 'active', level: 'control' } },
+    'POST /api/auth/challenge': { nonce: 'n1', hostId: 'host-1' },
+    'POST /api/auth/session': { token: 't1', expiresAt: '2099-01-01T00:00:00Z' },
+    '/api/bots': [ada],
+  });
+  await page.route('**/api/config', (r) => r.fulfill({ status: 401, json: { error: 'login required' } }), { times: 1 });
+  await page.goto('/#/');
+  await page.getByLabel('Access token').fill('secret');
+  const reloaded = page.waitForEvent('load');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await reloaded;
+
+  await page.goto('/#/bots');
+  const chips = page.getByRole('navigation', { name: 'Machines' });
+  const other = chips.locator('button:not([aria-current]):not([aria-label="Add a machine"])').first();
+  const name = await other.locator('.name').innerText();
+  const loaded = page.waitForEvent('load');
+  await other.click();
+  await loaded;
+  await expect(page).toHaveURL(/#\/bots\/list$/);
+  await expect(chips.locator('[aria-current]')).toContainText(name);
+  await expect(page.getByRole('list', { name: 'Bots' })).toContainText('Ada');
+  expect(errors.filter((e) => !e.includes('401'))).toEqual([]);
+
+  // A switch reloads the page: no chips while the "New bot" form is open.
+  await page.getByRole('button', { name: 'New bot' }).click();
+  await expect(chips).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
+  // A machine that does not answer says so.
+  await page.route('**/api/**', (r) => r.abort());
+  await other.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('No bots yet')).toHaveCount(0);
+});
+
 test('when the group cannot be asked, the per-browser machines are all there is', async ({ page }) => {
   await mockApi(page, {
     '/api/group/peers': { status: 500, json: { error: 'boom' } },

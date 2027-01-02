@@ -5,8 +5,10 @@
   import { botId, botRows } from '../bots.ts';
   import BotList from '../components/BotList/BotList.svelte';
   import Button from '../components/Button/Button.svelte';
+  import ConnectionBanner from '../components/ConnectionBanner/ConnectionBanner.svelte';
   import EmptyState from '../components/EmptyState/EmptyState.svelte';
   import IconButton from '../components/IconButton/IconButton.svelte';
+  import MachineSwitcher from '../components/MachineSwitcher/MachineSwitcher.svelte';
   import SelectField from '../components/SelectField/SelectField.svelte';
   import TextField from '../components/TextField/TextField.svelte';
   import BotMenu from './BotMenu.svelte';
@@ -66,6 +68,11 @@
       <h1>Bots</h1>
       {#if !form}<Button size="sm" variant="primary" icon="plus" onclick={open}>New bot</Button>{/if}
     </header>
+    <!-- On the desktop the sidebar has the switcher. A switch reloads the page, so no chips over a typed form. -->
+    {#if ui.phone}
+      {#if !form}<MachineSwitcher />{/if}
+      <ConnectionBanner />
+    {/if}
 
     {#if form}
       <form onsubmit={create} aria-label="New bot">
@@ -106,7 +113,7 @@
         onmenu={(bot, at) => (menu = { bot, ...at })}
       />
       <BotMenu bind:menu />
-    {:else if !app.bots.length && !form}
+    {:else if !app.bots.length && !form && !app.unreachable}
       <EmptyState title="No bots yet" body="A bot looks after one project and keeps a desk you can read at a glance." />
     {/if}
   </div>
