@@ -5,8 +5,15 @@
 import { createPrivateKey, createPublicKey, createHash, randomBytes, sign, verify } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { remoteChallengeMessage, ROUTES } from '../../shared/api.ts';
-import type { RemoteCaller, RemoteMachine, RemoteStarted, Session, StartSessionRequest } from '../../shared/api.ts';
-import { HttpError, requireUser, type Caller, type Request, type Router } from '../api/router.ts';
+import type {
+  RemoteCaller,
+  RemoteMachine,
+  RemoteStarted,
+  Session,
+  SessionStatus,
+  StartSessionRequest,
+} from '../../shared/api.ts';
+import { HttpError, requireRight, requireUser, type Caller, type Request, type Router } from '../api/router.ts';
 import { publicUrl } from '../config/index.ts';
 import type { Context } from '../context.ts';
 import type { ShubModule } from '../module.ts';
@@ -20,7 +27,8 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CHALLENGE_TTL_MS = 60_000;
 const TOKEN_TTL_MS = 5 * 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
-const PROMPT_MAX = 50_000;
+// Room for the caller's own limit and the orders it adds.
+const PROMPT_MAX = 60_000;
 const CHALLENGES_MAX = 100;
 // shortcut: fixed cap of open sessions per caller, on top of the machine's sessionLimit; a setting when it is too low.
 export const REMOTE_OPEN_MAX = 5;
@@ -33,14 +41,95 @@ const MIGRATIONS = [
   `CREATE TABLE remote_crews (
      machine_id TEXT NOT NULL, id TEXT NOT NULL, boss TEXT, name TEXT NOT NULL, project_id TEXT NOT NULL,
      started_at TEXT NOT NULL, PRIMARY KEY (machine_id, id))`,
+  // The boss's bot, what it was last told (a question, a report), so nothing is said twice.
+  `ALTER TABLE remote_crews ADD COLUMN bot TEXT`,
+  `ALTER TABLE remote_crews ADD COLUMN asked TEXT`,
+  `ALTER TABLE remote_crews ADD COLUMN reported TEXT`,
 ];
+
+export const POLL_MS = 15_000;
+const POLL_TIMEOUT_MS = 8_000;
+const ASLEEP_AFTER_MS = 5 * 60_000;
+const REPORT_MAX = 20_000;
+const STATUSES: SessionStatus[] = [
+  'new',
+  'starting',
+  'working',
+  'needs-you',
+  'your-turn',
+  'waiting',
+  'paused',
+  'exited',
+];
+
+interface CrewRow {
+  machine_id: string;
+  id: string;
+  boss: string | null;
+  name: string;
+  project_id: string;
+  started_at: string;
+  bot: string | null;
+  asked: string | null;
+  reported: string | null;
+}
+
+/** One short line of another host's, fit for an error message. */
+const theirLine = (text: unknown): string => theirText(String(text)).replace(/\n/g, ' ').slice(0, 200);
+
+/** Text another host sent, fit to be typed into a Claude here: no control characters but breaks, no mention. */
+export const theirText = (text: string): string => noMentions(text.replace(/[^\P{Cc}\n\t]/gu, ''));
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const isQuestion = (q: any): boolean =>
+  typeof q?.question === 'string' &&
+  Array.isArray(q.options) &&
+  q.options.every((o: any) => typeof o?.label === 'string');
+
+/** A crew as this host shows it, built field by field: nothing else the machine says gets in. */
+export function crewView(machine: RemoteMachine, row: CrewRow, theirs: any): Session {
+  const pending = theirs?.pendingPermission;
+  const questions = Array.isArray(pending?.questions) && pending.questions.every(isQuestion);
+  return {
+    id: crewId(machine.id, row.id),
+    kind: 'claude',
+    projectId: row.project_id,
+    name: row.name,
+    cwd: '',
+    status: STATUSES.includes(theirs?.status) ? theirs.status : 'working',
+    statusSince: str(theirs?.statusSince) ?? row.started_at,
+    lastActivityAt: str(theirs?.lastActivityAt) ?? row.started_at,
+    createdAt: row.started_at,
+    claudeSessionId: null,
+    permissionMode: 'default',
+    startedBy: row.boss ? `session:${row.boss}` : 'chris',
+    automated: false,
+    parentId: null,
+    links: [],
+    pendingPermission:
+      typeof pending?.tool === 'string' && typeof pending.summary === 'string'
+        ? {
+            tool: pending.tool,
+            summary: pending.summary,
+            description: str(pending.description),
+            command: str(pending.command),
+            ...(questions && { questions: pending.questions }),
+          }
+        : null,
+    pendingChoices: Array.isArray(theirs?.pendingChoices)
+      ? theirs.pendingChoices.filter((c: unknown) => typeof c === 'string')
+      : null,
+    remote: { machine: machine.name },
+  };
+}
 
 const PICK_TIMEOUT_MS = 4_000;
 
 /** What a crew on another machine must know: nothing reaches its orchestrator by itself. */
 export const crewRules = (boss: string): string =>
   `You work for shub session ${boss} on ${machineName()}, your orchestrator. SendMessage does not reach it: ` +
-  'your last message is your report and is passed to it, so say there what is done and what is not. ' +
+  'your last message is your report and is passed to it, so say there what is done and what is not. Do not close ' +
+  'your own session: your orchestrator does that. ' +
   'Work in your own worktree from the pushed branch, commit and push often: nothing uncommitted leaves this ' +
   "machine, and your orchestrator's memory is not here.";
 
@@ -104,6 +193,9 @@ export class RemoteService implements Remote {
   #services: Services;
   #code?: { code: string; expires: number };
   #starting = new Map<string, number>(); // caller -> starts under way
+  #crews = new Map<string, Session>(); // crew id -> as last polled
+  #lost = new Map<string, { since: number; told: boolean }>(); // machines that did not answer
+  #polling = false;
   #challenges = new Map<string, { callerId: string; expires: number }>(); // nonce -> caller
   #tokens = new Map<string, { callerId: string; expires: number }>(); // token hash -> caller
   #out = new Map<string, string>(); // tokens we hold for machines, by their id
@@ -252,10 +344,19 @@ export class RemoteService implements Remote {
       .map((p) => ({ id: p.id, name: p.name }));
   }
 
-  status() {
+  /** Open sessions of that caller here, starts under way included. */
+  #open(callerId: string): number {
+    const running = this.sessions(callerId).filter((s) => !['exited', 'paused'].includes(s.status)).length;
+    return running + (this.#starting.get(callerId) ?? 0);
+  }
+
+  status(callerId: string) {
+    const open = this.#open(callerId);
     return {
       accepting: this.accepting,
-      full: this.#services.sessions.full(),
+      full:
+        this.#services.sessions.full() ??
+        (open >= REMOTE_OPEN_MAX ? `${open} sessions of yours are open there already` : null),
       projects: this.#projects(),
     };
   }
@@ -279,11 +380,10 @@ export class RemoteService implements Remote {
       throw new HttpError(400, `prompt: 1 to ${PROMPT_MAX} characters`);
     if (name !== undefined && typeof name !== 'string') throw new HttpError(400, 'name: string');
     if (!this.#projects().some((p) => p.id === projectId)) throw new HttpError(404, 'no such project on this machine');
-    const starting = this.#starting.get(caller.id) ?? 0;
-    const open = starting + this.sessions(caller.id).filter((s) => !['exited', 'paused'].includes(s.status)).length;
+    const open = this.#open(caller.id);
     if (open >= REMOTE_OPEN_MAX) throw new HttpError(429, `${caller.name} has ${open} sessions open here already`);
     this.#services.sessions.requireRoom(startedBy(caller.id));
-    this.#starting.set(caller.id, starting + 1);
+    this.#starting.set(caller.id, (this.#starting.get(caller.id) ?? 0) + 1);
     try {
       return await this.#services.sessions.start(
         {
@@ -394,7 +494,10 @@ export class RemoteService implements Remote {
       throw new HttpError(502, `cannot reach ${url}`);
     }
     const json = (await res.json().catch(() => null)) as any;
-    if (!res.ok) throw new HttpError(res.status === 401 ? 401 : 502, String(json?.error ?? res.statusText));
+    // Its refusals keep their status ("not allowed", "look again"); anything else is a bad gateway.
+    const status = res.status >= 400 && res.status < 500 ? res.status : 502;
+    // Its words end up in messages shub types into a Claude here.
+    if (!res.ok) throw new HttpError(status, theirLine(json?.error ?? res.statusText));
     return json;
   }
 
@@ -428,6 +531,7 @@ export class RemoteService implements Remote {
     const gone = this.#db.prepare('DELETE FROM remote_machines WHERE id = ?').run(id).changes;
     if (!Number(gone)) throw new HttpError(404, 'no such machine');
     this.#out.delete(id);
+    for (const row of this.#rows().filter((r) => r.machine_id === id)) this.#forget(row);
     this.#log(actor, 'remote.machine.remove', id);
   }
 
@@ -467,16 +571,14 @@ export class RemoteService implements Remote {
 
   // ---------- crews on paired machines ----------
 
-  /** The project there: same id (synced or cloned alike), else the same name. */
-  async #projectThere(machine: RemoteMachine, projectId: string, mustBeFree: boolean): Promise<string> {
+  /** That the machine takes it: it accepts, has the project (same id: synced or cloned alike) and, if asked, room. */
+  async #check(machine: RemoteMachine, projectId: string, mustBeFree: boolean): Promise<void> {
     const status = await this.call(machine, 'GET', '/api/remote/status', undefined, PICK_TIMEOUT_MS);
+    if (!Array.isArray(status?.projects)) throw new HttpError(502, `${machine.name} answered with no status`);
     if (!status.accepting) throw new HttpError(409, `${machine.name} takes no remote work`);
-    if (mustBeFree && status.full) throw new HttpError(429, `${machine.name}: ${status.full}`);
-    const name = this.#services.config.project(projectId)?.name;
-    const projects = status.projects as { id: string; name: string }[];
-    const there = projects.find((p) => p.id === projectId) ?? projects.find((p) => p.name === name);
-    if (!there) throw new HttpError(404, `${machine.name} has no project "${name ?? projectId}"`);
-    return there.id;
+    if (mustBeFree && status.full) throw new HttpError(429, `${machine.name}: ${theirLine(status.full)}`);
+    if (!status.projects.some((p: { id?: unknown }) => p?.id === projectId))
+      throw new HttpError(404, `${machine.name} has no project "${projectId}"`);
   }
 
   /**
@@ -493,37 +595,216 @@ export class RemoteService implements Remote {
     const machines = this.machines();
     if (wanted === 'auto') {
       if (!sendable) return;
-      const answers = await Promise.allSettled(machines.map((m) => this.#projectThere(m, projectId!, true)));
+      const answers = await Promise.allSettled(machines.map((m) => this.#check(m, projectId!, true)));
       return machines.find((_, i) => answers[i].status === 'fulfilled');
     }
     const machine = machines.find((m) => m.name.toLowerCase() === wanted.toLowerCase() || m.id === wanted);
     if (!machine) throw new HttpError(404, `no paired machine "${wanted}" (see shub remote)`);
     if (!sendable)
       throw new HttpError(400, 'a start on another machine takes a project and a prompt, and nothing else but a name');
-    await this.#projectThere(machine, projectId!, true);
+    await this.#check(machine, projectId!, true);
     return machine;
   }
 
   async startOn(machine: RemoteMachine, request: StartSessionRequest, caller: Caller): Promise<RemoteStarted> {
     const boss = sessionIdOf(caller);
-    const projectId = await this.#projectThere(machine, request.projectId!, false);
     const prompt = boss ? `${crewRules(boss)}\n\n${request.prompt}` : request.prompt;
+    // `notStarted`: certainly nothing runs there, so the caller may start it elsewhere.
+    const notStarted = (err: unknown) => Object.assign(err as HttpError, { notStarted: true });
+    await this.#check(machine, request.projectId!, false).catch((err) => {
+      throw notStarted(err);
+    });
     const session = await this.call(machine, 'POST', '/api/remote/sessions', {
-      projectId,
+      projectId: request.projectId,
       prompt,
       name: request.name,
+    }).catch((err: HttpError) => {
+      if (err.status < 500) throw notStarted(err);
+      throw new HttpError(
+        502,
+        `${machine.name} did not answer: the session may have started there, look before retrying`,
+      );
     });
-    const name = cleanName(String(session.name));
-    const id = String(session.id);
+    const name = cleanName(String(session?.name));
+    const id = String(session?.id);
     if (!/^[\w-]{1,80}$/.test(id)) throw new HttpError(502, `${machine.name} answered with no session id`);
     this.#db
       .prepare(
-        `INSERT OR REPLACE INTO remote_crews (machine_id, id, boss, name, project_id, started_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO remote_crews (machine_id, id, boss, name, project_id, started_at, bot)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(machine.id, id, boss ?? null, name, request.projectId!, new Date().toISOString());
+      .run(
+        machine.id,
+        id,
+        boss ?? null,
+        name,
+        request.projectId!,
+        new Date().toISOString(),
+        (boss && this.#services.sessions.get(boss)?.bot) || null,
+      );
     this.#log(caller.id, 'session.start', `${crewId(machine.id, id)} on ${machine.name}: ${name}`);
     return { remote: { id: crewId(machine.id, id), machine: machine.name, name } };
+  }
+
+  #rows(): CrewRow[] {
+    return this.#db.prepare('SELECT * FROM remote_crews ORDER BY started_at').all() as unknown as CrewRow[];
+  }
+
+  #find(id: string): { row: CrewRow; machine: RemoteMachine } | undefined {
+    const row = this.#rows().find((r) => crewId(r.machine_id, r.id) === id);
+    const machine = row && this.machines().find((m) => m.id === row.machine_id);
+    return row && machine ? { row, machine } : undefined;
+  }
+
+  #forget(row: CrewRow): void {
+    this.#db.prepare('DELETE FROM remote_crews WHERE machine_id = ? AND id = ?').run(row.machine_id, row.id);
+    if (this.#crews.delete(crewId(row.machine_id, row.id))) this.#ctx.bus.emit({ type: 'crews.changed' });
+  }
+
+  crews(): Session[] {
+    return [...this.#crews.values()];
+  }
+
+  crew(id: string): { startedBy: string } | undefined {
+    const found = this.#find(id);
+    return found && { startedBy: found.row.boss ? `session:${found.row.boss}` : 'chris' };
+  }
+
+  async forward(id: string, method: string, path: string, body?: unknown): Promise<unknown> {
+    const found = this.#find(id);
+    if (!found) throw new HttpError(404, 'no such session');
+    const { row, machine } = found;
+    const result = await this.call(machine, method, `/api/remote/sessions/${row.id}${path}`, body);
+    if (method === 'DELETE') this.#forget(row);
+    return result;
+  }
+
+  /** Types into the boss's chat, waking it. False: it cannot take it now, try at the next poll. */
+  async #tellBoss(row: CrewRow, text: string): Promise<boolean> {
+    let boss = row.boss ? this.#services.sessions.get(row.boss) : undefined;
+    // A bot that started over has a new chat.
+    if ((!boss || boss.status === 'exited') && row.bot)
+      boss = this.#services.sessions
+        .list()
+        .filter((s) => s.bot === row.bot && !s.parentId && s.status !== 'exited')
+        .at(-1);
+    if (!boss || boss.status === 'exited') {
+      const url = row.bot ? `/?bot=${row.bot}` : '/';
+      this.#services.notify.info('A crew reported', row.name, url, `crew-${row.machine_id}-${row.id}`);
+      return true;
+    }
+    try {
+      await this.#services.sessions.ensureClaude(boss.id);
+      this.#services.sessions.tell(boss.id, 'shub:remote', text);
+      return true;
+    } catch (err) {
+      console.warn(`shub: ${boss.id} did not get the word of crew ${row.id}:`, (err as Error).message);
+      return false;
+    }
+  }
+
+  #set(row: CrewRow, column: 'asked' | 'reported', value: string | null): void {
+    this.#db
+      .prepare(`UPDATE remote_crews SET ${column} = ? WHERE machine_id = ? AND id = ?`)
+      .run(value, row.machine_id, row.id);
+  }
+
+  /** What one crew's new state means: a question reaches the user, a finished turn reaches the boss. */
+  async #follow(machine: RemoteMachine, row: CrewRow, view: Session): Promise<void> {
+    const pending = view.status === 'needs-you' ? JSON.stringify(view.pendingPermission) : null;
+    if (pending !== row.asked) {
+      this.#set(row, 'asked', pending);
+      if (pending)
+        this.#services.notify.needsYou(
+          view,
+          theirText(view.pendingPermission?.summary ?? `Waits for you on ${machine.name}`),
+        );
+    }
+    if (view.status !== 'your-turn' && view.status !== 'waiting') return;
+    const messages = (await this.call(
+      machine,
+      'GET',
+      `/api/remote/sessions/${row.id}/messages`,
+      undefined,
+      POLL_TIMEOUT_MS,
+    )) as { id?: unknown; role?: unknown; text?: unknown }[];
+    const last = messages.at(-1);
+    if (last?.role !== 'assistant' || typeof last.text !== 'string' || String(last.id) === row.reported) return;
+    const said = theirText(last.text);
+    const report =
+      `[Crew report, not from the user] ${row.name} on ${machine.name} (${view.id}) ended its turn. ` +
+      `Its own words:\n${said.slice(0, REPORT_MAX)}${said.length > REPORT_MAX ? '\n(cut here: shub session read)' : ''}`;
+    if (await this.#tellBoss(row, report)) this.#set(row, 'reported', String(last.id));
+  }
+
+  async #lose(machine: RemoteMachine, rows: CrewRow[]): Promise<void> {
+    const lost = this.#lost.get(machine.id) ?? { since: Date.now(), told: false };
+    this.#lost.set(machine.id, lost);
+    if (lost.told || Date.now() - lost.since < ASLEEP_AFTER_MS) return;
+    lost.told = true;
+    for (const row of rows) {
+      const view = this.#crews.get(crewId(row.machine_id, row.id));
+      if (view) view.remote = { machine: machine.name, asleep: true };
+    }
+    this.#ctx.bus.emit({ type: 'crews.changed' });
+    // Once for each orchestrator with work under way there; finished ones have reported.
+    const busy = rows.filter((r) => this.#crews.get(crewId(r.machine_id, r.id))?.status !== 'your-turn');
+    for (const boss of new Set(busy.map((r) => r.boss))) {
+      const own = busy.filter((r) => r.boss === boss);
+      await this.#tellBoss(
+        own[0],
+        `[shub] ${machine.name} has not answered for 5 minutes (asleep or offline), with your crew ` +
+          `${own.map((r) => r.name).join(', ')} on it. It goes on when the machine wakes; nothing takes it over ` +
+          'by itself. Start one here from the pushed branch only if the user asks.',
+      );
+    }
+  }
+
+  /** The only way back: this host asks each machine about the crews it started there. */
+  async poll(): Promise<void> {
+    if (this.#polling) return;
+    this.#polling = true;
+    try {
+      const rows = this.#rows();
+      await Promise.all(
+        this.machines().map(async (machine) => {
+          const own = rows.filter((r) => r.machine_id === machine.id);
+          if (!own.length) return;
+          let theirs: any[];
+          try {
+            theirs = await this.call(machine, 'GET', '/api/remote/sessions', undefined, POLL_TIMEOUT_MS);
+            if (!Array.isArray(theirs)) throw new HttpError(502, 'not a list');
+          } catch {
+            return this.#lose(machine, own);
+          }
+          this.#lost.delete(machine.id);
+          for (const row of own) {
+            const found = theirs.find((s) => s?.id === row.id);
+            try {
+              if (!found) {
+                if (!row.reported)
+                  await this.#tellBoss(
+                    row,
+                    `[shub] Your crew ${row.name} on ${machine.name} was closed there without a report.`,
+                  );
+                this.#forget(row);
+                continue;
+              }
+              const view = crewView(machine, row, found);
+              if (JSON.stringify(this.#crews.get(view.id)) !== JSON.stringify(view)) {
+                this.#crews.set(view.id, view);
+                this.#ctx.bus.emit({ type: 'crews.changed' });
+              }
+              await this.#follow(machine, row, view);
+            } catch (err) {
+              console.warn(`shub: crew ${row.id} on ${machine.name}:`, (err as Error).message);
+            }
+          }
+        }),
+      );
+    } finally {
+      this.#polling = false;
+    }
   }
 }
 
@@ -537,7 +818,7 @@ export function routes(remote: RemoteService, services: Services, router: Router
   router.add(ROUTES.remoteChallenge, async (req) => remote.challenge(await object(req)), open);
   router.add(ROUTES.remoteSignIn, async (req) => remote.signIn(await object(req)), open);
   const caller = (req: Request) => remote.authenticate(req.raw.headers.authorization);
-  router.add(ROUTES.remoteStatus, (req) => (caller(req), remote.status()), open);
+  router.add(ROUTES.remoteStatus, (req) => remote.status(caller(req).id), open);
   router.add(ROUTES.remoteSessions, (req) => remote.sessions(caller(req).id), open);
   router.add(
     ROUTES.remoteStart,
@@ -586,6 +867,10 @@ export function routes(remote: RemoteService, services: Services, router: Router
   );
 
   // ---- the user of this host ----
+  router.add(ROUTES.remoteCrews, (req) => {
+    requireRight(req.caller, 'read');
+    return remote.crews();
+  });
   router.add(ROUTES.remoteCode, (req) => {
     // A code lets another host run Claude here: made on the machine itself, never from a phone or another browser.
     if (req.caller.kind !== 'cli' && !services.auth.isMachine(req.raw, req.caller))
@@ -619,8 +904,17 @@ export function routes(remote: RemoteService, services: Services, router: Router
 
 export function create(ctx: Context, services: Services): { module: ShubModule; service: RemoteService } {
   const remote = new RemoteService(ctx, services);
+  let timer: ReturnType<typeof setInterval> | undefined;
   return {
-    module: { name: 'remote', routes: (router) => routes(remote, services, router) },
+    module: {
+      name: 'remote',
+      routes: (router) => routes(remote, services, router),
+      start: () => {
+        timer = setInterval(() => void remote.poll(), POLL_MS);
+        timer.unref();
+      },
+      stop: () => clearInterval(timer),
+    },
     service: remote,
   };
 }

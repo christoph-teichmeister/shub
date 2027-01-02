@@ -96,6 +96,12 @@ export interface Remote {
   /** The machine a start goes to; undefined: start it here. Throws when a named machine cannot take it. */
   pick(request: StartSessionRequest, caller: Caller): Promise<RemoteMachine | undefined>;
   startOn(machine: RemoteMachine, request: StartSessionRequest, caller: Caller): Promise<RemoteStarted>;
+  /** The crews on paired machines as last polled; they have no session here. */
+  crews(): Session[];
+  /** `id` is a crew's id here. */
+  crew(id: string): Session | { startedBy: string } | undefined;
+  /** The same request, made to the machine the crew runs on. */
+  forward(id: string, method: string, path: string, body?: unknown): Promise<unknown>;
 }
 
 export interface Sessions {

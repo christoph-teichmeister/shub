@@ -561,6 +561,8 @@ export interface Session {
   automated: boolean;
   /** The session this one is a pane of in the control center (a second Claude or a terminal). */
   parentId: string | null;
+  /** A crew on a paired machine (GET /api/remote/crews only): no terminal here. `asleep`: unreachable for 5 min. */
+  remote?: { machine: string; asleep?: boolean };
   links: SessionLink[];
   /** The "your turn" list an orchestrator wrote for the user (`shub session todo`), shown in its crew panel. */
   todos?: string[];
@@ -1161,6 +1163,7 @@ export const ROUTES = {
   remoteChoice: 'POST /api/remote/sessions/:id/choice', // { index, choice }
   remoteClose: 'DELETE /api/remote/sessions/:id',
   // The user of this host.
+  remoteCrews: 'GET /api/remote/crews', // -> Session[] started by this host on paired machines
   remoteCode: 'POST /api/remote/code', // -> { code, expiresAt, url? }; only on the machine itself
   remoteCallers: 'GET /api/remote/callers', // -> RemoteCaller[]
   remoteCallerDelete: 'DELETE /api/remote/callers/:id',
@@ -1332,6 +1335,8 @@ export type ServerEvent =
   | { type: 'plugins.changed' }
   | { type: 'updates.changed' }
   | { type: 'devices.changed' }
+  /** A crew on a paired machine changed (GET /api/remote/crews). */
+  | { type: 'crews.changed' }
   | { type: 'conflicts.changed' }
   /** A session created a worktree (GET /api/worktrees/children). */
   | { type: 'worktrees.changed' }

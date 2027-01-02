@@ -299,6 +299,8 @@ export class NotifyService implements Notify {
   }
 
   needsYou(session: Session, text: string): void {
+    // A paired host's crew: that host shows it and tells the user.
+    if (session.startedBy?.startsWith('remote:')) return;
     // One notification for a crew's question, in the bot's name, to the bot's chat: its card answers it.
     const crew = this.#crewOf(session);
     if (this.#services.breaks?.locked()) return;
@@ -321,7 +323,8 @@ export class NotifyService implements Notify {
     // A session that runs on its own (a bot's job) reports by itself.
     // A bot's chat pushes each reply instead (replies).
     if (session.automated || session.bot) return;
-    const all = this.#services.sessions.list();
+    if (session.startedBy?.startsWith('remote:')) return;
+    const all = [...this.#services.sessions.list(), ...(this.#services.remote?.crews() ?? [])];
     const notYours =
       !session.todos?.length &&
       (!!session.board ||

@@ -75,8 +75,17 @@ export async function run(args: string[], opts: { json: boolean }): Promise<void
   throw new CliError(`unknown subcommand "${sub}"\n${usage}`);
 }
 
+/** The sessions here and the crews on paired machines (an older server has no crews). */
+async function allSessions(): Promise<Session[]> {
+  const here = await api<Session[]>('GET', '/api/sessions');
+  return [...here, ...(await api<Session[]>('GET', '/api/remote/crews').catch(() => []))];
+}
+
+const isRemote = (r: Session | RemoteStarted | { approval: Approval }): r is RemoteStarted =>
+  'remote' in r && 'id' in r.remote!;
+
 async function list(projectRef: string | true | undefined, json: boolean): Promise<void> {
-  let sessions = await api<Session[]>('GET', '/api/sessions');
+  let sessions = await allSessions();
   if (typeof projectRef === 'string') {
     const project = await findProject(projectRef);
     sessions = sessions.filter((s) => s.projectId === project.id);
@@ -110,7 +119,7 @@ async function start(ref: string | undefined, flags: Record<string, string | tru
   output(result, json, () =>
     'approval' in result
       ? `Waiting for approval in shub: ${result.approval.summary} (${result.approval.id}).`
-      : 'remote' in result
+      : isRemote(result)
         ? `Started ${result.remote.name} on ${result.remote.machine} (${result.remote.id}). Its last message comes to you as its report.`
         : `Started ${result.name} (${result.id}).`,
   );
@@ -118,7 +127,7 @@ async function start(ref: string | undefined, flags: Record<string, string | tru
 
 async function status(id: string | undefined, json: boolean): Promise<void> {
   if (!id) throw new CliError('which session? Pass an id (see "shub session list").');
-  const session = (await api<Session[]>('GET', '/api/sessions')).find((s) => s.id === id);
+  const session = (await allSessions()).find((s) => s.id === id);
   if (!session) throw new CliError(`no session "${id}"`);
   output(
     session,
