@@ -41,6 +41,10 @@ test('says what is missing', async () => {
   ]);
 });
 
+test('an Intel Mac fails the check', async () => {
+  assert.match((await failing({ intelMac: true }))[0], /^Mac: shub does not support Intel Macs/);
+});
+
 test('a service unit whose node is gone is a failure with the way out', async () => {
   const gone = await failing({
     serviceNode: () => '/home/me/.nvm/versions/node/v24.20.0/bin/node',
