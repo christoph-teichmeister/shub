@@ -165,6 +165,12 @@ async function main(argv: string[]): Promise<void> {
   }
   const home = shubHome(env);
   const [command = 'start', ...rest] = argv;
+  // Releases have no darwin-x64 archive. An x64 Node under Rosetta on Apple silicon lands here too.
+  if (process.platform === 'darwin' && process.arch === 'x64' && (command === 'install' || command === 'update')) {
+    throw new UsageError(
+      'shub does not support Intel Macs. On a Mac with Apple silicon, this Node is the x64 build: install the arm64 one.',
+    );
+  }
   switch (command) {
     case 'start': {
       writeState(home, { port: Number(env.SHUB_PORT ?? 4780) });

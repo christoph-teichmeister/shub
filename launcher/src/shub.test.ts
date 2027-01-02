@@ -78,3 +78,15 @@ test('install --advanced parses, --yes ignores it; doctor points to the troubles
     /FAIL[\s\S]*Help: https:\/\/\S+TROUBLESHOOTING\.md/.test(err.stdout),
   );
 });
+
+test('install and update refuse Intel Macs with a clear message', async () => {
+  const fake =
+    'data:text/javascript,Object.defineProperty(process,"platform",{value:"darwin"});Object.defineProperty(process,"arch",{value:"x64"})';
+  const env = { ...process.env, SHUB_HOME: mkdtempSync(join(tmpdir(), 'shub-cli-')) };
+  for (const command of ['install', 'update']) {
+    await assert.rejects(
+      run(process.execPath, ['--no-warnings', '--import', fake, cli, command], { env }),
+      /shub does not support Intel Macs/,
+    );
+  }
+});
