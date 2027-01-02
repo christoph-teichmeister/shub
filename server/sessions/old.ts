@@ -1,7 +1,7 @@
 // Earlier Claude conversations of a project, read from Claude Code's own transcripts.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { OldSession } from '../../shared/api.ts';
 import { unwrapPaste } from './chat.ts';
 
@@ -90,24 +90,36 @@ export function summarizeTranscript(jsonl: string): { firstPrompt: string; turns
   return { firstPrompt, turns };
 }
 
-export function listOldSessions(projectId: string, cwd: string, skip: Set<string>, root = claudeDir()): OldSession[] {
-  const dir = join(root, 'projects', encodeCwd(cwd));
-  let files: { name: string; mtime: number }[];
-  try {
-    files = readdirSync(dir)
-      .filter((f) => f.endsWith('.jsonl'))
-      .map((name) => ({ name, mtime: statSync(join(dir, name)).mtimeMs }));
-  } catch {
-    return [];
-  }
+/** `cwd` is the project folder, `worktrees` its other checkouts: their conversations carry the folder's name. */
+export function listOldSessions(
+  projectId: string,
+  cwd: string,
+  skip: Set<string>,
+  worktrees: string[] = [],
+  root = claudeDir(),
+): OldSession[] {
+  const files = [...new Set([cwd, ...worktrees])].flatMap((folder) => {
+    const dir = join(root, 'projects', encodeCwd(folder));
+    try {
+      return readdirSync(dir)
+        .filter((f) => f.endsWith('.jsonl'))
+        .map((name) => ({ folder, file: join(dir, name), name, mtime: statSync(join(dir, name)).mtimeMs }));
+    } catch {
+      return [];
+    }
+  });
   const out: OldSession[] = [];
+  const seen = new Set(skip);
   for (const file of files.sort((a, b) => b.mtime - a.mtime).slice(0, MAX_FILES)) {
     const claudeSessionId = file.name.slice(0, -'.jsonl'.length);
-    if (skip.has(claudeSessionId)) continue;
+    if (seen.has(claudeSessionId)) continue;
+    seen.add(claudeSessionId);
     // ponytail: reads whole transcripts; stream the first lines if big projects get slow.
-    const { firstPrompt, turns } = summarizeTranscript(readFileSync(join(dir, file.name), 'utf8'));
+    const { firstPrompt, turns } = summarizeTranscript(readFileSync(file.file, 'utf8'));
     if (turns === 0) continue;
-    out.push({ claudeSessionId, projectId, firstPrompt, turns, lastAt: new Date(file.mtime).toISOString() });
+    const lastAt = new Date(file.mtime).toISOString();
+    const worktree = file.folder === cwd ? undefined : basename(file.folder);
+    out.push({ claudeSessionId, projectId, firstPrompt, turns, lastAt, ...(worktree && { worktree }) });
   }
   return out;
 }
