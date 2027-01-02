@@ -1,8 +1,9 @@
 name: release-mac
-# Adds the Mac archive (Apple silicon) to a release after the `release` run is done. Split from release.yml because GitHub's macOS
-# runners are scarce (a job can wait 15+ minutes or be given up, 2026-11-18 beta.69, 2026-12-16): inside release.yml the
-# waiting run held the per-branch concurrency group and delayed every following release. Until this finishes, a Mac
-# reports "no build for this platform" (launcher/src/update.ts); a failed build means it gets the next release.
+# Adds the Mac archive (Apple silicon) to a release after the `release` run is done. Split from release.yml because
+# GitHub's macOS runners are scarce (a job can wait 15+ minutes or be given up, 2026-11-18 beta.69, 2026-12-16):
+# inside release.yml the waiting run held the per-branch concurrency group and delayed every following release. Until
+# this finishes, a Mac reports "no build for this platform" (launcher/src/update.ts); a failed build means it gets the
+# next release.
 on:
   workflow_run:
     workflows: [release]
