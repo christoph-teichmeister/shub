@@ -436,6 +436,15 @@ test('switching machines in the bot view stays there: the same bot if that machi
     await loaded;
   };
 
+  // The list stays the list, a bot's profile stays its profile.
+  await page.goto('/#/bots');
+  await switchMachine();
+  await expect(page).toHaveURL(/#\/bots\/list$/);
+
+  await page.goto('/#/bot/ada/profile');
+  await switchMachine();
+  await expect(page).toHaveURL(/#\/bot\/ada\/profile$/);
+
   await page.goto('/#/bot/ada');
   await switchMachine();
   await expect(page.getByRole('link', { name: 'Profile of Ada' })).toBeVisible();

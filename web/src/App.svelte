@@ -100,13 +100,12 @@
       if (found) go('bot', found.slug);
       // Arrived by switching machines with a bot open that this one lacks: the bot list instead.
       const open = router.route;
-      if (
-        history.state?.switched &&
-        open.name === 'bot' &&
-        !app.unreachable &&
-        !app.bots.some((b) => b.slug === open.slug)
-      )
-        location.replace(href('bots', 'list'));
+      // Asks again: app.bots is also empty when loading it failed, and that must not drop the open bot.
+      if (history.state?.switched && open.name === 'bot')
+        void api<{ slug: string }[]>('bots').then(
+          (bots) => bots.some((b) => b.slug === open.slug) || location.replace(href('bots', 'list')),
+          () => {},
+        );
     });
     const stopEvents = connectEvents();
     // The desktop UI tells the server it is in use (window focused, input in the last 5 min): the phone gets no push then.
